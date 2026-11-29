@@ -19,17 +19,18 @@ type StaticSite struct {
 }
 
 type StaticSiteVersion struct {
-	ID             uuid.UUID
-	SiteID         uuid.UUID
-	ArtifactDigest string
-	Directory      string
-	CreatedAt      time.Time
+	ID              uuid.UUID
+	SiteID          uuid.UUID
+	ArtifactDigest  string
+	Directory       string
+	ResponseHeaders string
+	CreatedAt       time.Time
 }
 
 // CreateStaticSiteVersion atomically registers a site and its prepared version.
 // uncertain indicates that commit was attempted and the directory must be retained
 // so a potentially committed version can still be served.
-func (s *Store) CreateStaticSiteVersion(ctx context.Context, projectID, name, digest, directory string) (version StaticSiteVersion, uncertain bool, err error) {
+func (s *Store) CreateStaticSiteVersion(ctx context.Context, projectID, name, digest, directory, responseHeaders string) (version StaticSiteVersion, uncertain bool, err error) {
 	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		site := StaticSite{ID: uuid.New(), ProjectID: projectID, Name: name}
 		insert := tx.Clauses(clause.OnConflict{
@@ -45,7 +46,7 @@ func (s *Store) CreateStaticSiteVersion(ctx context.Context, projectID, name, di
 				return fmt.Errorf("look up existing static site: %w", err)
 			}
 		}
-		version = StaticSiteVersion{ID: uuid.New(), SiteID: site.ID, ArtifactDigest: digest, Directory: directory}
+		version = StaticSiteVersion{ID: uuid.New(), SiteID: site.ID, ArtifactDigest: digest, Directory: directory, ResponseHeaders: responseHeaders}
 		if err := tx.Create(&version).Error; err != nil {
 			return fmt.Errorf("register static site version: %w", err)
 		}

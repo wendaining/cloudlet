@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"path"
 	"strings"
@@ -24,7 +25,8 @@ type Options struct {
 	SPAFallback bool
 	// Immutable permits reusing file digests for filesystems without file
 	// change metadata. The caller must keep the files unchanged.
-	Immutable bool
+	Immutable       bool
+	ResponseHeaders ResponseHeaders
 }
 
 // NewWithOptions returns a handler with the given site options.
@@ -32,14 +34,21 @@ func NewWithOptions(site fs.FS, options Options) (http.Handler, error) {
 	if site == nil {
 		return nil, fmt.Errorf("configure static site handler: filesystem is required: %w", fs.ErrInvalid)
 	}
-	return &handler{site: site, spaFallback: options.SPAFallback, immutable: options.Immutable}, nil
+	if err := options.ResponseHeaders.Validate(); err != nil {
+		return nil, fmt.Errorf("configure static site handler: %w", err)
+	}
+	return &handler{
+		site: site, spaFallback: options.SPAFallback, immutable: options.Immutable,
+		responseHeaders: maps.Clone(options.ResponseHeaders),
+	}, nil
 }
 
 type handler struct {
-	site        fs.FS
-	spaFallback bool
-	immutable   bool
-	metadata    sync.Map
+	site            fs.FS
+	spaFallback     bool
+	immutable       bool
+	metadata        sync.Map
+	responseHeaders ResponseHeaders
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -139,6 +148,9 @@ func (h *handler) writeFile(w http.ResponseWriter, r *http.Request, name string)
 	headers.Set("Content-Type", metadata.contentType)
 	headers.Set("ETag", metadata.etag)
 	headers.Set("Cache-Control", cachePolicy(metadata.contentType))
+	for name, value := range h.responseHeaders {
+		headers.Set(name, value)
+	}
 	http.ServeContent(fileResponse{w}, combineETagHeaders(r), name, info.ModTime(), content)
 }
 

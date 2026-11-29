@@ -91,15 +91,17 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 	ownerHTTP, otherHTTP := newSessionClient(t), newSessionClient(t)
 	ownerAPI := authenticatedAPI(t, api.URL, ownerHTTP, emails[0], password)
 	otherAPI := authenticatedAPI(t, api.URL, otherHTTP, emails[1], password)
-	first, err := ownerAPI.UploadStaticSiteVersionWithBodyWithResponse(t.Context(), owner.ID, "site", "application/zip", bytes.NewReader(siteZIP(t, "first", "app.css")))
+	headersA := `{"Cache-Control":"no-store","Content-Security-Policy":"default-src 'self'","X-Content-Type-Options":"nosniff"}`
+	headersB := `{"Cache-Control":"public, max-age=120, immutable","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY"}`
+	first, err := ownerAPI.UploadStaticSiteVersionWithBodyWithResponse(t.Context(), owner.ID, "site", &apigen.UploadStaticSiteVersionParams{XCloudletSiteHeaders: &headersA}, "application/zip", bytes.NewReader(siteZIP(t, "first", "app.css")))
 	if err != nil || first.JSON201 == nil {
 		t.Fatalf("upload first version: %v, %v", first, err)
 	}
-	second, err := ownerAPI.UploadStaticSiteVersionWithBodyWithResponse(t.Context(), owner.ID, "site", "application/zip", bytes.NewReader(siteZIP(t, "second", "private.css")))
+	second, err := ownerAPI.UploadStaticSiteVersionWithBodyWithResponse(t.Context(), owner.ID, "site", &apigen.UploadStaticSiteVersionParams{XCloudletSiteHeaders: &headersB}, "application/zip", bytes.NewReader(siteZIP(t, "second", "private.css")))
 	if err != nil || second.JSON201 == nil {
 		t.Fatalf("upload second version: %v, %v", second, err)
 	}
-	otherVersion, err := otherAPI.UploadStaticSiteVersionWithBodyWithResponse(t.Context(), other.ID, "site", "application/zip", bytes.NewReader(siteZIP(t, "other")))
+	otherVersion, err := otherAPI.UploadStaticSiteVersionWithBodyWithResponse(t.Context(), other.ID, "site", nil, "application/zip", bytes.NewReader(siteZIP(t, "other")))
 	if err != nil || otherVersion.JSON201 == nil {
 		t.Fatalf("upload other project version: %v, %v", otherVersion, err)
 	}
@@ -115,7 +117,7 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 		}
 		return string(body)
 	}
-	check := func(server *httptest.Server, host, path string, status int, want string) {
+	check := func(server *httptest.Server, host, path string, status int, want string) http.Header {
 		t.Helper()
 		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+path, nil)
 		if err != nil {
@@ -131,6 +133,23 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 		if err != nil || response.StatusCode != status || string(body) != want {
 			t.Fatalf("GET %s%s: got %d and %q (%v), want %d and %q", host, path, response.StatusCode, body, err, status, want)
 		}
+		return response.Header
+	}
+	assertHeaders := func(headers http.Header, want map[string]string) {
+		t.Helper()
+		for name, value := range want {
+			if got := headers.Get(name); got != value {
+				t.Fatalf("response header %s = %q, want %q", name, got, value)
+			}
+		}
+	}
+	expectedA := map[string]string{
+		"Cache-Control": "no-store", "Content-Security-Policy": "default-src 'self'",
+		"X-Content-Type-Options": "nosniff", "X-Frame-Options": "",
+	}
+	expectedB := map[string]string{
+		"Cache-Control": "public, max-age=120, immutable", "Referrer-Policy": "no-referrer",
+		"X-Frame-Options": "DENY", "Content-Security-Policy": "",
 	}
 	const host = "site.localhost"
 	const notFound = "404 page not found\n"
@@ -158,6 +177,18 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	unsupported := `{"Set-Cookie":"session=test"}`
+	rejected, err := ownerAPI.UploadStaticSiteVersionWithBodyWithResponse(t.Context(), owner.ID, "site",
+		&apigen.UploadStaticSiteVersionParams{XCloudletSiteHeaders: &unsupported},
+		"application/zip", bytes.NewReader(siteZIP(t, "invalid headers")))
+	if err != nil || rejected.StatusCode() != http.StatusBadRequest {
+		t.Fatalf("unsupported response headers: %v (%v)", rejected, err)
+	}
+	versions, err := store.ListStaticSiteVersions(t.Context(), owner.ID, "site", nil, 10)
+	if err != nil || len(versions) != 2 {
+		t.Fatalf("rejected header config changed registered versions: %d (%v)", len(versions), err)
+	}
+	assertHeaders(check(front, host, "/", http.StatusOK, "first"), expectedA)
 	publish(ownerHTTP, owner.ID, first.JSON201.Id, host, http.StatusOK)
 	if snapshot, _, err := store.RouteSnapshot(t.Context()); err != nil || snapshot != activeSnapshot {
 		t.Fatalf("retry changed snapshot from %d to %d: %v", activeSnapshot, snapshot, err)
@@ -188,7 +219,7 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 	check(front, "worker.localhost", "/", http.StatusOK, "existing project route")
 
 	restarted, _ := newFront()
-	check(restarted, host, "/", http.StatusOK, "first")
+	assertHeaders(check(restarted, host, "/", http.StatusOK, "first"), expectedA)
 	check(restarted, "worker.localhost", "/", http.StatusOK, "existing project route")
 
 	t.Run("switch and restore published versions", func(t *testing.T) {
@@ -237,7 +268,7 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 		if switched.VersionID != b || switched.Hostname != host || switched.URL != wantURL || !switched.Revision.After(initial.Revision) {
 			t.Fatalf("unexpected switched publication: %+v", switched)
 		}
-		check(front, host, "/", http.StatusOK, "second")
+		assertHeaders(check(front, host, "/", http.StatusOK, "second"), expectedB)
 		check(front, host, "/private.css", http.StatusOK, "")
 
 		replay := activate(ownerHTTP, b, initial.Revision, http.StatusOK)
@@ -257,7 +288,7 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 		activate(ownerHTTP, broken, switched.Revision, http.StatusConflict)
-		check(front, host, "/", http.StatusOK, "second")
+		assertHeaders(check(front, host, "/", http.StatusOK, "second"), expectedB)
 		if current := read(ownerHTTP); current != switched {
 			t.Fatalf("failed switches changed publication: %+v", current)
 		}
@@ -328,14 +359,19 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 		}
 		check(front, host, "/", http.StatusOK, want)
 		recovered, _ := newFront()
-		check(recovered, host, "/", http.StatusOK, want)
+		headers := check(recovered, host, "/", http.StatusOK, want)
+		if winner == b {
+			assertHeaders(headers, expectedB)
+		} else {
+			assertHeaders(headers, map[string]string{"Cache-Control": "no-cache", "X-Frame-Options": ""})
+		}
 		check(recovered, "worker.localhost", "/", http.StatusOK, "existing project route")
 	})
 }
 
 func uploadPublicationVersion(t *testing.T, client *apigen.ClientWithResponses, project, content string) uuid.UUID {
 	t.Helper()
-	response, err := client.UploadStaticSiteVersionWithBodyWithResponse(t.Context(), project, "site", "application/zip", bytes.NewReader(siteZIP(t, content)))
+	response, err := client.UploadStaticSiteVersionWithBodyWithResponse(t.Context(), project, "site", nil, "application/zip", bytes.NewReader(siteZIP(t, content)))
 	if err != nil || response.JSON201 == nil {
 		t.Fatalf("upload %s: %v, %v", content, response, err)
 	}

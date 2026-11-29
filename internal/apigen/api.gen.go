@@ -816,6 +816,12 @@ type ListStaticSiteVersionsParams struct {
 	Cursor *StaticSitePageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// UploadStaticSiteVersionParams defines parameters for UploadStaticSiteVersion.
+type UploadStaticSiteVersionParams struct {
+	// XCloudletSiteHeaders 版本的响应头配置，使用 JSON 对象字符串。支持 Cache-Control、Content-Security-Policy、Referrer-Policy、X-Content-Type-Options 和 X-Frame-Options。拒绝其他名称、重复名称和无效值。
+	XCloudletSiteHeaders *string `json:"X-Cloudlet-Site-Headers,omitempty"`
+}
+
 // DeployWorkerParams defines parameters for DeployWorker.
 type DeployWorkerParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
@@ -1240,7 +1246,7 @@ type ClientInterface interface {
 	// with any type of body and a specified content type.
 	//
 	// 项目所有者上传不超过 64 MiB 的 ZIP，站点首次上传时建立项目内的稳定标识。返回已验证的待激活版本。.
-	UploadStaticSiteVersionWithBody(ctx context.Context, projectID SiteProjectID, siteName SiteName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	UploadStaticSiteVersionWithBody(ctx context.Context, projectID SiteProjectID, siteName SiteName, params *UploadStaticSiteVersionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetStaticSiteVersion performs a GET /api/v1/projects/{projectID}/sites/{siteName}/versions/{versionID} (the `GetStaticSiteVersion` operationId) request.
 	//
@@ -2223,8 +2229,8 @@ func (c *Client) ListStaticSiteVersions(ctx context.Context, projectID SiteProje
 // with any type of body and a specified content type.
 //
 // 项目所有者上传不超过 64 MiB 的 ZIP，站点首次上传时建立项目内的稳定标识。返回已验证的待激活版本。.
-func (c *Client) UploadStaticSiteVersionWithBody(ctx context.Context, projectID SiteProjectID, siteName SiteName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUploadStaticSiteVersionRequestWithBody(c.Server, projectID, siteName, contentType, body)
+func (c *Client) UploadStaticSiteVersionWithBody(ctx context.Context, projectID SiteProjectID, siteName SiteName, params *UploadStaticSiteVersionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUploadStaticSiteVersionRequestWithBody(c.Server, projectID, siteName, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4637,7 +4643,7 @@ func NewListStaticSiteVersionsRequest(server string, projectID SiteProjectID, si
 }
 
 // NewUploadStaticSiteVersionRequestWithBody constructs an http.Request for the UploadStaticSiteVersion method, with any body, and a specified content type
-func NewUploadStaticSiteVersionRequestWithBody(server string, projectID SiteProjectID, siteName SiteName, contentType string, body io.Reader) (*http.Request, error) {
+func NewUploadStaticSiteVersionRequestWithBody(server string, projectID SiteProjectID, siteName SiteName, params *UploadStaticSiteVersionParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -4675,6 +4681,21 @@ func NewUploadStaticSiteVersionRequestWithBody(server string, projectID SiteProj
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XCloudletSiteHeaders != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Cloudlet-Site-Headers", *params.XCloudletSiteHeaders, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Cloudlet-Site-Headers", headerParam0)
+		}
+
+	}
 
 	return req, nil
 }
@@ -5506,7 +5527,7 @@ type ClientWithResponsesInterface interface {
 	// 项目所有者上传不超过 64 MiB 的 ZIP，站点首次上传时建立项目内的稳定标识。返回已验证的待激活版本。.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	UploadStaticSiteVersionWithBodyWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadStaticSiteVersionResponse, error)
+	UploadStaticSiteVersionWithBodyWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, params *UploadStaticSiteVersionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadStaticSiteVersionResponse, error)
 
 	// GetStaticSiteVersionWithResponse performs a GET /api/v1/projects/{projectID}/sites/{siteName}/versions/{versionID} (the `GetStaticSiteVersion` operationId) request.
 	//
@@ -10230,8 +10251,8 @@ func (c *ClientWithResponses) ListStaticSiteVersionsWithResponse(ctx context.Con
 // 项目所有者上传不超过 64 MiB 的 ZIP，站点首次上传时建立项目内的稳定标识。返回已验证的待激活版本。.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) UploadStaticSiteVersionWithBodyWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadStaticSiteVersionResponse, error) {
-	rsp, err := c.UploadStaticSiteVersionWithBody(ctx, projectID, siteName, contentType, body, reqEditors...)
+func (c *ClientWithResponses) UploadStaticSiteVersionWithBodyWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, params *UploadStaticSiteVersionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadStaticSiteVersionResponse, error) {
+	rsp, err := c.UploadStaticSiteVersionWithBody(ctx, projectID, siteName, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -13659,7 +13680,7 @@ type ServerInterface interface {
 	ListStaticSiteVersions(c *gin.Context, projectID SiteProjectID, siteName SiteName, params ListStaticSiteVersionsParams)
 
 	// (POST /api/v1/projects/{projectID}/sites/{siteName}/versions)
-	UploadStaticSiteVersion(c *gin.Context, projectID SiteProjectID, siteName SiteName)
+	UploadStaticSiteVersion(c *gin.Context, projectID SiteProjectID, siteName SiteName, params UploadStaticSiteVersionParams)
 
 	// (GET /api/v1/projects/{projectID}/sites/{siteName}/versions/{versionID})
 	GetStaticSiteVersion(c *gin.Context, projectID SiteProjectID, siteName SiteName, versionID string)
@@ -15322,6 +15343,30 @@ func (siw *ServerInterfaceWrapper) UploadStaticSiteVersion(c *gin.Context) {
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadStaticSiteVersionParams
+
+	headers := c.Request.Header
+
+	// ------------- Optional header parameter "X-Cloudlet-Site-Headers" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Cloudlet-Site-Headers")]; found {
+		var XCloudletSiteHeaders string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandler(c, fmt.Errorf("Expected one value for X-Cloudlet-Site-Headers, got %d", n), http.StatusBadRequest)
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Cloudlet-Site-Headers", valueList[0], &XCloudletSiteHeaders, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter X-Cloudlet-Site-Headers: %w", err), http.StatusBadRequest)
+			return
+		}
+
+		params.XCloudletSiteHeaders = &XCloudletSiteHeaders
+
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -15329,7 +15374,7 @@ func (siw *ServerInterfaceWrapper) UploadStaticSiteVersion(c *gin.Context) {
 		}
 	}
 
-	siw.Handler.UploadStaticSiteVersion(c, projectID, siteName)
+	siw.Handler.UploadStaticSiteVersion(c, projectID, siteName, params)
 }
 
 // GetStaticSiteVersion operation middleware

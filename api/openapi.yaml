@@ -745,6 +745,14 @@ paths:
       description: 项目所有者上传不超过 64 MiB 的 ZIP，站点首次上传时建立项目内的稳定标识。返回已验证的待激活版本。
       security:
         - SessionCookie: []
+      parameters:
+        - name: X-Cloudlet-Site-Headers
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 4096
+          description: 版本的响应头配置，使用 JSON 对象字符串。支持 Cache-Control、Content-Security-Policy、Referrer-Policy、X-Content-Type-Options 和 X-Frame-Options。拒绝其他名称、重复名称和无效值。
       requestBody:
         required: true
         content:

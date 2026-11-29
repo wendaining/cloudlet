@@ -2442,7 +2442,10 @@ export interface operations {
     uploadStaticSiteVersion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 版本的响应头配置，使用 JSON 对象字符串。支持 Cache-Control、Content-Security-Policy、Referrer-Policy、X-Content-Type-Options 和 X-Frame-Options。拒绝其他名称、重复名称和无效值。 */
+                "X-Cloudlet-Site-Headers"?: string;
+            };
             path: {
                 projectID: components["parameters"]["SiteProjectID"];
                 siteName: components["parameters"]["SiteName"];

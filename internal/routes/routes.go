@@ -206,7 +206,9 @@ func (p *Publisher) syncLocked(ctx context.Context, minimumVersion int64) (int64
 			if p.openSite == nil {
 				return version, fmt.Errorf("restore static site route %q: site handler is unavailable", record.Host)
 			}
-			handler, err := p.openSite(database.StaticSiteVersion{ID: *record.StaticSiteVersionID, Directory: record.StaticSiteDirectory})
+			handler, err := p.openSite(database.StaticSiteVersion{
+				ID: *record.StaticSiteVersionID, Directory: record.StaticSiteDirectory, ResponseHeaders: record.StaticSiteResponseHeaders,
+			})
 			if err != nil {
 				return version, fmt.Errorf("restore static site version %s for host %q: %w", *record.StaticSiteVersionID, record.Host, err)
 			}
