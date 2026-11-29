@@ -1382,7 +1382,10 @@ export interface components {
             project_id: string;
             /** Format: uuid */
             execution_id: string;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description 容器最近一次操作标识，取创建、停止或再次启动中最新的一项。
+             */
             operation_id: string;
             name: string;
             image: string;
@@ -1409,11 +1412,15 @@ export interface components {
             /** @description 容器目标状态，取值为 pending、active、stopped 或 failed。 */
             state: string;
             failure: string;
-            /** @description 实际执行状态，取值为 pending、running、stopped 或 failed。 */
+            /** @description 已记录的执行状态，取值为 pending、running、stopped 或 failed。 */
             execution_state: string;
+            /** @description 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。执行尚未创建 Docker 容器或容器已被删除时为 absent。查询详情时返回；创建、停止和再次启动的响应在无法确认时省略该字段。 */
+            actual_state?: string;
             docker_container_id: string;
             target: string;
+            /** @description 最近一次操作所处的阶段。 */
             operation_phase: string;
+            /** @description 最近一次操作的结果。 */
             operation_outcome: string;
             /** Format: int64 */
             generation: number;

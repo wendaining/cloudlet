@@ -138,7 +138,15 @@ func (h *handler) GetContainer(c *gin.Context, projectID, containerID string) {
 		return
 	}
 	if err != nil {
-		h.failure(c, err)
+		switch {
+		case errors.Is(err, containers.ErrNotOwned):
+			c.JSON(http.StatusConflict, apigen.Error{Message: "容器归属不一致"})
+		case errors.Is(err, containerpublish.ErrObserveUnavailable):
+			h.logger.Error("container state observation failed", "project", normalizedID, "container", id, "error", err)
+			c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: "容器实际状态不可用"})
+		default:
+			h.failure(c, err)
+		}
 		return
 	}
 	c.JSON(http.StatusOK, containerResponse(result))
@@ -205,8 +213,12 @@ func containerLocation(projectID string, id uuid.UUID) string {
 
 func containerResponse(result containerpublish.Result) apigen.Container {
 	container, execution, op := result.Container, result.Execution, result.Operation
+	operationID := op.ID
+	if operationID == uuid.Nil {
+		operationID = execution.OperationID
+	}
 	response := apigen.Container{
-		Id: container.ID, ProjectId: container.ProjectID, ExecutionId: execution.ID, OperationId: execution.OperationID,
+		Id: container.ID, ProjectId: container.ProjectID, ExecutionId: execution.ID, OperationId: operationID,
 		Name: container.Name, Image: execution.Image, ImageDigest: execution.ImageDigest, Port: int(execution.Port),
 		Hostname: execution.Hostname, PathPrefix: execution.PathPrefix, CpuMillis: execution.CPUMillis,
 		MemoryBytes: execution.MemoryBytes, Pids: execution.PIDs, OpenFiles: execution.OpenFiles,
@@ -215,6 +227,10 @@ func containerResponse(result containerpublish.Result) apigen.Container {
 		DockerContainerId: execution.DockerContainerID, Target: execution.Target,
 		OperationPhase: string(op.Phase), OperationOutcome: string(op.Outcome),
 		Generation: int64(execution.Generation), CreatedAt: container.CreatedAt,
+	}
+	if result.ActualState != "" {
+		actual := result.ActualState
+		response.ActualState = &actual
 	}
 	if execution.PostgresBindingName != nil && execution.PostgresSecretVersionID != nil {
 		response.PostgresBinding = &apigen.ContainerPostgresBinding{

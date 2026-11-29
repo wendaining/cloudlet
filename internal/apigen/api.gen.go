@@ -312,6 +312,8 @@ type ClickBrowserPageRequest struct {
 
 // Container defines model for Container.
 type Container struct {
+	// ActualState 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。执行尚未创建 Docker 容器或容器已被删除时为 absent。查询详情时返回；创建、停止和再次启动的响应在无法确认时省略该字段。
+	ActualState       *string              `json:"actual_state,omitempty"`
 	Command           *[]string            `json:"command,omitempty"`
 	CpuMillis         int64                `json:"cpu_millis"`
 	CreatedAt         time.Time            `json:"created_at"`
@@ -320,28 +322,34 @@ type Container struct {
 	Env               *[]string            `json:"env,omitempty"`
 	ExecutionId       openapi_types.UUID   `json:"execution_id"`
 
-	// ExecutionState 实际执行状态，取值为 pending、running、stopped 或 failed。
-	ExecutionState       string                    `json:"execution_state"`
-	Failure              string                    `json:"failure"`
-	Generation           int64                     `json:"generation"`
-	HealthCheckPath      string                    `json:"health_check_path"`
-	HealthCheckTimeoutMs int64                     `json:"health_check_timeout_ms"`
-	Hostname             string                    `json:"hostname"`
-	Id                   openapi_types.UUID        `json:"id"`
-	Image                string                    `json:"image"`
-	ImageDigest          string                    `json:"image_digest"`
-	MemoryBytes          int64                     `json:"memory_bytes"`
-	Name                 string                    `json:"name"`
-	OpenFiles            int64                     `json:"open_files"`
-	OperationId          openapi_types.UUID        `json:"operation_id"`
-	OperationOutcome     string                    `json:"operation_outcome"`
-	OperationPhase       string                    `json:"operation_phase"`
-	PathPrefix           string                    `json:"path_prefix"`
-	Pids                 int64                     `json:"pids"`
-	Port                 int                       `json:"port"`
-	PostgresBinding      *ContainerPostgresBinding `json:"postgres_binding,omitempty"`
-	ProjectId            openapi_types.UUID        `json:"project_id"`
-	S3Binding            *ContainerS3Binding       `json:"s3_binding,omitempty"`
+	// ExecutionState 已记录的执行状态，取值为 pending、running、stopped 或 failed。
+	ExecutionState       string             `json:"execution_state"`
+	Failure              string             `json:"failure"`
+	Generation           int64              `json:"generation"`
+	HealthCheckPath      string             `json:"health_check_path"`
+	HealthCheckTimeoutMs int64              `json:"health_check_timeout_ms"`
+	Hostname             string             `json:"hostname"`
+	Id                   openapi_types.UUID `json:"id"`
+	Image                string             `json:"image"`
+	ImageDigest          string             `json:"image_digest"`
+	MemoryBytes          int64              `json:"memory_bytes"`
+	Name                 string             `json:"name"`
+	OpenFiles            int64              `json:"open_files"`
+
+	// OperationId 容器最近一次操作标识，取创建、停止或再次启动中最新的一项。
+	OperationId openapi_types.UUID `json:"operation_id"`
+
+	// OperationOutcome 最近一次操作的结果。
+	OperationOutcome string `json:"operation_outcome"`
+
+	// OperationPhase 最近一次操作所处的阶段。
+	OperationPhase  string                    `json:"operation_phase"`
+	PathPrefix      string                    `json:"path_prefix"`
+	Pids            int64                     `json:"pids"`
+	Port            int                       `json:"port"`
+	PostgresBinding *ContainerPostgresBinding `json:"postgres_binding,omitempty"`
+	ProjectId       openapi_types.UUID        `json:"project_id"`
+	S3Binding       *ContainerS3Binding       `json:"s3_binding,omitempty"`
 
 	// State 容器目标状态，取值为 pending、active、stopped 或 failed。
 	State  string `json:"state"`

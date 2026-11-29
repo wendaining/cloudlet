@@ -74,7 +74,11 @@ Idempotency-Key: first-container
 GET /api/v1/projects/{projectID}/containers/{containerID}
 ```
 
-项目成员可以查询容器配置、最近执行与操作结果。非成员返回 404。
+项目成员可以查询容器配置、最近执行、最近一次操作与 Docker 观测到的实际状态。非成员返回 404。
+
+响应中的 `operation_id`、`operation_phase` 和 `operation_outcome` 描述容器最近一次操作，取创建、停止或再次启动中最新的一项，因此停止后查询返回的是停止操作，而不是创建操作。
+
+`actual_state` 在读取时向 Docker Engine 观测，取值为 `created`、`running`、`paused`、`restarting`、`removing`、`exited`、`dead` 或 `absent`。执行尚未创建 Docker 容器、容器已被平台删除或 Docker 中已不存在时为 `absent`。观测先按项目和容器标识读取记录，再通过归属标签核对执行，因此手工停止容器后详情显示 `exited`，而 `execution_state` 仍保留平台记录的状态。Docker 归属不一致返回 409，Docker Engine 不可用返回 503；创建、停止和再次启动的响应只在实际状态已由本次操作确认时包含该字段。
 
 ## 查看最近日志
 
@@ -125,6 +129,8 @@ DELETE /api/v1/projects/{projectID}/containers/{containerID}
 重启接管验收记录容器标识、执行标识、卷中数据和公开入口，然后重启管理进程。恢复后确认同一 Docker 容器仍在运行、执行标识不变、卷数据仍可读取、公开域名继续响应，且 Docker 中该资源只有一个容器。再分别验证：外部停止容器后重启管理进程会启动同一容器并恢复路由；删除 Docker 容器后重启管理进程不会创建副本，公开域名返回 404、容量释放、容器记录为 `failed` 且数据卷保留。
 
 日志验收使用启动命令同时写入 stdout 和 stderr 的容器，调用日志接口确认两个流、时间窗口和 `tail` 结果；使用超过 64 KiB 的输出确认 `truncated` 为 `true` 且 `bytes` 不超过上限。以另一项目成员查询同一容器，确认返回 404；停止容器后查询确认返回 409，再次启动后恢复读取。
+
+详情查询验收读取容器详情，与 `docker inspect` 比对镜像摘要、CPU 与内存上限、进程与文件数限制和 `running` 状态；停止后再查询，确认 `operation_id` 变为停止操作、`actual_state` 为 `absent`。在平台外执行 `docker stop` 后重新查询，确认 `actual_state` 为 `exited` 而 `execution_state` 仍为 `running`；再以另一项目成员查询同一容器，确认返回 404。
 
 自动验证命令与覆盖范围见 [测试说明](testing.md)。PR 审查者亲自执行创建、公开访问、停止、再次启动、删除、重启接管、Docker 核对和失败清理，并记录环境、实际操作和结果后批准。
 
