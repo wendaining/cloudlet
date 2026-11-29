@@ -1226,6 +1226,11 @@ type ClientInterface interface {
 	// 按站点名称升序分页列出项目成员可见的静态站点。.
 	ListStaticSites(ctx context.Context, projectID SiteProjectID, params *ListStaticSitesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// UnpublishStaticSite performs a DELETE /api/v1/projects/{projectID}/sites/{siteName}/publication (the `UnpublishStaticSite` operationId) request.
+	//
+	// 项目所有者停止发布站点并移除公开路由，保留历史版本。已停止发布的站点也返回 204。.
+	UnpublishStaticSite(ctx context.Context, projectID SiteProjectID, siteName SiteName, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetStaticSitePublication performs a GET /api/v1/projects/{projectID}/sites/{siteName}/publication (the `GetStaticSitePublication` operationId) request.
 	//
 	// 项目成员读取当前发布版本、固定域名和切换所需的修订值。.
@@ -2179,6 +2184,21 @@ func (c *Client) GetProjectSecretValue(ctx context.Context, projectID string, na
 // 按站点名称升序分页列出项目成员可见的静态站点。.
 func (c *Client) ListStaticSites(ctx context.Context, projectID SiteProjectID, params *ListStaticSitesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListStaticSitesRequest(c.Server, projectID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UnpublishStaticSite performs a DELETE /api/v1/projects/{projectID}/sites/{siteName}/publication (the `UnpublishStaticSite` operationId) request.
+//
+// 项目所有者停止发布站点并移除公开路由，保留历史版本。已停止发布的站点也返回 204。.
+func (c *Client) UnpublishStaticSite(ctx context.Context, projectID SiteProjectID, siteName SiteName, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUnpublishStaticSiteRequest(c.Server, projectID, siteName)
 	if err != nil {
 		return nil, err
 	}
@@ -4515,6 +4535,47 @@ func NewListStaticSitesRequest(server string, projectID SiteProjectID, params *L
 	return req, nil
 }
 
+// NewUnpublishStaticSiteRequest constructs an http.Request for the UnpublishStaticSite method
+func NewUnpublishStaticSiteRequest(server string, projectID SiteProjectID, siteName SiteName) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "siteName", siteName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/sites/%s/publication", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetStaticSitePublicationRequest constructs an http.Request for the GetStaticSitePublication method
 func NewGetStaticSitePublicationRequest(server string, projectID SiteProjectID, siteName SiteName) (*http.Request, error) {
 	var err error
@@ -5485,6 +5546,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListStaticSitesWithResponse(ctx context.Context, projectID SiteProjectID, params *ListStaticSitesParams, reqEditors ...RequestEditorFn) (*ListStaticSitesResponse, error)
+
+	// UnpublishStaticSiteWithResponse performs a DELETE /api/v1/projects/{projectID}/sites/{siteName}/publication (the `UnpublishStaticSite` operationId) request.
+	//
+	// 项目所有者停止发布站点并移除公开路由，保留历史版本。已停止发布的站点也返回 204。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UnpublishStaticSiteWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, reqEditors ...RequestEditorFn) (*UnpublishStaticSiteResponse, error)
 
 	// GetStaticSitePublicationWithResponse performs a GET /api/v1/projects/{projectID}/sites/{siteName}/publication (the `GetStaticSitePublication` operationId) request.
 	//
@@ -8534,6 +8602,75 @@ func (r ListStaticSitesResponse) ContentType() string {
 	return ""
 }
 
+type UnpublishStaticSiteResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UnpublishStaticSiteResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UnpublishStaticSiteResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UnpublishStaticSiteResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r UnpublishStaticSiteResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r UnpublishStaticSiteResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UnpublishStaticSiteResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UnpublishStaticSiteResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UnpublishStaticSiteResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UnpublishStaticSiteResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetStaticSitePublicationResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -10196,6 +10333,19 @@ func (c *ClientWithResponses) ListStaticSitesWithResponse(ctx context.Context, p
 		return nil, err
 	}
 	return ParseListStaticSitesResponse(rsp)
+}
+
+// UnpublishStaticSiteWithResponse performs a DELETE /api/v1/projects/{projectID}/sites/{siteName}/publication (the `UnpublishStaticSite` operationId) request.
+//
+// 项目所有者停止发布站点并移除公开路由，保留历史版本。已停止发布的站点也返回 204。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UnpublishStaticSiteWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, reqEditors ...RequestEditorFn) (*UnpublishStaticSiteResponse, error) {
+	rsp, err := c.UnpublishStaticSite(ctx, projectID, siteName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUnpublishStaticSiteResponse(rsp)
 }
 
 // GetStaticSitePublicationWithResponse performs a GET /api/v1/projects/{projectID}/sites/{siteName}/publication (the `GetStaticSitePublication` operationId) request.
@@ -12699,6 +12849,63 @@ func ParseListStaticSitesResponse(rsp *http.Response) (*ListStaticSitesResponse,
 	return response, nil
 }
 
+// ParseUnpublishStaticSiteResponse parses an HTTP response from a UnpublishStaticSiteWithResponse call
+func ParseUnpublishStaticSiteResponse(rsp *http.Response) (*UnpublishStaticSiteResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UnpublishStaticSiteResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetStaticSitePublicationResponse parses an HTTP response from a GetStaticSitePublicationWithResponse call
 func ParseGetStaticSitePublicationResponse(rsp *http.Response) (*GetStaticSitePublicationResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -13651,6 +13858,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/projects/{projectID}/sites)
 	ListStaticSites(c *gin.Context, projectID SiteProjectID, params ListStaticSitesParams)
+
+	// (DELETE /api/v1/projects/{projectID}/sites/{siteName}/publication)
+	UnpublishStaticSite(c *gin.Context, projectID SiteProjectID, siteName SiteName)
 
 	// (GET /api/v1/projects/{projectID}/sites/{siteName}/publication)
 	GetStaticSitePublication(c *gin.Context, projectID SiteProjectID, siteName SiteName)
@@ -15211,6 +15421,40 @@ func (siw *ServerInterfaceWrapper) ListStaticSites(c *gin.Context) {
 	siw.Handler.ListStaticSites(c, projectID, params)
 }
 
+// UnpublishStaticSite operation middleware
+func (siw *ServerInterfaceWrapper) UnpublishStaticSite(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID SiteProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "siteName" -------------
+	var siteName SiteName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "siteName", c.Param("siteName"), &siteName, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter siteName: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UnpublishStaticSite(c, projectID, siteName)
+}
+
 // GetStaticSitePublication operation middleware
 func (siw *ServerInterfaceWrapper) GetStaticSitePublication(c *gin.Context) {
 
@@ -15712,6 +15956,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/versions/:versionID", wrapper.GetStaticSiteVersion)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/versions/:versionID/artifact", wrapper.DownloadStaticSiteArtifact)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/versions/:versionID/publish", wrapper.PublishStaticSiteVersion)
+	router.DELETE(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/publication", wrapper.UnpublishStaticSite)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/publication", wrapper.GetStaticSitePublication)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/versions/:versionID/activate", wrapper.ActivateStaticSiteVersion)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/secrets", wrapper.ListProjectSecrets)

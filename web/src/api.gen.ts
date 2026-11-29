@@ -604,7 +604,8 @@ export interface paths {
         get: operations["getStaticSitePublication"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** @description 项目所有者停止发布站点并移除公开路由，保留历史版本。已停止发布的站点也返回 204。 */
+        delete: operations["unpublishStaticSite"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2583,6 +2584,32 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    unpublishStaticSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: components["parameters"]["SiteProjectID"];
+                siteName: components["parameters"]["SiteName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 站点已停止发布 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             503: components["responses"]["Error"];
             default: components["responses"]["Error"];

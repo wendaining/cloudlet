@@ -933,6 +933,24 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+    delete:
+      operationId: unpublishStaticSite
+      description: 项目所有者停止发布站点并移除公开路由，保留历史版本。已停止发布的站点也返回 204。
+      security:
+        - SessionCookie: []
+      responses:
+        default:
+          $ref: '#/components/responses/Error'
+        '204':
+          description: 站点已停止发布
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/sites/{siteName}/versions/{versionID}/activate:
     parameters:
       - $ref: '#/components/parameters/SiteProjectID'
