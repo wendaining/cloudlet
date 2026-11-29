@@ -933,6 +933,94 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/sites/{siteName}/domains:
+    parameters:
+      - $ref: '#/components/parameters/SiteProjectID'
+      - $ref: '#/components/parameters/SiteName'
+    get:
+      operationId: listStaticSiteDomains
+      description: 项目成员读取该站点的公开域名。已上传但尚未发布的站点返回空列表。
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: 公开域名列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaticSiteDomainList'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: addStaticSiteDomain
+      description: 项目所有者为已发布站点增加一个域名。重复增加已绑定域名返回当前绑定。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaticSitePublicationRequest'
+      responses:
+        '200':
+          description: 当前域名绑定
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaticSiteDomain'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/sites/{siteName}/domains/{hostname}:
+    parameters:
+      - $ref: '#/components/parameters/SiteProjectID'
+      - $ref: '#/components/parameters/SiteName'
+      - name: hostname
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 254
+    delete:
+      operationId: removeStaticSiteDomain
+      description: 项目所有者移除指定域名。站点须保留至少一个域名。重复移除返回 204。
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: 域名已移除
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/sites/{siteName}/versions/{versionID}/activate:
     parameters:
       - $ref: '#/components/parameters/SiteProjectID'
@@ -2278,6 +2366,25 @@ components:
           type: string
         title:
           type: string
+    StaticSiteDomain:
+      type: object
+      required: [hostname, url, primary]
+      properties:
+        hostname:
+          type: string
+        url:
+          type: string
+        primary:
+          type: boolean
+          description: 当前发布查询返回此域名。
+    StaticSiteDomainList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaticSiteDomain'
     StaticSitePublicationRequest:
       type: object
       additionalProperties: false

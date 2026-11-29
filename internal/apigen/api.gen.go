@@ -594,6 +594,20 @@ type StaticSiteActivePublication struct {
 	VersionId openapi_types.UUID `json:"version_id"`
 }
 
+// StaticSiteDomain defines model for StaticSiteDomain.
+type StaticSiteDomain struct {
+	Hostname string `json:"hostname"`
+
+	// Primary 当前发布查询返回此域名。
+	Primary bool   `json:"primary"`
+	Url     string `json:"url"`
+}
+
+// StaticSiteDomainList defines model for StaticSiteDomainList.
+type StaticSiteDomainList struct {
+	Items []StaticSiteDomain `json:"items"`
+}
+
 // StaticSitePage defines model for StaticSitePage.
 type StaticSitePage struct {
 	// NextCursor 有更多结果时返回，用于请求下一页。
@@ -865,6 +879,9 @@ type CreateS3BindingJSONRequestBody = S3BindingInput
 
 // CreateProjectSecretVersionJSONRequestBody defines body for CreateProjectSecretVersion for application/json ContentType.
 type CreateProjectSecretVersionJSONRequestBody = CreateProjectSecretRequest
+
+// AddStaticSiteDomainJSONRequestBody defines body for AddStaticSiteDomain for application/json ContentType.
+type AddStaticSiteDomainJSONRequestBody = StaticSitePublicationRequest
 
 // ActivateStaticSiteVersionJSONRequestBody defines body for ActivateStaticSiteVersion for application/json ContentType.
 type ActivateStaticSiteVersionJSONRequestBody = StaticSiteActivationRequest
@@ -1225,6 +1242,28 @@ type ClientInterface interface {
 	//
 	// 按站点名称升序分页列出项目成员可见的静态站点。.
 	ListStaticSites(ctx context.Context, projectID SiteProjectID, params *ListStaticSitesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListStaticSiteDomains performs a GET /api/v1/projects/{projectID}/sites/{siteName}/domains (the `ListStaticSiteDomains` operationId) request.
+	//
+	// 项目成员读取该站点的公开域名。已上传但尚未发布的站点返回空列表。.
+	ListStaticSiteDomains(ctx context.Context, projectID SiteProjectID, siteName SiteName, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AddStaticSiteDomainWithBody performs a POST /api/v1/projects/{projectID}/sites/{siteName}/domains (the `AddStaticSiteDomain` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 项目所有者为已发布站点增加一个域名。重复增加已绑定域名返回当前绑定。.
+	AddStaticSiteDomainWithBody(ctx context.Context, projectID SiteProjectID, siteName SiteName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AddStaticSiteDomain performs a POST /api/v1/projects/{projectID}/sites/{siteName}/domains (the `AddStaticSiteDomain` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 项目所有者为已发布站点增加一个域名。重复增加已绑定域名返回当前绑定。.
+	AddStaticSiteDomain(ctx context.Context, projectID SiteProjectID, siteName SiteName, body AddStaticSiteDomainJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveStaticSiteDomain performs a DELETE /api/v1/projects/{projectID}/sites/{siteName}/domains/{hostname} (the `RemoveStaticSiteDomain` operationId) request.
+	//
+	// 项目所有者移除指定域名。站点须保留至少一个域名。重复移除返回 204。.
+	RemoveStaticSiteDomain(ctx context.Context, projectID SiteProjectID, siteName SiteName, hostname string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetStaticSitePublication performs a GET /api/v1/projects/{projectID}/sites/{siteName}/publication (the `GetStaticSitePublication` operationId) request.
 	//
@@ -2179,6 +2218,68 @@ func (c *Client) GetProjectSecretValue(ctx context.Context, projectID string, na
 // 按站点名称升序分页列出项目成员可见的静态站点。.
 func (c *Client) ListStaticSites(ctx context.Context, projectID SiteProjectID, params *ListStaticSitesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListStaticSitesRequest(c.Server, projectID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListStaticSiteDomains performs a GET /api/v1/projects/{projectID}/sites/{siteName}/domains (the `ListStaticSiteDomains` operationId) request.
+//
+// 项目成员读取该站点的公开域名。已上传但尚未发布的站点返回空列表。.
+func (c *Client) ListStaticSiteDomains(ctx context.Context, projectID SiteProjectID, siteName SiteName, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListStaticSiteDomainsRequest(c.Server, projectID, siteName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AddStaticSiteDomainWithBody performs a POST /api/v1/projects/{projectID}/sites/{siteName}/domains (the `AddStaticSiteDomain` operationId) request,
+// with any type of body and a specified content type.
+//
+// 项目所有者为已发布站点增加一个域名。重复增加已绑定域名返回当前绑定。.
+func (c *Client) AddStaticSiteDomainWithBody(ctx context.Context, projectID SiteProjectID, siteName SiteName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddStaticSiteDomainRequestWithBody(c.Server, projectID, siteName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AddStaticSiteDomain performs a POST /api/v1/projects/{projectID}/sites/{siteName}/domains (the `AddStaticSiteDomain` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 项目所有者为已发布站点增加一个域名。重复增加已绑定域名返回当前绑定。.
+func (c *Client) AddStaticSiteDomain(ctx context.Context, projectID SiteProjectID, siteName SiteName, body AddStaticSiteDomainJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddStaticSiteDomainRequest(c.Server, projectID, siteName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RemoveStaticSiteDomain performs a DELETE /api/v1/projects/{projectID}/sites/{siteName}/domains/{hostname} (the `RemoveStaticSiteDomain` operationId) request.
+//
+// 项目所有者移除指定域名。站点须保留至少一个域名。重复移除返回 204。.
+func (c *Client) RemoveStaticSiteDomain(ctx context.Context, projectID SiteProjectID, siteName SiteName, hostname string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveStaticSiteDomainRequest(c.Server, projectID, siteName, hostname)
 	if err != nil {
 		return nil, err
 	}
@@ -4515,6 +4616,149 @@ func NewListStaticSitesRequest(server string, projectID SiteProjectID, params *L
 	return req, nil
 }
 
+// NewListStaticSiteDomainsRequest constructs an http.Request for the ListStaticSiteDomains method
+func NewListStaticSiteDomainsRequest(server string, projectID SiteProjectID, siteName SiteName) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "siteName", siteName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/sites/%s/domains", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewAddStaticSiteDomainRequest calls the generic AddStaticSiteDomain builder with application/json body
+func NewAddStaticSiteDomainRequest(server string, projectID SiteProjectID, siteName SiteName, body AddStaticSiteDomainJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAddStaticSiteDomainRequestWithBody(server, projectID, siteName, "application/json", bodyReader)
+}
+
+// NewAddStaticSiteDomainRequestWithBody constructs an http.Request for the AddStaticSiteDomain method, with any body, and a specified content type
+func NewAddStaticSiteDomainRequestWithBody(server string, projectID SiteProjectID, siteName SiteName, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "siteName", siteName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/sites/%s/domains", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRemoveStaticSiteDomainRequest constructs an http.Request for the RemoveStaticSiteDomain method
+func NewRemoveStaticSiteDomainRequest(server string, projectID SiteProjectID, siteName SiteName, hostname string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "siteName", siteName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "hostname", hostname, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/sites/%s/domains/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetStaticSitePublicationRequest constructs an http.Request for the GetStaticSitePublication method
 func NewGetStaticSitePublicationRequest(server string, projectID SiteProjectID, siteName SiteName) (*http.Request, error) {
 	var err error
@@ -5485,6 +5729,34 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListStaticSitesWithResponse(ctx context.Context, projectID SiteProjectID, params *ListStaticSitesParams, reqEditors ...RequestEditorFn) (*ListStaticSitesResponse, error)
+
+	// ListStaticSiteDomainsWithResponse performs a GET /api/v1/projects/{projectID}/sites/{siteName}/domains (the `ListStaticSiteDomains` operationId) request.
+	//
+	// 项目成员读取该站点的公开域名。已上传但尚未发布的站点返回空列表。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListStaticSiteDomainsWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, reqEditors ...RequestEditorFn) (*ListStaticSiteDomainsResponse, error)
+
+	// AddStaticSiteDomainWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/sites/{siteName}/domains (the `AddStaticSiteDomain` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 项目所有者为已发布站点增加一个域名。重复增加已绑定域名返回当前绑定。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	AddStaticSiteDomainWithBodyWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddStaticSiteDomainResponse, error)
+
+	// AddStaticSiteDomainWithResponse performs a POST /api/v1/projects/{projectID}/sites/{siteName}/domains (the `AddStaticSiteDomain` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 项目所有者为已发布站点增加一个域名。重复增加已绑定域名返回当前绑定。.
+	AddStaticSiteDomainWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, body AddStaticSiteDomainJSONRequestBody, reqEditors ...RequestEditorFn) (*AddStaticSiteDomainResponse, error)
+
+	// RemoveStaticSiteDomainWithResponse performs a DELETE /api/v1/projects/{projectID}/sites/{siteName}/domains/{hostname} (the `RemoveStaticSiteDomain` operationId) request.
+	//
+	// 项目所有者移除指定域名。站点须保留至少一个域名。重复移除返回 204。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RemoveStaticSiteDomainWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, hostname string, reqEditors ...RequestEditorFn) (*RemoveStaticSiteDomainResponse, error)
 
 	// GetStaticSitePublicationWithResponse performs a GET /api/v1/projects/{projectID}/sites/{siteName}/publication (the `GetStaticSitePublication` operationId) request.
 	//
@@ -8534,6 +8806,248 @@ func (r ListStaticSitesResponse) ContentType() string {
 	return ""
 }
 
+type ListStaticSiteDomainsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *StaticSiteDomainList
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListStaticSiteDomainsResponse) GetJSON200() *StaticSiteDomainList {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListStaticSiteDomainsResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListStaticSiteDomainsResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListStaticSiteDomainsResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListStaticSiteDomainsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListStaticSiteDomainsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListStaticSiteDomainsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListStaticSiteDomainsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListStaticSiteDomainsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AddStaticSiteDomainResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *StaticSiteDomain
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AddStaticSiteDomainResponse) GetJSON200() *StaticSiteDomain {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r AddStaticSiteDomainResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r AddStaticSiteDomainResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r AddStaticSiteDomainResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r AddStaticSiteDomainResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r AddStaticSiteDomainResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r AddStaticSiteDomainResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AddStaticSiteDomainResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AddStaticSiteDomainResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AddStaticSiteDomainResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AddStaticSiteDomainResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AddStaticSiteDomainResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RemoveStaticSiteDomainResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RemoveStaticSiteDomainResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RemoveStaticSiteDomainResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RemoveStaticSiteDomainResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r RemoveStaticSiteDomainResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RemoveStaticSiteDomainResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r RemoveStaticSiteDomainResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RemoveStaticSiteDomainResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RemoveStaticSiteDomainResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveStaticSiteDomainResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveStaticSiteDomainResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RemoveStaticSiteDomainResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetStaticSitePublicationResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -10196,6 +10710,58 @@ func (c *ClientWithResponses) ListStaticSitesWithResponse(ctx context.Context, p
 		return nil, err
 	}
 	return ParseListStaticSitesResponse(rsp)
+}
+
+// ListStaticSiteDomainsWithResponse performs a GET /api/v1/projects/{projectID}/sites/{siteName}/domains (the `ListStaticSiteDomains` operationId) request.
+//
+// 项目成员读取该站点的公开域名。已上传但尚未发布的站点返回空列表。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListStaticSiteDomainsWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, reqEditors ...RequestEditorFn) (*ListStaticSiteDomainsResponse, error) {
+	rsp, err := c.ListStaticSiteDomains(ctx, projectID, siteName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListStaticSiteDomainsResponse(rsp)
+}
+
+// AddStaticSiteDomainWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/sites/{siteName}/domains (the `AddStaticSiteDomain` operationId) request,
+// with any type of body and a specified content type.
+//
+// 项目所有者为已发布站点增加一个域名。重复增加已绑定域名返回当前绑定。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AddStaticSiteDomainWithBodyWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddStaticSiteDomainResponse, error) {
+	rsp, err := c.AddStaticSiteDomainWithBody(ctx, projectID, siteName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddStaticSiteDomainResponse(rsp)
+}
+
+// AddStaticSiteDomainWithResponse performs a POST /api/v1/projects/{projectID}/sites/{siteName}/domains (the `AddStaticSiteDomain` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 项目所有者为已发布站点增加一个域名。重复增加已绑定域名返回当前绑定。.
+func (c *ClientWithResponses) AddStaticSiteDomainWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, body AddStaticSiteDomainJSONRequestBody, reqEditors ...RequestEditorFn) (*AddStaticSiteDomainResponse, error) {
+	rsp, err := c.AddStaticSiteDomain(ctx, projectID, siteName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddStaticSiteDomainResponse(rsp)
+}
+
+// RemoveStaticSiteDomainWithResponse performs a DELETE /api/v1/projects/{projectID}/sites/{siteName}/domains/{hostname} (the `RemoveStaticSiteDomain` operationId) request.
+//
+// 项目所有者移除指定域名。站点须保留至少一个域名。重复移除返回 204。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RemoveStaticSiteDomainWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, hostname string, reqEditors ...RequestEditorFn) (*RemoveStaticSiteDomainResponse, error) {
+	rsp, err := c.RemoveStaticSiteDomain(ctx, projectID, siteName, hostname, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveStaticSiteDomainResponse(rsp)
 }
 
 // GetStaticSitePublicationWithResponse performs a GET /api/v1/projects/{projectID}/sites/{siteName}/publication (the `GetStaticSitePublication` operationId) request.
@@ -12699,6 +13265,206 @@ func ParseListStaticSitesResponse(rsp *http.Response) (*ListStaticSitesResponse,
 	return response, nil
 }
 
+// ParseListStaticSiteDomainsResponse parses an HTTP response from a ListStaticSiteDomainsWithResponse call
+func ParseListStaticSiteDomainsResponse(rsp *http.Response) (*ListStaticSiteDomainsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListStaticSiteDomainsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest StaticSiteDomainList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAddStaticSiteDomainResponse parses an HTTP response from a AddStaticSiteDomainWithResponse call
+func ParseAddStaticSiteDomainResponse(rsp *http.Response) (*AddStaticSiteDomainResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AddStaticSiteDomainResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest StaticSiteDomain
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRemoveStaticSiteDomainResponse parses an HTTP response from a RemoveStaticSiteDomainWithResponse call
+func ParseRemoveStaticSiteDomainResponse(rsp *http.Response) (*RemoveStaticSiteDomainResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveStaticSiteDomainResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetStaticSitePublicationResponse parses an HTTP response from a GetStaticSitePublicationWithResponse call
 func ParseGetStaticSitePublicationResponse(rsp *http.Response) (*GetStaticSitePublicationResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -13651,6 +14417,15 @@ type ServerInterface interface {
 
 	// (GET /api/v1/projects/{projectID}/sites)
 	ListStaticSites(c *gin.Context, projectID SiteProjectID, params ListStaticSitesParams)
+
+	// (GET /api/v1/projects/{projectID}/sites/{siteName}/domains)
+	ListStaticSiteDomains(c *gin.Context, projectID SiteProjectID, siteName SiteName)
+
+	// (POST /api/v1/projects/{projectID}/sites/{siteName}/domains)
+	AddStaticSiteDomain(c *gin.Context, projectID SiteProjectID, siteName SiteName)
+
+	// (DELETE /api/v1/projects/{projectID}/sites/{siteName}/domains/{hostname})
+	RemoveStaticSiteDomain(c *gin.Context, projectID SiteProjectID, siteName SiteName, hostname string)
 
 	// (GET /api/v1/projects/{projectID}/sites/{siteName}/publication)
 	GetStaticSitePublication(c *gin.Context, projectID SiteProjectID, siteName SiteName)
@@ -15211,6 +15986,117 @@ func (siw *ServerInterfaceWrapper) ListStaticSites(c *gin.Context) {
 	siw.Handler.ListStaticSites(c, projectID, params)
 }
 
+// ListStaticSiteDomains operation middleware
+func (siw *ServerInterfaceWrapper) ListStaticSiteDomains(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID SiteProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "siteName" -------------
+	var siteName SiteName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "siteName", c.Param("siteName"), &siteName, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter siteName: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListStaticSiteDomains(c, projectID, siteName)
+}
+
+// AddStaticSiteDomain operation middleware
+func (siw *ServerInterfaceWrapper) AddStaticSiteDomain(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID SiteProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "siteName" -------------
+	var siteName SiteName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "siteName", c.Param("siteName"), &siteName, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter siteName: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.AddStaticSiteDomain(c, projectID, siteName)
+}
+
+// RemoveStaticSiteDomain operation middleware
+func (siw *ServerInterfaceWrapper) RemoveStaticSiteDomain(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID SiteProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "siteName" -------------
+	var siteName SiteName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "siteName", c.Param("siteName"), &siteName, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter siteName: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "hostname" -------------
+	var hostname string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "hostname", c.Param("hostname"), &hostname, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter hostname: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RemoveStaticSiteDomain(c, projectID, siteName, hostname)
+}
+
 // GetStaticSitePublication operation middleware
 func (siw *ServerInterfaceWrapper) GetStaticSitePublication(c *gin.Context) {
 
@@ -15713,6 +16599,9 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/versions/:versionID/artifact", wrapper.DownloadStaticSiteArtifact)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/versions/:versionID/publish", wrapper.PublishStaticSiteVersion)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/publication", wrapper.GetStaticSitePublication)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/domains", wrapper.ListStaticSiteDomains)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/domains", wrapper.AddStaticSiteDomain)
+	router.DELETE(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/domains/:hostname", wrapper.RemoveStaticSiteDomain)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/versions/:versionID/activate", wrapper.ActivateStaticSiteVersion)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/secrets", wrapper.ListProjectSecrets)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/secrets", wrapper.CreateProjectSecretVersion)

@@ -5,4 +5,4 @@ import "embed"
 //go:embed *.sql
 var Files embed.FS
 
-const Version int64 = 30 // 00030_container_s3_bindings.sql
+const Version int64 = 32 // 00032_static_site_domains.sql

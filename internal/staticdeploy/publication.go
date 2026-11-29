@@ -40,6 +40,18 @@ func (s *Service) SwitchVersion(ctx context.Context, publisher *routes.Publisher
 	return publisher.SwitchStaticSite(ctx, projectID, version, expectedRevision)
 }
 
+// UpdateDomain adds or removes one canonical hostname from an existing site.
+func (s *Service) UpdateDomain(ctx context.Context, publisher *routes.Publisher, projectID, name, hostname string, attach bool) (database.StaticSiteDomain, error) {
+	if !validName(name) {
+		return database.StaticSiteDomain{}, ErrInvalidSiteName
+	}
+	host, err := publicationHostname(hostname)
+	if err != nil {
+		return database.StaticSiteDomain{}, err
+	}
+	return publisher.UpdateStaticSiteDomain(ctx, projectID, name, host, attach)
+}
+
 func publicationHostname(value string) (string, error) {
 	if len(value) > 254 {
 		return "", fmt.Errorf("static site hostname exceeds its size limit: %w", fs.ErrInvalid)

@@ -78,6 +78,12 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := publisher.PublishProject(t.Context(), other.ID, []routes.Route{{
+		Resource: "foreign", Host: "foreign.localhost", Target: upstream.URL,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
 	cfg.GatewayAddress = front.Listener.Addr().String()
 	api := httptest.NewUnstartedServer(nil)
 	handler, cleanup, err := controlplane.NewHandlerWithMCPAndWorkers(store, sites, nil, cfg, slog.Default(), "http://"+api.Listener.Addr().String(), nil, publisher)
@@ -134,6 +140,21 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 	}
 	const host = "site.localhost"
 	const notFound = "404 page not found\n"
+	const alias = "alias.localhost"
+	domainURL := api.URL + "/api/v1/projects/" + owner.ID + "/sites/site/domains"
+	listDomains := func(client *http.Client) []apigen.StaticSiteDomain {
+		t.Helper()
+		res := memberRequest(t, client, http.MethodGet, domainURL, nil, http.StatusOK)
+		defer res.Body.Close()
+		var list apigen.StaticSiteDomainList
+		if err := json.NewDecoder(res.Body).Decode(&list); err != nil {
+			t.Fatal(err)
+		}
+		return list.Items
+	}
+	if domains := listDomains(ownerHTTP); domains == nil || len(domains) != 0 {
+		t.Fatalf("unpublished site should have an empty list, got %+v", domains)
+	}
 	check(front, host, "/", http.StatusNotFound, notFound)
 	publish(ownerHTTP, owner.ID, uuid.New(), host, http.StatusNotFound)
 	publish(otherHTTP, owner.ID, first.JSON201.Id, host, http.StatusNotFound)
@@ -191,6 +212,76 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 	check(restarted, host, "/", http.StatusOK, "first")
 	check(restarted, "worker.localhost", "/", http.StatusOK, "existing project route")
 
+	t.Run("add and remove published domains", func(t *testing.T) {
+		add := func(client *http.Client, hostname string, status int) {
+			t.Helper()
+			memberRequest(t, client, http.MethodPost, domainURL, map[string]string{"hostname": hostname}, status).Body.Close()
+		}
+		remove := func(client *http.Client, hostname string, status int) {
+			t.Helper()
+			memberRequest(t, client, http.MethodDelete, domainURL+"/"+hostname, nil, status).Body.Close()
+		}
+		primary := func(hostname string) apigen.StaticSiteActivePublication {
+			t.Helper()
+			response := memberRequest(t, ownerHTTP, http.MethodGet, api.URL+"/api/v1/projects/"+owner.ID+"/sites/site/publication", nil, http.StatusOK)
+			defer response.Body.Close()
+			var publication apigen.StaticSiteActivePublication
+			if err := json.NewDecoder(response.Body).Decode(&publication); err != nil || publication.Hostname != hostname ||
+				publication.VersionId != first.JSON201.Id {
+				t.Fatalf("unexpected primary domain: %+v (%v)", publication, err)
+			}
+			return publication
+		}
+
+		add(newSessionClient(t), alias, http.StatusUnauthorized)
+		add(otherHTTP, alias, http.StatusForbidden)
+		remove(otherHTTP, host, http.StatusForbidden)
+		add(ownerHTTP, "reserved.localhost", http.StatusConflict)
+		add(ownerHTTP, "worker.localhost", http.StatusConflict)
+		add(ownerHTTP, "foreign.localhost", http.StatusConflict)
+		add(ownerHTTP, "invalid..localhost", http.StatusBadRequest)
+		remove(ownerHTTP, host, http.StatusConflict)
+		before := primary(host)
+
+		add(ownerHTTP, "ALIAS.Localhost.", http.StatusOK)
+		add(ownerHTTP, alias, http.StatusOK)
+		if snapshot, _, err := store.RouteSnapshot(t.Context()); err != nil || snapshot != activeSnapshot+1 {
+			t.Fatalf("add and retry advanced snapshot to %d: %v", snapshot, err)
+		}
+		domains := listDomains(otherHTTP)
+		if len(domains) != 2 || !domains[0].Primary || domains[0].Hostname != host ||
+			domains[1].Primary || domains[1].Hostname != alias {
+			t.Fatalf("unexpected published domains: %+v", domains)
+		}
+		check(front, alias, "/", http.StatusOK, "first")
+		check(front, host, "/", http.StatusOK, "first")
+
+		remove(ownerHTTP, host, http.StatusNoContent)
+		remove(ownerHTTP, host, http.StatusNoContent)
+		after := primary(alias)
+		if !after.Revision.After(before.Revision) {
+			t.Fatal("primary change did not advance the publication revision")
+		}
+		check(front, host, "/", http.StatusNotFound, notFound)
+		check(front, alias, "/", http.StatusOK, "first")
+		if snapshot, _, err := store.RouteSnapshot(t.Context()); err != nil || snapshot != activeSnapshot+2 {
+			t.Fatalf("remove and retry advanced snapshot to %d: %v", snapshot, err)
+		}
+		recovered, _ := newFront()
+		check(recovered, host, "/", http.StatusNotFound, notFound)
+		check(recovered, alias, "/", http.StatusOK, "first")
+
+		add(ownerHTTP, host, http.StatusOK)
+		remove(ownerHTTP, alias, http.StatusNoContent)
+		primary(host)
+		add(ownerHTTP, alias, http.StatusOK)
+		check(front, "foreign.localhost", "/", http.StatusOK, "existing project route")
+	})
+	activeSnapshot, _, err = store.RouteSnapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	t.Run("switch and restore published versions", func(t *testing.T) {
 		type activePublication struct {
 			VersionID uuid.UUID `json:"version_id"`
@@ -238,6 +329,7 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 			t.Fatalf("unexpected switched publication: %+v", switched)
 		}
 		check(front, host, "/", http.StatusOK, "second")
+		check(front, alias, "/", http.StatusOK, "second")
 		check(front, host, "/private.css", http.StatusOK, "")
 
 		replay := activate(ownerHTTP, b, initial.Revision, http.StatusOK)
@@ -329,6 +421,7 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 		check(front, host, "/", http.StatusOK, want)
 		recovered, _ := newFront()
 		check(recovered, host, "/", http.StatusOK, want)
+		check(recovered, alias, "/", http.StatusOK, want)
 		check(recovered, "worker.localhost", "/", http.StatusOK, "existing project route")
 	})
 }
