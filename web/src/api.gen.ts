@@ -1374,7 +1374,7 @@ export interface components {
             truncated: boolean;
             /**
              * Format: int64
-             * @description 返回日志内容的原始字节数。
+             * @description 返回日志文本的字节数。
              */
             bytes: number;
             /** Format: date-time */

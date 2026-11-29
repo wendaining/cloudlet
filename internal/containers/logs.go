@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/moby/moby/client"
 )
@@ -24,7 +25,7 @@ const (
 	DefaultLogTail = 200
 	// MaxLogTail is the largest accepted number of trailing log lines.
 	MaxLogTail = 1000
-	// MaxLogBytes is the largest accepted decoded log payload.
+	// MaxLogBytes is the largest accepted encoded log payload.
 	MaxLogBytes = 64 << 10
 	// MaxLogEntries bounds the number of decoded Docker log records so a
 	// stream of tiny writes cannot inflate the JSON response.
@@ -57,7 +58,8 @@ type LogEntry struct {
 }
 
 // LogResult is a bounded log snapshot. Truncated reports that more payload or
-// records were available than MaxBytes or MaxLogEntries allowed.
+// records were available than MaxBytes or MaxLogEntries allowed. Bytes is the
+// encoded byte length of Entries after UTF-8 validation.
 type LogResult struct {
 	Entries   []LogEntry
 	Truncated bool
@@ -175,8 +177,11 @@ func readMultiplexedLogs(reader io.Reader, maxBytes int) (LogResult, error) {
 				}
 				return LogResult{}, fmt.Errorf("read Docker log payload: %w", err)
 			}
-			result.Entries = append(result.Entries, LogEntry{Stream: stream, Message: validLogMessage(payload)})
-			result.Bytes += len(payload)
+			message, _ := boundedLogMessage(payload, remaining)
+			if message != "" {
+				result.Entries = append(result.Entries, LogEntry{Stream: stream, Message: message})
+				result.Bytes += len(message)
+			}
 			result.Truncated = true
 			return result, nil
 		}
@@ -187,9 +192,14 @@ func readMultiplexedLogs(reader io.Reader, maxBytes int) (LogResult, error) {
 			}
 			return LogResult{}, fmt.Errorf("read Docker log payload: %w", err)
 		}
-		result.Bytes += len(payload)
-		if len(payload) > 0 {
-			result.Entries = append(result.Entries, LogEntry{Stream: stream, Message: validLogMessage(payload)})
+		message, complete := boundedLogMessage(payload, remaining)
+		if message != "" {
+			result.Entries = append(result.Entries, LogEntry{Stream: stream, Message: message})
+			result.Bytes += len(message)
+		}
+		if !complete {
+			result.Truncated = true
+			return result, nil
 		}
 	}
 }
@@ -200,20 +210,57 @@ func readTTYLogs(reader io.Reader, maxBytes int) (LogResult, error) {
 		return LogResult{}, fmt.Errorf("read TTY log stream: %w", err)
 	}
 	result := LogResult{Entries: []LogEntry{}}
-	if len(payload) > maxBytes {
+	truncated := len(payload) > maxBytes
+	if truncated {
 		payload = payload[:maxBytes]
-		result.Truncated = true
 	}
-	result.Bytes = len(payload)
-	if len(payload) > 0 {
-		result.Entries = append(result.Entries, LogEntry{Stream: LogStreamStdout, Message: validLogMessage(payload)})
+	message, complete := boundedLogMessage(payload, maxBytes)
+	if !complete {
+		truncated = true
+	}
+	result.Truncated = truncated
+	result.Bytes = len(message)
+	if message != "" {
+		result.Entries = append(result.Entries, LogEntry{Stream: LogStreamStdout, Message: message})
 	}
 	return result, nil
 }
 
-// validLogMessage replaces invalid UTF-8 introduced by a byte-limited cut or
-// by the container itself so the management API can encode the payload as
-// JSON.
-func validLogMessage(payload []byte) string {
-	return strings.ToValidUTF8(string(payload), "\uFFFD")
+// boundedLogMessage returns a valid UTF-8 message whose encoded byte length
+// does not exceed maxBytes. complete reports whether all payload bytes were
+// represented. A byte-limited cut that would need a replacement character
+// stops before the cut instead of growing the message beyond the limit.
+func boundedLogMessage(payload []byte, maxBytes int) (string, bool) {
+	if maxBytes <= 0 {
+		return "", len(payload) == 0
+	}
+	var message strings.Builder
+	message.Grow(min(len(payload), maxBytes))
+	for len(payload) > 0 {
+		runeValue, size := utf8.DecodeRune(payload)
+		if runeValue == utf8.RuneError && size == 1 {
+			// Collapse a run of invalid bytes into one replacement rune,
+			// matching strings.ToValidUTF8.
+			invalid := 1
+			for invalid < len(payload) {
+				nextRune, nextSize := utf8.DecodeRune(payload[invalid:])
+				if nextRune != utf8.RuneError || nextSize != 1 {
+					break
+				}
+				invalid++
+			}
+			if message.Len()+utf8.RuneLen(utf8.RuneError) > maxBytes {
+				return message.String(), false
+			}
+			message.WriteRune(utf8.RuneError)
+			payload = payload[invalid:]
+			continue
+		}
+		if message.Len()+size > maxBytes {
+			return message.String(), false
+		}
+		message.Write(payload[:size])
+		payload = payload[size:]
+	}
+	return message.String(), true
 }

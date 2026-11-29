@@ -359,7 +359,7 @@ type ContainerLogEntryStream string
 
 // ContainerLogs defines model for ContainerLogs.
 type ContainerLogs struct {
-	// Bytes 返回日志内容的原始字节数。
+	// Bytes 返回日志文本的字节数。
 	Bytes int64 `json:"bytes"`
 
 	// Entries 按 Docker 写入顺序返回的标准输出与错误输出记录。

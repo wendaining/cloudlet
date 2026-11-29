@@ -109,7 +109,7 @@ go test -race -count=1 -tags=integration -run 'TestAdapterLogs' -v ./internal/co
 go test -race -count=1 -tags=integration -run '^TestContainerPublicationHTTP$' -v ./internal/containerpublish
 ```
 
-适配器用例启动同时写入 stdout 和 stderr 的真实容器，核对两个流、末尾行数、未来时间窗口和缺失容器的错误，并用超过 64 KiB 的输出验证字节上限与截断标记。管理 API 用例在真实 PostgreSQL 与 Docker 中创建容器，验证查看者和开发者可以读取、非成员和其他项目的容器返回 404、未登录返回 401、非法时间范围与行数返回 400、停止后返回 409、再次启动后恢复读取，以及响应设置 `Cache-Control: no-store`。测试结束清理所属容器。
+适配器用例启动同时写入 stdout 和 stderr 的真实容器，核对两个流、末尾行数、未来时间窗口和缺失容器的错误，并用超过 64 KiB 的输出验证字节上限与截断标记。管理 API 用例在真实 PostgreSQL 与 Docker 中创建容器，使用可区分的多行日志验证 `tail=2` 只返回最后两行，并用收窄的 `since`/`until` 窗口验证过滤结果；同时验证查看者和开发者可以读取、非成员和其他项目的容器返回 404、未登录返回 401、非法时间范围与行数返回 400、停止后返回 409、再次启动后恢复读取，以及响应设置 `Cache-Control: no-store`。测试结束清理所属容器。
 
 ## 项目容量查询验收
 

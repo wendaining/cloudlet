@@ -201,11 +201,86 @@ func TestReadLogStreamKeepsValidUTF8WhenCut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.Truncated || result.Bytes != 7 {
-		t.Fatalf("result = %+v, want truncated at 7 bytes", result)
+	if !result.Truncated || result.Bytes != 6 {
+		t.Fatalf("result = %+v, want truncated at 6 encoded bytes", result)
 	}
 	if len(result.Entries) != 1 || !utf8.ValidString(result.Entries[0].Message) {
 		t.Fatalf("message %q is not valid UTF-8", result.Entries[0].Message)
+	}
+	if message := result.Entries[0].Message; message != "你好" || len(message) > 7 || len(message) != result.Bytes {
+		t.Fatalf("message = %q (%d bytes), bytes = %d, want %q", message, len(message), result.Bytes, "你好")
+	}
+}
+
+func TestReadLogStreamBoundsEncodedBytes(t *testing.T) {
+	tests := []struct {
+		name     string
+		tty      bool
+		payload  []byte
+		maxBytes int
+		wantSize int
+		wantCut  bool
+	}{
+		{
+			name:     "multiplexed partial rune at limit",
+			payload:  append(bytes.Repeat([]byte("a"), 1022), []byte("你")...),
+			maxBytes: 1024,
+			wantSize: 1022,
+			wantCut:  true,
+		},
+		{
+			name:     "multiplexed replacement fits at limit",
+			payload:  append(append(bytes.Repeat([]byte("a"), 1021), 0xff), 'z'),
+			maxBytes: 1024,
+			wantSize: 1024,
+			wantCut:  true,
+		},
+		{
+			name:     "tty partial rune at limit",
+			tty:      true,
+			payload:  append(bytes.Repeat([]byte("a"), 1022), []byte("你")...),
+			maxBytes: 1024,
+			wantSize: 1022,
+			wantCut:  true,
+		},
+		{
+			name:     "tty replacement fits under limit",
+			tty:      true,
+			payload:  append(bytes.Repeat([]byte("a"), 1021), 0xff),
+			maxBytes: 1024,
+			wantSize: 1024,
+			wantCut:  false,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var reader *bytes.Reader
+			if test.tty {
+				reader = bytes.NewReader(test.payload)
+			} else {
+				reader = bytes.NewReader(logFrame(1, string(test.payload)))
+			}
+			result, err := readLogStream(reader, test.tty, test.maxBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Bytes != test.wantSize {
+				t.Fatalf("bytes = %d, want %d", result.Bytes, test.wantSize)
+			}
+			if result.Truncated != test.wantCut {
+				t.Fatalf("truncated = %t, want %t", result.Truncated, test.wantCut)
+			}
+			if len(result.Entries) != 1 {
+				t.Fatalf("entries = %d, want 1", len(result.Entries))
+			}
+			message := result.Entries[0].Message
+			if len(message) != result.Bytes || len(message) > test.maxBytes {
+				t.Fatalf("message bytes = %d, result bytes = %d, limit = %d", len(message), result.Bytes, test.maxBytes)
+			}
+			if !utf8.ValidString(message) {
+				t.Fatalf("message %q is not valid UTF-8", message)
+			}
+		})
 	}
 }
 

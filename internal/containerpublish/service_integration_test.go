@@ -491,7 +491,7 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	valid := containerpublish.Request{
 		Name: "web", Image: images.ContainerHTTP, Port: 8080, Hostname: "container.localhost",
 		CPUMillis: 500, MemoryBytes: 128 << 20, User: "101:101",
-		Command:    []string{"/bin/sh", "-c", `(echo cloudlet-log-stdout; echo cloudlet-log-stderr >&2); exec nginx -g "daemon off;"`},
+		Command:    []string{"/bin/sh", "-c", `(echo cloudlet-log-stdout-1; echo cloudlet-log-stderr-1 >&2; echo cloudlet-log-stdout-2; echo cloudlet-log-stderr-2 >&2); exec nginx -g "daemon off;"`},
 		Env:        []string{"CLOUDLET_CONTAINER_TEST=1"},
 		DataVolume: &containerpublish.DataVolumeRequest{MountPath: "/data", Directory: "state"},
 	}
@@ -618,6 +618,58 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		response.Body.Close()
 		return response.StatusCode
 	}
+	getPublicPath := func(path string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, public.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = "container.localhost"
+		response, err := publicClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if _, err := io.Copy(io.Discard, response.Body); err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("public request %s: status=%d", path, response.StatusCode)
+		}
+	}
+	decodeLogs := func(data []byte) apigen.ContainerLogs {
+		t.Helper()
+		var value apigen.ContainerLogs
+		if err := json.Unmarshal(data, &value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	logText := func(value apigen.ContainerLogs) string {
+		var text strings.Builder
+		for _, entry := range value.Entries {
+			text.WriteString(entry.Message)
+		}
+		return text.String()
+	}
+	waitForAPILogs := func(path string, ready func(string) bool) string {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		var last string
+		for {
+			_, body := request(viewer, http.MethodGet, path, "", nil, http.StatusOK)
+			last = logText(decodeLogs(body))
+			if ready(last) {
+				return last
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("logs did not include expected content: %q", last)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	getPublicPath("/?tail=one")
+	getPublicPath("/?tail=two")
 
 	_, defaultLogsBody := request(viewer, http.MethodGet, itemPath(project.ID, created.Id)+"/logs", "", nil, http.StatusOK)
 	var defaultLogs apigen.ContainerLogs
@@ -626,6 +678,9 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	}
 	if defaultLogs.Tail != 200 {
 		t.Fatalf("default logs tail = %d, want 200", defaultLogs.Tail)
+	}
+	logQuery := func(values url.Values) string {
+		return itemPath(project.ID, created.Id) + "/logs?" + values.Encode()
 	}
 	logsPath := itemPath(project.ID, created.Id) + "/logs?tail=100"
 	logsHeaders, logsBody := request(viewer, http.MethodGet, logsPath, "", nil, http.StatusOK)
@@ -643,17 +698,65 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatalf("container log window = %s .. %s", logs.Since, logs.Until)
 	}
 	logStreams := map[string]bool{}
-	var logMessages strings.Builder
 	for _, entry := range logs.Entries {
 		logStreams[string(entry.Stream)] = true
-		logMessages.WriteString(entry.Message)
 	}
 	if !logStreams["stdout"] || !logStreams["stderr"] {
 		t.Fatalf("log streams = %v, want stdout and stderr", logStreams)
 	}
-	if messages := logMessages.String(); !strings.Contains(messages, "cloudlet-log-stdout") || !strings.Contains(messages, "cloudlet-log-stderr") {
-		t.Fatalf("container log messages = %q", messages)
+	messages := logText(logs)
+	if logs.Bytes != int64(len(messages)) {
+		t.Fatalf("log bytes = %d, text bytes = %d", logs.Bytes, len(messages))
 	}
+	for _, marker := range []string{"cloudlet-log-stdout-1", "cloudlet-log-stderr-1", "cloudlet-log-stdout-2", "cloudlet-log-stderr-2"} {
+		if !strings.Contains(messages, marker) {
+			t.Fatalf("container log messages do not contain %q: %q", marker, messages)
+		}
+	}
+	waitForAPILogs(logQuery(url.Values{"tail": {"100"}}), func(text string) bool {
+		return strings.Contains(text, "/?tail=one") && strings.Contains(text, "/?tail=two")
+	})
+	_, tailBody := request(viewer, http.MethodGet, logQuery(url.Values{"tail": {"2"}}), "", nil, http.StatusOK)
+	tailLogs := decodeLogs(tailBody)
+	tailText := logText(tailLogs)
+	if tailLogs.Tail != 2 || strings.Count(tailText, "\n") != 2 {
+		t.Fatalf("tail=2 logs = %+v, text = %q", tailLogs, tailText)
+	}
+	if !strings.Contains(tailText, "/?tail=one") || !strings.Contains(tailText, "/?tail=two") {
+		t.Fatalf("tail=2 did not return the last two lines: %q", tailText)
+	}
+	if strings.Contains(tailText, "cloudlet-log-stdout-1") || strings.Contains(tailText, "cloudlet-log-stderr-1") {
+		t.Fatalf("tail=2 returned older logs: %q", tailText)
+	}
+
+	time.Sleep(time.Second)
+	sinceWindow := time.Now().UTC()
+	getPublicPath("/?since-marker")
+	sinceText := waitForAPILogs(logQuery(url.Values{
+		"since": {sinceWindow.Format(time.RFC3339Nano)},
+		"tail":  {"100"},
+	}), func(text string) bool { return strings.Contains(text, "/?since-marker") })
+	if strings.Contains(sinceText, "cloudlet-log-stdout-1") || strings.Contains(sinceText, "/?tail=one") {
+		t.Fatalf("since filter returned older logs: %q", sinceText)
+	}
+
+	untilWindow := time.Now().UTC()
+	time.Sleep(time.Second)
+	getPublicPath("/?until-marker")
+	waitForAPILogs(logQuery(url.Values{
+		"since": {untilWindow.Add(-time.Minute).Format(time.RFC3339Nano)},
+		"tail":  {"100"},
+	}), func(text string) bool { return strings.Contains(text, "/?until-marker") })
+	_, untilBody := request(viewer, http.MethodGet, logQuery(url.Values{
+		"since": {untilWindow.Add(-time.Minute).Format(time.RFC3339Nano)},
+		"until": {untilWindow.Format(time.RFC3339Nano)},
+		"tail":  {"100"},
+	}), "", nil, http.StatusOK)
+	untilText := logText(decodeLogs(untilBody))
+	if strings.Contains(untilText, "/?until-marker") {
+		t.Fatalf("until filter returned logs written after the cutoff: %q", untilText)
+	}
+
 	request(developer, http.MethodGet, logsPath, "", nil, http.StatusOK)
 	request(outsider, http.MethodGet, logsPath, "", nil, http.StatusNotFound)
 	request(&http.Client{Timeout: 10 * time.Second}, http.MethodGet, logsPath, "", nil, http.StatusUnauthorized)
@@ -664,9 +767,6 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatal(err)
 	}
 	request(outsider, http.MethodGet, itemPath(foreignLogsProject.ID, created.Id)+"/logs", "", nil, http.StatusNotFound)
-	logQuery := func(values url.Values) string {
-		return itemPath(project.ID, created.Id) + "/logs?" + values.Encode()
-	}
 	logNow := time.Now().UTC()
 	invalidLogQueries := map[string]url.Values{
 		"zero tail":         {"tail": {"0"}},

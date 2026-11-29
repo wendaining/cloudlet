@@ -2724,7 +2724,7 @@ components:
         bytes:
           type: integer
           format: int64
-          description: 返回日志内容的原始字节数。
+          description: 返回日志文本的字节数。
         since:
           type: string
           format: date-time

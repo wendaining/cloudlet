@@ -82,7 +82,7 @@ GET /api/v1/projects/{projectID}/containers/{containerID}/logs?since=<RFC3339>&u
 
 `since` 省略时取 `until` 之前 15 分钟，`until` 省略时使用当前时间；两者组成的时间范围最多 1 小时，`until` 不能晚于当前时间。`tail` 省略时为 200，允许 1 至 1000。服务先按项目读取容器和活动执行，再通过 Docker 归属标签核对执行，之后才读取日志。
 
-响应按 Docker 写入顺序返回 `stdout` 与 `stderr` 条目，每个条目包含 `stream` 和 `message`。返回的日志内容最多 64 KiB 或 2000 条记录；达到任一上限时 `truncated` 为 `true`，`bytes` 为实际返回的原始字节数。响应同时返回规范化的 `since`、`until` 和实际 `tail`，并设置 `Cache-Control: no-store`。
+响应按 Docker 写入顺序返回 `stdout` 与 `stderr` 条目，每个条目包含 `stream` 和 `message`。返回的日志内容最多 64 KiB 或 2000 条记录；达到任一上限时 `truncated` 为 `true`，`bytes` 为实际返回日志文本的字节数。响应同时返回规范化的 `since`、`until` 和实际 `tail`，并设置 `Cache-Control: no-store`。
 
 容器没有 Docker 执行、Docker 容器已被删除或归属不一致时返回 409；非项目成员或其他项目的容器按不存在返回 404；时间范围、行数或时间格式无效返回 400。停止容器会删除 Docker 容器，因此停止后查询日志返回 409；再次启动后的新执行可以重新查询。
 
