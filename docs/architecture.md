@@ -117,7 +117,7 @@ Gateway 使用配置中的 `host` 匹配请求域名，匹配时忽略大小写�
 
 `internal/sitehttp` 可通过 HTTP 提供已验证的只读站点文件系统，支持 GET、HEAD 和目录首页。缺少首页的目录返回 404。已发布站点与 HTTP 上游使用同一份 Gateway 快照，站点文件在进程内由该处理器提供。
 
-上传静态站点 ZIP 时可通过 `X-Cloudlet-Site-Headers` 请求头提交 JSON 对象。配置与该版本一起保存，适用于该版本提供的文件，包括缓存验证响应。省略字段时继续使用平台默认缓存行为。配置示例为 `{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}`。
+上传静态站点 ZIP 时可通过 `X-Cloudlet-Site-Headers` 请求头提交 JSON 对象。配置与该版本一起保存，适用于该版本提供的文件，包括缓存验证响应。发布站点的 ETag 同时考虑文件内容和响应头配置。发布路由使用 ETag 进行缓存验证，文件时间在不同版本间可以相同。省略字段时继续使用平台默认缓存行为。配置示例为 `{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}`。
 
 | 支持的响应头 | 允许的值 |
 | --- | --- |

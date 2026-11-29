@@ -2,6 +2,8 @@
 package sitehttp
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +14,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"time"
 )
 
 // New returns a handler for the provided site filesystem. The caller keeps
@@ -27,6 +30,8 @@ type Options struct {
 	// change metadata. The caller must keep the files unchanged.
 	Immutable       bool
 	ResponseHeaders ResponseHeaders
+	// ETagOnly omits file times when switching a site version can reuse them.
+	ETagOnly bool
 }
 
 // NewWithOptions returns a handler with the given site options.
@@ -37,9 +42,17 @@ func NewWithOptions(site fs.FS, options Options) (http.Handler, error) {
 	if err := options.ResponseHeaders.Validate(); err != nil {
 		return nil, fmt.Errorf("configure static site handler: %w", err)
 	}
+	headerTag := ""
+	if len(options.ResponseHeaders) != 0 {
+		encoded, err := json.Marshal(options.ResponseHeaders)
+		if err != nil {
+			return nil, fmt.Errorf("encode static site response headers: %w", err)
+		}
+		headerTag = fmt.Sprintf("%x", sha256.Sum256(encoded))
+	}
 	return &handler{
 		site: site, spaFallback: options.SPAFallback, immutable: options.Immutable,
-		responseHeaders: maps.Clone(options.ResponseHeaders),
+		responseHeaders: maps.Clone(options.ResponseHeaders), headerTag: headerTag, etagOnly: options.ETagOnly,
 	}, nil
 }
 
@@ -49,6 +62,8 @@ type handler struct {
 	immutable       bool
 	metadata        sync.Map
 	responseHeaders ResponseHeaders
+	headerTag       string
+	etagOnly        bool
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -146,12 +161,20 @@ func (h *handler) writeFile(w http.ResponseWriter, r *http.Request, name string)
 	}
 	headers := w.Header()
 	headers.Set("Content-Type", metadata.contentType)
-	headers.Set("ETag", metadata.etag)
+	tag := metadata.etag
+	if h.headerTag != "" {
+		tag = strings.TrimSuffix(tag, `"`) + "-" + h.headerTag + `"`
+	}
+	headers.Set("ETag", tag)
 	headers.Set("Cache-Control", cachePolicy(metadata.contentType))
 	for name, value := range h.responseHeaders {
 		headers.Set(name, value)
 	}
-	http.ServeContent(fileResponse{w}, combineETagHeaders(r), name, info.ModTime(), content)
+	modified := info.ModTime()
+	if h.etagOnly {
+		modified = time.Time{}
+	}
+	http.ServeContent(fileResponse{w}, combineETagHeaders(r), name, modified, content)
 }
 
 func closeFile(r *http.Request, name string, file io.Closer) {

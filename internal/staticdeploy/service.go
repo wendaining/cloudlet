@@ -147,5 +147,5 @@ func (s *Service) Handler(version database.StaticSiteVersion) (http.Handler, err
 	if err != nil {
 		return nil, fmt.Errorf("configure response headers for static version %s: %w", version.ID, err)
 	}
-	return sitehttp.NewWithOptions(directory, sitehttp.Options{ResponseHeaders: headers})
+	return sitehttp.NewWithOptions(directory, sitehttp.Options{ResponseHeaders: headers, ETagOnly: true})
 }

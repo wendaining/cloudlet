@@ -36,18 +36,24 @@ func TestSiteSpecificResponseHeaders(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, "index.html"), []byte("<p>home</p>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := NewWithOptions(os.DirFS(directory), Options{
-		ResponseHeaders: ResponseHeaders{"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
-	})
+	want := ResponseHeaders{
+		"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+		"Content-Security-Policy": "default-src 'self'", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+	}
+	handler, err := NewWithOptions(os.DirFS(directory), Options{ResponseHeaders: want})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(method, "/", nil))
-		if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" ||
-			response.Header().Get("X-Content-Type-Options") != "nosniff" || response.Header().Get("ETag") == "" {
+		if response.Code != http.StatusOK || response.Header().Get("ETag") == "" {
 			t.Fatalf("%s header response: %d %v", method, response.Code, response.Header())
+		}
+		for name, value := range want {
+			if got := response.Header().Get(name); got != value {
+				t.Errorf("%s header %s = %q, want %q", method, name, got, value)
+			}
 		}
 	}
 	first := httptest.NewRecorder()

@@ -366,6 +366,34 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 			assertHeaders(headers, map[string]string{"Cache-Control": "no-cache", "X-Frame-Options": ""})
 		}
 		check(recovered, "worker.localhost", "/", http.StatusOK, "existing project route")
+
+		current := read(ownerHTTP)
+		activate(ownerHTTP, a, current.Revision, http.StatusOK)
+		oldTag := check(front, host, "/", http.StatusOK, "first").Get("ETag")
+		newHeaders := `{"Cache-Control":"no-cache"}`
+		same, err := ownerAPI.UploadStaticSiteVersionWithBodyWithResponse(t.Context(), owner.ID, "site",
+			&apigen.UploadStaticSiteVersionParams{XCloudletSiteHeaders: &newHeaders},
+			"application/zip", bytes.NewReader(siteZIP(t, "first", "app.css")))
+		if err != nil || same.JSON201 == nil {
+			t.Fatalf("upload same bytes with changed response headers: %v (%v)", same, err)
+		}
+		activate(ownerHTTP, same.JSON201.Id, read(ownerHTTP).Revision, http.StatusOK)
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, front.URL+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Host = host
+		request.Header.Set("If-None-Match", oldTag)
+		response, err := front.Client().Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		data, err := io.ReadAll(response.Body)
+		if err != nil || string(data) != "first" || response.StatusCode != http.StatusOK || response.Header.Get("ETag") == oldTag {
+			t.Fatalf("old validator returned %d and %q: %v (%v)", response.StatusCode, data, response.Header, err)
+		}
+		assertHeaders(response.Header, map[string]string{"Content-Security-Policy": "", "Cache-Control": "no-cache", "Last-Modified": ""})
 	})
 	t.Run("unpublish", func(t *testing.T) {
 		publicationURL := api.URL + "/api/v1/projects/" + owner.ID + "/sites/site/publication"
