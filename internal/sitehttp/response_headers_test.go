@@ -22,12 +22,26 @@ func TestParseResponseHeaders(t *testing.T) {
 		`{"Cache-Control":"max-age=forever"}`, `{"X-Frame-Options":"ALLOWALL"}`,
 		`{"X-Content-Type-Options":"sniff"}`, `{"Referrer-Policy":"unsafe-url"}`,
 		`{"Referrer-Policy":null}`, `{"Cache-Control":30}`,
-		`{"Content-Security-Policy":"x\r\ny"}`, strings.Repeat(" ", maxHeaderConfigBytes+1),
+		`{"Content-Security-Policy":"x\r\ny"}`,
 	} {
 		_, err := ParseResponseHeaders(raw)
 		if (err != nil) != (raw != "{}") {
 			t.Errorf("ParseResponseHeaders(%q) error = %v", raw, err)
 		}
+	}
+}
+
+func TestParseUploadedResponseHeadersSize(t *testing.T) {
+	atLimit := "{" + strings.Repeat(" ", maxHeaderConfigBytes-2) + "}"
+	if _, err := ParseUploadedResponseHeaders(atLimit); err != nil {
+		t.Fatalf("upload at the limit: %v", err)
+	}
+	overLimit := " " + atLimit
+	if _, err := ParseUploadedResponseHeaders(overLimit); err == nil {
+		t.Fatal("oversized upload was accepted")
+	}
+	if _, err := ParseResponseHeaders(overLimit); err != nil {
+		t.Fatalf("formatting of stored configuration affected validation: %v", err)
 	}
 }
 

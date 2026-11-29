@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -422,6 +423,42 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 		check(front, host, "/", http.StatusOK, "first")
 	})
 
+	t.Run("publish response headers at the upload limit", func(t *testing.T) {
+		const prefix = `{"Cache-Control":"no-cache","Content-Security-Policy":"default-src 'self'; report-uri /`
+		const suffix = `"}`
+		const remaining = 4096 - len(prefix) - len(suffix)
+		// JSON escapes the backslashes, keeping the decoded header value within 2048 bytes.
+		const policyPrefix = "default-src 'self'; report-uri /"
+		padding := strings.Repeat("x", remaining%2)
+		headers := prefix + strings.Repeat(`\\`, remaining/2) + padding + suffix
+		upload := func(raw string) *apigen.UploadStaticSiteVersionResponse {
+			t.Helper()
+			uploaded, err := ownerAPI.UploadStaticSiteVersionWithBodyWithResponse(t.Context(), owner.ID, "header-limit",
+				&apigen.UploadStaticSiteVersionParams{XCloudletSiteHeaders: &raw},
+				"application/zip", bytes.NewReader(siteZIP(t, "header limit")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return uploaded
+		}
+		if rejected := upload(headers[:len(headers)-1] + " }"); rejected.StatusCode() != http.StatusBadRequest ||
+			!bytes.Contains(rejected.Body, []byte("exceeds 4096 bytes")) {
+			t.Fatalf("oversized upload returned %d: %s", rejected.StatusCode(), rejected.Body)
+		}
+		accepted := upload(headers)
+		if accepted.JSON201 == nil {
+			t.Fatalf("upload at the limit returned %d: %s", accepted.StatusCode(), accepted.Body)
+		}
+		endpoint := api.URL + "/api/v1/projects/" + owner.ID + "/sites/header-limit/versions/" + accepted.JSON201.Id.String() + "/publish"
+		const hostname = "header-limit.localhost"
+		memberRequest(t, ownerHTTP, http.MethodPost, endpoint, map[string]string{"hostname": hostname}, http.StatusOK).Body.Close()
+		want := map[string]string{
+			"Cache-Control": "no-cache", "Content-Security-Policy": policyPrefix + strings.Repeat(`\`, remaining/2) + padding,
+		}
+		assertHeaders(check(front, hostname, "/", http.StatusOK, "header limit"), want)
+		restarted, _ := newFront()
+		assertHeaders(check(restarted, hostname, "/", http.StatusOK, "header limit"), want)
+	})
 }
 
 func uploadPublicationVersion(t *testing.T, client *apigen.ClientWithResponses, project, content string) uuid.UUID {

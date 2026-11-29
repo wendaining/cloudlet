@@ -16,10 +16,16 @@ var maxAgeCachePolicy = regexp.MustCompile(`^(public, max-age=[0-9]{1,7}(, immut
 // ResponseHeaders lists the allowed site-specific overrides for file responses.
 type ResponseHeaders map[string]string
 
-func ParseResponseHeaders(raw string) (ResponseHeaders, error) {
+// ParseUploadedResponseHeaders enforces the size of the original HTTP header value.
+func ParseUploadedResponseHeaders(raw string) (ResponseHeaders, error) {
 	if len(raw) > maxHeaderConfigBytes {
 		return nil, errors.New("site response header configuration exceeds 4096 bytes")
 	}
+	return ParseResponseHeaders(raw)
+}
+
+// ParseResponseHeaders validates the configuration independently of its JSON formatting.
+func ParseResponseHeaders(raw string) (ResponseHeaders, error) {
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	start, err := decoder.Token()
 	if err != nil || start != json.Delim('{') {

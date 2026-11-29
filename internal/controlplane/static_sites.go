@@ -40,7 +40,7 @@ func (h *handler) UploadStaticSiteVersion(c *gin.Context, projectID, siteName st
 	}
 	headers := make(sitehttp.ResponseHeaders)
 	if params.XCloudletSiteHeaders != nil {
-		headers, err = sitehttp.ParseResponseHeaders(*params.XCloudletSiteHeaders)
+		headers, err = sitehttp.ParseUploadedResponseHeaders(*params.XCloudletSiteHeaders)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, apigen.Error{Message: "站点响应头配置无效: " + err.Error()})
 			return
