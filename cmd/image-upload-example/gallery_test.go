@@ -84,9 +84,12 @@ func TestCommitRolledBack(t *testing.T) {
 		want bool
 	}{
 		{pgx.ErrTxCommitRollback, true},
-		{&pgconn.PgError{Code: "23503"}, true},
-		{&pgconn.PgError{Code: "40001"}, true},
-		{&pgconn.PgError{Code: "40003"}, false},
+		{&pgconn.PgError{Code: "23503", SeverityUnlocalized: "ERROR"}, true},
+		{&pgconn.PgError{Code: "40001", Severity: "ERROR"}, true},
+		{&pgconn.PgError{Code: "P0001", SeverityUnlocalized: "ERROR"}, true},
+		{&pgconn.PgError{Code: "40003", SeverityUnlocalized: "ERROR"}, false},
+		{&pgconn.PgError{Code: "08007", SeverityUnlocalized: "ERROR"}, false},
+		{&pgconn.PgError{Code: "57P01", SeverityUnlocalized: "FATAL"}, false},
 		{context.DeadlineExceeded, false},
 	} {
 		if got := commitRolledBack(fmt.Errorf("commit failed: %w", test.err)); got != test.want {

@@ -160,7 +160,13 @@ func commitRolledBack(err error) bool {
 	if !errors.As(err, &postgres) {
 		return false
 	}
-	return strings.HasPrefix(postgres.Code, "23") || postgres.Code == "40001" || postgres.Code == "40P01"
+	severity := postgres.SeverityUnlocalized
+	if severity == "" {
+		severity = postgres.Severity
+	}
+	// An ordinary ErrorResponse rejects the COMMIT statement. A fatal error,
+	// a connection exception or statement_completion_unknown gives no such guarantee.
+	return severity == "ERROR" && !strings.HasPrefix(postgres.Code, "08") && postgres.Code != "40003"
 }
 
 func (g *gallery) list(w http.ResponseWriter, r *http.Request) {

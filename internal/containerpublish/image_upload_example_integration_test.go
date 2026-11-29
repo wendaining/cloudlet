@@ -191,6 +191,16 @@ func TestImageUploadExample(t *testing.T) {
 			t.Fatalf("failed upload changed metadata: %d (%v)", count, err)
 		}
 	}
+	assertOneObject := func() {
+		t.Helper()
+		objects, err := storage.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(s3AllowedBucket)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(objects.Contents) != 1 || aws.ToString(objects.Contents[0].Key) != "cloudlet-image-example/"+uploaded.ID.String() {
+			t.Fatalf("commit rollback left an object or removed the successful upload: %+v", objects.Contents)
+		}
+	}
 
 	// The deferred foreign key permits INSERT and fails only at COMMIT.
 	if _, err := db.Exec(ctx, "CREATE TABLE image_upload_allowed_ids (id uuid PRIMARY KEY)"); err != nil {
@@ -202,11 +212,29 @@ func TestImageUploadExample(t *testing.T) {
 	}
 	request(http.MethodPost, "/images", origin, bytes.NewReader(picture.Bytes()), http.StatusServiceUnavailable)
 	assertOneRow()
-	objects, err := storage.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(s3AllowedBucket)})
-	if err != nil || len(objects.Contents) != 1 || aws.ToString(objects.Contents[0].Key) != "cloudlet-image-example/"+uploaded.ID.String() {
-		t.Fatalf("commit rollback left an object or removed the successful upload: %v", err)
-	}
+	assertOneObject()
 	if _, err := db.Exec(ctx, "ALTER TABLE image_upload_example DROP CONSTRAINT allowed_id"); err != nil {
+		t.Fatal(err)
+	}
+
+	// An application-defined deferred trigger reports P0001 at COMMIT.
+	for _, statement := range []string{
+		`CREATE FUNCTION reject_image_upload() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				RAISE EXCEPTION 'reject upload on commit';
+			END
+			$$`,
+		`CREATE CONSTRAINT TRIGGER reject_image_upload AFTER INSERT ON image_upload_example
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_image_upload()`,
+	} {
+		if _, err := db.Exec(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	request(http.MethodPost, "/images", origin, bytes.NewReader(picture.Bytes()), http.StatusServiceUnavailable)
+	assertOneRow()
+	assertOneObject()
+	if _, err := db.Exec(ctx, "DROP TRIGGER reject_image_upload ON image_upload_example"); err != nil {
 		t.Fatal(err)
 	}
 
