@@ -83,6 +83,33 @@ func (h *handler) ActivateStaticSiteVersion(c *gin.Context, projectID, siteName,
 	}
 }
 
+func (h *handler) UnpublishStaticSite(c *gin.Context, projectID, siteName string) {
+	_, projectID, member, ok := h.projectAccess(c, projectID)
+	if !ok {
+		return
+	}
+	if member.Role != "owner" {
+		c.JSON(http.StatusForbidden, apigen.Error{Message: "只有项目所有者可以停止发布站点"})
+		return
+	}
+	if !h.staticSiteActivationAvailable(c) {
+		return
+	}
+	err := h.sites.Unpublish(c.Request.Context(), h.siteRoutes, projectID, siteName)
+	var syncErr *routes.SyncError
+	switch {
+	case errors.As(err, &syncErr):
+		h.logger.ErrorContext(c.Request.Context(), "apply static site unpublication", "error", err)
+		c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: "站点路由尚未同步，请重试同一请求"})
+	case errors.Is(err, gorm.ErrRecordNotFound), errors.Is(err, staticdeploy.ErrInvalidSiteName):
+		c.JSON(http.StatusNotFound, apigen.Error{Message: "站点不存在"})
+	case err != nil:
+		h.failure(c, err)
+	default:
+		c.Status(http.StatusNoContent)
+	}
+}
+
 func decodeActivationRevision(reader io.Reader) (time.Time, error) {
 	var request apigen.StaticSiteActivationRequest
 	decoder := json.NewDecoder(reader)
