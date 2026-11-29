@@ -89,8 +89,12 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr er
 		if err != nil {
 			return err
 		}
-		if _, err := publisher.Sync(ctx); err != nil {
-			return fmt.Errorf("restore Gateway routes: %w", err)
+		// With Workers enabled, their controller verifies runtime ownership
+		// before applying the first persisted Gateway snapshot.
+		if cfg.Workers == nil {
+			if _, err := publisher.Sync(ctx); err != nil {
+				return fmt.Errorf("restore Gateway routes: %w", err)
+			}
 		}
 	}
 	var publication *workerpublish.Service

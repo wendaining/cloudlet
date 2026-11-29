@@ -132,6 +132,24 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 				t.Error(err)
 			}
 		}
+		var projects []string
+		if err := store.DB.Model(&database.Project{}).Pluck("id", &projects).Error; err != nil {
+			t.Error(err)
+			return
+		}
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		adapter, err := containers.New(cleanupCtx, docker)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		for _, project := range projects {
+			err := adapter.RemoveNetwork(cleanupCtx, containers.NetworkSpec{Environment: "container-test", Project: project})
+			if err != nil && !errors.Is(err, containers.ErrNetworkNotFound) {
+				t.Errorf("cleanup network for project %s: %v", project, err)
+			}
+		}
 	})
 
 	front, err := gateway.NewHandler(config.Config{
@@ -284,8 +302,9 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 
 	path := collectionPath(project.ID)
 	if bindingKind == "s3" {
-		endpoint, ca, admin := integrationS3(t, ctx)
-		appURL := serveS3TestApp(t, ctx, images.ContainerHTTP)
+		sameProject := projectFixtureNetwork(t, ctx, docker, "container-test", project.ID)
+		endpoint, ca, admin := integrationS3(t, ctx, sameProject)
+		appURL := serveS3TestApp(t, ctx, images.ContainerHTTP, sameProject)
 		secret, err := json.Marshal(map[string]string{"access_key_id": s3AccessKey, "secret_access_key": s3SecretKey})
 		if err != nil {
 			t.Fatal(err)
@@ -399,7 +418,7 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		return
 	}
 	if bindingKind == "postgres" {
-		business, businessHost, ca := businessPostgres(t, ctx, images.Postgres)
+		business, businessHost, ca := businessPostgres(t, ctx, images.Postgres, projectFixtureNetwork(t, ctx, docker, "container-test", project.ID))
 		secretKey := make([]byte, 32)
 		credentials, err := json.Marshal(map[string]string{"username": businessUser, "password": businessPassword})
 		if err != nil {
@@ -612,6 +631,10 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	inspect, err := docker.ContainerInspect(ctx, created.DockerContainerId, client.ContainerInspectOptions{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	projectNetwork := containers.NetworkSpec{Environment: "container-test", Project: project.ID}
+	if got := string(inspect.Container.HostConfig.NetworkMode); got != projectNetwork.Name() {
+		t.Fatalf("execution uses network %q, want project network %q", got, projectNetwork.Name())
 	}
 	if inspect.Container.State == nil || !inspect.Container.State.Running {
 		t.Fatalf("container is not running: %+v", inspect.Container.State)
@@ -858,6 +881,62 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatalf("another ownership accepted the data volume: %v", err)
 	}
 
+	otherProject, err := store.CreateProject(ctx, outsiderUser.ID, "Isolated application")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherRequest := valid
+	otherRequest.Hostname = "isolated-container.localhost"
+	_, data = request(outsider, http.MethodPost, collectionPath(otherProject.ID), "project-b", otherRequest, http.StatusCreated)
+	otherContainer := decode(data)
+	if otherContainer.DataVolume == nil || otherContainer.DataVolume.Name == created.DataVolume.Name {
+		t.Fatal("separate projects share an application data volume")
+	}
+	runInContainer(otherContainer.DockerContainerId, "test ! -e /data/state/note.txt && printf other-project > /data/state/note.txt")
+	if got := runInContainer(created.DockerContainerId, "cat /data/state/note.txt"); got != "cloudlet-volume" {
+		t.Fatalf("other project's write changed the original volume: %q", got)
+	}
+	request(owner, http.MethodGet, itemPath(otherProject.ID, otherContainer.Id), "", nil, http.StatusNotFound)
+	request(outsider, http.MethodGet, itemPath(project.ID, created.Id), "", nil, http.StatusNotFound)
+	otherNetwork := containers.NetworkSpec{Environment: "container-test", Project: otherProject.ID}
+	otherInspect, err := docker.ContainerInspect(ctx, otherContainer.DockerContainerId, client.ContainerInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(otherInspect.Container.HostConfig.NetworkMode) != otherNetwork.Name() ||
+		otherInspect.Container.NetworkSettings.Networks[projectNetwork.Name()] != nil {
+		t.Fatalf("second application joined an unexpected network")
+	}
+	originalEndpoint := inspect.Container.NetworkSettings.Networks[projectNetwork.Name()]
+	otherEndpoint := otherInspect.Container.NetworkSettings.Networks[otherNetwork.Name()]
+	if originalEndpoint == nil || otherEndpoint == nil || !originalEndpoint.IPAddress.IsValid() || !otherEndpoint.IPAddress.IsValid() {
+		t.Fatal("missing private project network addresses")
+	}
+	for _, check := range []struct {
+		container, reachable, forbidden string
+	}{
+		{created.DockerContainerId, originalEndpoint.IPAddress.String(), otherEndpoint.IPAddress.String()},
+		{otherContainer.DockerContainerId, otherEndpoint.IPAddress.String(), originalEndpoint.IPAddress.String()},
+	} {
+		runInContainer(check.container, "wget -T 2 -q -O /dev/null http://"+check.reachable+":8080/ && ! wget -T 2 -q -O /dev/null http://"+check.forbidden+":8080/")
+	}
+	getPublic(otherRequest.Hostname)
+	// A stopped Docker container still references its project network.
+	if _, err := docker.ContainerStop(ctx, otherContainer.DockerContainerId, client.ContainerStopOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	otherRuntimeOwnership := containers.Ownership{Environment: "container-test", Project: otherProject.ID, Resource: otherContainer.Id.String(), Generation: 1}
+	if err := adapter.ReclaimProjectNetwork(ctx, otherRuntimeOwnership); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := adapter.FindNetwork(ctx, otherNetwork); err != nil || !found {
+		t.Fatalf("reclaimed the network of a stopped container: found=%t (%v)", found, err)
+	}
+	request(outsider, http.MethodDelete, itemPath(otherProject.ID, otherContainer.Id), "delete-project-b", nil, http.StatusNoContent)
+	if _, found, err := adapter.FindNetwork(ctx, otherNetwork); err != nil || found {
+		t.Fatalf("last container deletion retained its project network: found=%t (%v)", found, err)
+	}
+
 	_, replay := request(developer, http.MethodPost, path, "web-key", valid, http.StatusOK)
 	replayed := decode(replay)
 	if replayed.Id != created.Id || replayed.DockerContainerId != created.DockerContainerId {
@@ -1018,6 +1097,9 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	}
 	if _, err := docker.ContainerInspect(ctx, brokenResult.DockerContainerId, client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
 		t.Fatalf("failed container still exists: %v", err)
+	}
+	if _, found, err := adapter.FindNetwork(ctx, containers.NetworkSpec{Environment: "container-test", Project: failureProject.ID}); err != nil || found {
+		t.Fatalf("failed first execution retained its project network: found=%t (%v)", found, err)
 	}
 	if brokenResult.DataVolume == nil || volumeExists(brokenResult.DataVolume.Name) {
 		t.Fatalf("failed container retained its data volume: %+v", brokenResult.DataVolume)

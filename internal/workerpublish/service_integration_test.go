@@ -46,9 +46,8 @@ import (
 	sharedclient "github.com/wendaining/cloudlet/pkg/client"
 )
 
-func TestWorkerPublicationHTTP(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
-	defer cancel()
+func openWorkerIntegrationRuntime(t *testing.T, ctx context.Context) (*database.Store, *client.Client) {
+	t.Helper()
 	imagesData, err := os.ReadFile(filepath.Join("..", "..", "configs", "images.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -121,8 +120,34 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 				t.Error(err)
 			}
 		}
+		var projects []string
+		if err := store.DB.Model(&database.Project{}).Pluck("id", &projects).Error; err != nil {
+			t.Error(err)
+			return
+		}
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		adapter, err := containers.New(cleanupCtx, docker)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		for _, project := range projects {
+			err := adapter.RemoveNetwork(cleanupCtx, containers.NetworkSpec{Environment: "publication", Project: project})
+			if err != nil && !errors.Is(err, containers.ErrNetworkNotFound) {
+				t.Errorf("cleanup network for project %s: %v", project, err)
+			}
+		}
 	})
-	configuration := config.WorkerRuntime{Directory: t.TempDir(), HostID: "publication-" + uuid.NewString(), HostBudget: config.ResourceBudget{CPUMillis: 10000, MemoryBytes: 4 << 30, Instances: 10}, ProjectQuota: config.ResourceBudget{CPUMillis: 3000, MemoryBytes: 1 << 30, Instances: 3}}
+	return store, docker
+}
+
+func TestWorkerPublicationHTTP(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
+	defer cancel()
+	store, docker := openWorkerIntegrationRuntime(t, ctx)
+	// Keep a host slot for the second project in the Durable Object isolation case.
+	configuration := config.WorkerRuntime{Directory: t.TempDir(), HostID: "publication-" + uuid.NewString(), HostBudget: config.ResourceBudget{CPUMillis: 11000, MemoryBytes: 4 << 30, Instances: 11}, ProjectQuota: config.ResourceBudget{CPUMillis: 3000, MemoryBytes: 1 << 30, Instances: 3}}
 	newFront := func() *gateway.Handler {
 		front, err := gateway.NewHandler(config.Config{APIAddress: "127.0.0.1:0", GatewayAddress: "127.0.0.1:0"}, slog.Default())
 		if err != nil {
@@ -275,6 +300,10 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 	inspect, err := docker.ContainerInspect(ctx, initial.ContainerId, client.ContainerInspectOptions{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	projectNetwork := containers.NetworkSpec{Environment: "publication", Project: project.ID}
+	if got := string(inspect.Container.HostConfig.NetworkMode); got != projectNetwork.Name() {
+		t.Fatalf("execution uses network %q, want project network %q", got, projectNetwork.Name())
 	}
 	if inspect.Container.Config.User != "1000:1000" || inspect.Container.Config.Labels["io.cloudlet.resource"] != initial.WorkerId.String() || inspect.Container.HostConfig.Memory != 256<<20 {
 		t.Fatalf("runtime identity and limits: %+v", inspect.Container)
@@ -724,13 +753,13 @@ export default {
 			ID    string
 			Value *string
 		}
-		call := func(endpoint, method, name, value string) objectValue {
+		callAt := func(endpoint, domain, method, name, value string) objectValue {
 			t.Helper()
 			req, err := http.NewRequestWithContext(ctx, method, endpoint+"/"+name, strings.NewReader(value))
 			if err != nil {
 				t.Fatal(err)
 			}
-			req.Host = hostname
+			req.Host = domain
 			response, err := outsider.Do(req)
 			if err != nil {
 				t.Fatal(err)
@@ -746,6 +775,10 @@ export default {
 			}
 			return result
 		}
+		call := func(endpoint, method, name, value string) objectValue {
+			t.Helper()
+			return callAt(endpoint, hostname, method, name, value)
+		}
 		assertValue := func(object objectValue, id, value string) {
 			t.Helper()
 			if object.ID != id || object.Value == nil || *object.Value != value {
@@ -753,6 +786,22 @@ export default {
 			}
 		}
 		alpha := call(public.URL, http.MethodPut, "alpha", "first")
+		isolatedProject, err := store.CreateProject(ctx, user.ID, "Isolated object worker")
+		if err != nil {
+			t.Fatal(err)
+		}
+		isolatedInput := input
+		isolatedInput.Hostname = "isolated-objects.localhost"
+		isolated := decode(request(owner, http.MethodPost, deployPath(isolatedProject.ID, "objects"),
+			"project-b-objects", isolatedInput, http.StatusCreated))
+		request(outsider, http.MethodGet, metadataPath(isolatedProject.ID, isolated.Id), "", nil, http.StatusNotFound)
+		request(owner, http.MethodGet, metadataPath(otherProject.ID, published.Id), "", nil, http.StatusNotFound)
+		if empty := callAt(public.URL, isolatedInput.Hostname, http.MethodGet, "alpha", ""); empty.ID == alpha.ID || empty.Value != nil {
+			t.Fatalf("same object name shared across projects: %+v %+v", alpha, empty)
+		}
+		foreignAlpha := callAt(public.URL, isolatedInput.Hostname, http.MethodPut, "alpha", "project-b")
+		assertValue(callAt(public.URL, isolatedInput.Hostname, http.MethodGet, "alpha", ""), foreignAlpha.ID, "project-b")
+		assertValue(call(public.URL, http.MethodGet, "alpha", ""), alpha.ID, "first")
 		if empty := call(public.URL, http.MethodGet, "beta", ""); empty.ID == alpha.ID || empty.Value != nil {
 			t.Fatalf("object IDs share state: %+v %+v", alpha, empty)
 		}
