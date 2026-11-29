@@ -144,6 +144,61 @@ func (h *handler) GetContainer(c *gin.Context, projectID, containerID string) {
 	c.JSON(http.StatusOK, containerResponse(result))
 }
 
+func (h *handler) GetContainerLogs(c *gin.Context, projectID, containerID string, params apigen.GetContainerLogsParams) {
+	_, normalizedID, _, ok := h.projectAccess(c, projectID)
+	if !ok {
+		return
+	}
+	if h.containers == nil {
+		c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: "容器执行环境未配置"})
+		return
+	}
+	id, ok := containerIDFromPath(c, containerID)
+	if !ok {
+		return
+	}
+	result, err := h.containers.Logs(c.Request.Context(), uuid.MustParse(normalizedID), id, containerpublish.LogRequest{
+		Since: params.Since,
+		Until: params.Until,
+		Tail:  params.Tail,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, containerpublish.ErrLogRead):
+			h.logger.Error("container log read failed", "project", normalizedID, "container", id, "error", err)
+			h.failure(c, err)
+		case errors.Is(err, fs.ErrInvalid):
+			c.JSON(http.StatusBadRequest, apigen.Error{Message: err.Error()})
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			c.JSON(http.StatusNotFound, apigen.Error{Message: "容器不存在"})
+		case errors.Is(err, containerpublish.ErrLogsUnavailable):
+			c.JSON(http.StatusConflict, apigen.Error{Message: err.Error()})
+		case errors.Is(err, containers.ErrNotOwned):
+			c.JSON(http.StatusConflict, apigen.Error{Message: "容器归属不一致"})
+		default:
+			h.logger.Error("container log read failed", "project", normalizedID, "container", id, "error", err)
+			h.failure(c, err)
+		}
+		return
+	}
+	entries := make([]apigen.ContainerLogEntry, 0, len(result.Entries))
+	for _, entry := range result.Entries {
+		entries = append(entries, apigen.ContainerLogEntry{
+			Stream:  apigen.ContainerLogEntryStream(entry.Stream),
+			Message: entry.Message,
+		})
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, apigen.ContainerLogs{
+		Entries:   entries,
+		Truncated: result.Truncated,
+		Bytes:     int64(result.Bytes),
+		Since:     result.Since,
+		Until:     result.Until,
+		Tail:      result.Tail,
+	})
+}
+
 func containerLocation(projectID string, id uuid.UUID) string {
 	return fmt.Sprintf("/api/v1/projects/%s/containers/%s", projectID, id)
 }

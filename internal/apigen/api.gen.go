@@ -79,6 +79,24 @@ func (e BrowserSessionStatus) Valid() bool {
 	}
 }
 
+// Defines values for ContainerLogEntryStream.
+const (
+	Stderr ContainerLogEntryStream = "stderr"
+	Stdout ContainerLogEntryStream = "stdout"
+)
+
+// Valid indicates whether the value is a known member of the ContainerLogEntryStream enum.
+func (e ContainerLogEntryStream) Valid() bool {
+	switch e {
+	case Stderr:
+		return true
+	case Stdout:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProjectMemberRole.
 const (
 	ProjectMemberRoleDeveloper ProjectMemberRole = "developer"
@@ -327,6 +345,33 @@ type ContainerDataVolume struct {
 	Directory string `json:"directory"`
 	MountPath string `json:"mount_path"`
 	Name      string `json:"name"`
+}
+
+// ContainerLogEntry defines model for ContainerLogEntry.
+type ContainerLogEntry struct {
+	// Message Docker 日志记录内容，可能包含多行或半行。
+	Message string                  `json:"message"`
+	Stream  ContainerLogEntryStream `json:"stream"`
+}
+
+// ContainerLogEntryStream defines model for ContainerLogEntry.Stream.
+type ContainerLogEntryStream string
+
+// ContainerLogs defines model for ContainerLogs.
+type ContainerLogs struct {
+	// Bytes 返回日志文本的字节数。
+	Bytes int64 `json:"bytes"`
+
+	// Entries 按 Docker 写入顺序返回的标准输出与错误输出记录。
+	Entries []ContainerLogEntry `json:"entries"`
+	Since   time.Time           `json:"since"`
+
+	// Tail 实际请求的末尾日志行数。
+	Tail int `json:"tail"`
+
+	// Truncated 日志超过 64 KiB 或 2000 条记录上限时只返回范围内内容。
+	Truncated bool      `json:"truncated"`
+	Until     time.Time `json:"until"`
 }
 
 // ContainerPostgresBinding defines model for ContainerPostgresBinding.
@@ -790,6 +835,18 @@ type DeleteContainerParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// GetContainerLogsParams defines parameters for GetContainerLogs.
+type GetContainerLogsParams struct {
+	// Since 日志起始时间，省略时取截止时间之前 15 分钟。与截止时间的范围最多 1 小时。
+	Since *time.Time `form:"since,omitempty" json:"since,omitempty"`
+
+	// Until 日志截止时间，省略时使用当前时间。不能晚于当前时间或早于起始时间。
+	Until *time.Time `form:"until,omitempty" json:"until,omitempty"`
+
+	// Tail 最多读取的末尾日志行数。
+	Tail *int `form:"tail,omitempty" json:"tail,omitempty"`
+}
+
 // RestartContainerParams defines parameters for RestartContainer.
 type RestartContainerParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
@@ -1131,6 +1188,11 @@ type ClientInterface interface {
 	// 项目成员查询容器配置、执行与操作结果。.
 	GetContainer(ctx context.Context, projectID string, containerID string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetContainerLogs performs a GET /api/v1/projects/{projectID}/containers/{containerID}/logs (the `GetContainerLogs` operationId) request.
+	//
+	// 项目成员读取容器最近的标准输出与错误输出。先校验容器属于该项目及其执行归属，再通过 Docker Engine 读取有字节与时间范围上限的日志。.
+	GetContainerLogs(ctx context.Context, projectID string, containerID string, params *GetContainerLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// RestartContainer performs a POST /api/v1/projects/{projectID}/containers/{containerID}/restart (the `RestartContainer` operationId) request.
 	//
 	// 所有者或开发者使用最近保存的配置再次启动容器，就绪后重新注册公开路由。同一幂等键重试返回当前状态。.
@@ -1231,6 +1293,11 @@ type ClientInterface interface {
 	//
 	// 按站点名称升序分页列出项目成员可见的静态站点。.
 	ListStaticSites(ctx context.Context, projectID SiteProjectID, params *ListStaticSitesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UnpublishStaticSite performs a DELETE /api/v1/projects/{projectID}/sites/{siteName}/publication (the `UnpublishStaticSite` operationId) request.
+	//
+	// 项目所有者停止发布站点并移除公开路由，保留历史版本。已停止发布的站点也返回 204。.
+	UnpublishStaticSite(ctx context.Context, projectID SiteProjectID, siteName SiteName, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetStaticSitePublication performs a GET /api/v1/projects/{projectID}/sites/{siteName}/publication (the `GetStaticSitePublication` operationId) request.
 	//
@@ -1904,6 +1971,21 @@ func (c *Client) GetContainer(ctx context.Context, projectID string, containerID
 	return c.Client.Do(req)
 }
 
+// GetContainerLogs performs a GET /api/v1/projects/{projectID}/containers/{containerID}/logs (the `GetContainerLogs` operationId) request.
+//
+// 项目成员读取容器最近的标准输出与错误输出。先校验容器属于该项目及其执行归属，再通过 Docker Engine 读取有字节与时间范围上限的日志。.
+func (c *Client) GetContainerLogs(ctx context.Context, projectID string, containerID string, params *GetContainerLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetContainerLogsRequest(c.Server, projectID, containerID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // RestartContainer performs a POST /api/v1/projects/{projectID}/containers/{containerID}/restart (the `RestartContainer` operationId) request.
 //
 // 所有者或开发者使用最近保存的配置再次启动容器，就绪后重新注册公开路由。同一幂等键重试返回当前状态。.
@@ -2185,6 +2267,21 @@ func (c *Client) GetProjectSecretValue(ctx context.Context, projectID string, na
 // 按站点名称升序分页列出项目成员可见的静态站点。.
 func (c *Client) ListStaticSites(ctx context.Context, projectID SiteProjectID, params *ListStaticSitesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListStaticSitesRequest(c.Server, projectID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UnpublishStaticSite performs a DELETE /api/v1/projects/{projectID}/sites/{siteName}/publication (the `UnpublishStaticSite` operationId) request.
+//
+// 项目所有者停止发布站点并移除公开路由，保留历史版本。已停止发布的站点也返回 204。.
+func (c *Client) UnpublishStaticSite(ctx context.Context, projectID SiteProjectID, siteName SiteName, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUnpublishStaticSiteRequest(c.Server, projectID, siteName)
 	if err != nil {
 		return nil, err
 	}
@@ -3838,6 +3935,98 @@ func NewGetContainerRequest(server string, projectID string, containerID string)
 	return req, nil
 }
 
+// NewGetContainerLogsRequest constructs an http.Request for the GetContainerLogs method
+func NewGetContainerLogsRequest(server string, projectID string, containerID string, params *GetContainerLogsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "containerID", containerID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/containers/%s/logs", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Since != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "since", *params.Since, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Until != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "until", *params.Until, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Tail != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "tail", *params.Tail, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewRestartContainerRequest constructs an http.Request for the RestartContainer method
 func NewRestartContainerRequest(server string, projectID string, containerID string, params *RestartContainerParams) (*http.Request, error) {
 	var err error
@@ -4514,6 +4703,47 @@ func NewListStaticSitesRequest(server string, projectID SiteProjectID, params *L
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUnpublishStaticSiteRequest constructs an http.Request for the UnpublishStaticSite method
+func NewUnpublishStaticSiteRequest(server string, projectID SiteProjectID, siteName SiteName) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "siteName", siteName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/sites/%s/publication", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -5376,6 +5606,13 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetContainerWithResponse(ctx context.Context, projectID string, containerID string, reqEditors ...RequestEditorFn) (*GetContainerResponse, error)
 
+	// GetContainerLogsWithResponse performs a GET /api/v1/projects/{projectID}/containers/{containerID}/logs (the `GetContainerLogs` operationId) request.
+	//
+	// 项目成员读取容器最近的标准输出与错误输出。先校验容器属于该项目及其执行归属，再通过 Docker Engine 读取有字节与时间范围上限的日志。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetContainerLogsWithResponse(ctx context.Context, projectID string, containerID string, params *GetContainerLogsParams, reqEditors ...RequestEditorFn) (*GetContainerLogsResponse, error)
+
 	// RestartContainerWithResponse performs a POST /api/v1/projects/{projectID}/containers/{containerID}/restart (the `RestartContainer` operationId) request.
 	//
 	// 所有者或开发者使用最近保存的配置再次启动容器，就绪后重新注册公开路由。同一幂等键重试返回当前状态。.
@@ -5506,6 +5743,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListStaticSitesWithResponse(ctx context.Context, projectID SiteProjectID, params *ListStaticSitesParams, reqEditors ...RequestEditorFn) (*ListStaticSitesResponse, error)
+
+	// UnpublishStaticSiteWithResponse performs a DELETE /api/v1/projects/{projectID}/sites/{siteName}/publication (the `UnpublishStaticSite` operationId) request.
+	//
+	// 项目所有者停止发布站点并移除公开路由，保留历史版本。已停止发布的站点也返回 204。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UnpublishStaticSiteWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, reqEditors ...RequestEditorFn) (*UnpublishStaticSiteResponse, error)
 
 	// GetStaticSitePublicationWithResponse performs a GET /api/v1/projects/{projectID}/sites/{siteName}/publication (the `GetStaticSitePublication` operationId) request.
 	//
@@ -7401,6 +7645,96 @@ func (r GetContainerResponse) ContentType() string {
 	return ""
 }
 
+type GetContainerLogsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ContainerLogs
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetContainerLogsResponse) GetJSON200() *ContainerLogs {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetContainerLogsResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetContainerLogsResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetContainerLogsResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetContainerLogsResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetContainerLogsResponse) GetJSON500() *Error {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetContainerLogsResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetContainerLogsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetContainerLogsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetContainerLogsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetContainerLogsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetContainerLogsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type RestartContainerResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8549,6 +8883,75 @@ func (r ListStaticSitesResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListStaticSitesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UnpublishStaticSiteResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UnpublishStaticSiteResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UnpublishStaticSiteResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UnpublishStaticSiteResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r UnpublishStaticSiteResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r UnpublishStaticSiteResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UnpublishStaticSiteResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UnpublishStaticSiteResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UnpublishStaticSiteResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UnpublishStaticSiteResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -9974,6 +10377,19 @@ func (c *ClientWithResponses) GetContainerWithResponse(ctx context.Context, proj
 	return ParseGetContainerResponse(rsp)
 }
 
+// GetContainerLogsWithResponse performs a GET /api/v1/projects/{projectID}/containers/{containerID}/logs (the `GetContainerLogs` operationId) request.
+//
+// 项目成员读取容器最近的标准输出与错误输出。先校验容器属于该项目及其执行归属，再通过 Docker Engine 读取有字节与时间范围上限的日志。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetContainerLogsWithResponse(ctx context.Context, projectID string, containerID string, params *GetContainerLogsParams, reqEditors ...RequestEditorFn) (*GetContainerLogsResponse, error) {
+	rsp, err := c.GetContainerLogs(ctx, projectID, containerID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetContainerLogsResponse(rsp)
+}
+
 // RestartContainerWithResponse performs a POST /api/v1/projects/{projectID}/containers/{containerID}/restart (the `RestartContainer` operationId) request.
 //
 // 所有者或开发者使用最近保存的配置再次启动容器，就绪后重新注册公开路由。同一幂等键重试返回当前状态。.
@@ -10217,6 +10633,19 @@ func (c *ClientWithResponses) ListStaticSitesWithResponse(ctx context.Context, p
 		return nil, err
 	}
 	return ParseListStaticSitesResponse(rsp)
+}
+
+// UnpublishStaticSiteWithResponse performs a DELETE /api/v1/projects/{projectID}/sites/{siteName}/publication (the `UnpublishStaticSite` operationId) request.
+//
+// 项目所有者停止发布站点并移除公开路由，保留历史版本。已停止发布的站点也返回 204。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UnpublishStaticSiteWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, reqEditors ...RequestEditorFn) (*UnpublishStaticSiteResponse, error) {
+	rsp, err := c.UnpublishStaticSite(ctx, projectID, siteName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUnpublishStaticSiteResponse(rsp)
 }
 
 // GetStaticSitePublicationWithResponse performs a GET /api/v1/projects/{projectID}/sites/{siteName}/publication (the `GetStaticSitePublication` operationId) request.
@@ -11788,6 +12217,81 @@ func ParseGetContainerResponse(rsp *http.Response) (*GetContainerResponse, error
 	return response, nil
 }
 
+// ParseGetContainerLogsResponse parses an HTTP response from a GetContainerLogsWithResponse call
+func ParseGetContainerLogsResponse(rsp *http.Response) (*GetContainerLogsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetContainerLogsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ContainerLogs
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseRestartContainerResponse parses an HTTP response from a RestartContainerWithResponse call
 func ParseRestartContainerResponse(rsp *http.Response) (*RestartContainerResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -12693,6 +13197,63 @@ func ParseListStaticSitesResponse(rsp *http.Response) (*ListStaticSitesResponse,
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUnpublishStaticSiteResponse parses an HTTP response from a UnpublishStaticSiteWithResponse call
+func ParseUnpublishStaticSiteResponse(rsp *http.Response) (*UnpublishStaticSiteResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UnpublishStaticSiteResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
@@ -13628,6 +14189,9 @@ type ServerInterface interface {
 	// (GET /api/v1/projects/{projectID}/containers/{containerID})
 	GetContainer(c *gin.Context, projectID string, containerID string)
 
+	// (GET /api/v1/projects/{projectID}/containers/{containerID}/logs)
+	GetContainerLogs(c *gin.Context, projectID string, containerID string, params GetContainerLogsParams)
+
 	// (POST /api/v1/projects/{projectID}/containers/{containerID}/restart)
 	RestartContainer(c *gin.Context, projectID string, containerID string, params RestartContainerParams)
 
@@ -13672,6 +14236,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/projects/{projectID}/sites)
 	ListStaticSites(c *gin.Context, projectID SiteProjectID, params ListStaticSitesParams)
+
+	// (DELETE /api/v1/projects/{projectID}/sites/{siteName}/publication)
+	UnpublishStaticSite(c *gin.Context, projectID SiteProjectID, siteName SiteName)
 
 	// (GET /api/v1/projects/{projectID}/sites/{siteName}/publication)
 	GetStaticSitePublication(c *gin.Context, projectID SiteProjectID, siteName SiteName)
@@ -14712,6 +15279,67 @@ func (siw *ServerInterfaceWrapper) GetContainer(c *gin.Context) {
 	siw.Handler.GetContainer(c, projectID, containerID)
 }
 
+// GetContainerLogs operation middleware
+func (siw *ServerInterfaceWrapper) GetContainerLogs(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "containerID" -------------
+	var containerID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "containerID", c.Param("containerID"), &containerID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter containerID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetContainerLogsParams
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", c.Request.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter since: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "until" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "until", c.Request.URL.Query(), &params.Until, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter until: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "tail" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "tail", c.Request.URL.Query(), &params.Tail, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter tail: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetContainerLogs(c, projectID, containerID, params)
+}
+
 // RestartContainer operation middleware
 func (siw *ServerInterfaceWrapper) RestartContainer(c *gin.Context) {
 
@@ -15230,6 +15858,40 @@ func (siw *ServerInterfaceWrapper) ListStaticSites(c *gin.Context) {
 	}
 
 	siw.Handler.ListStaticSites(c, projectID, params)
+}
+
+// UnpublishStaticSite operation middleware
+func (siw *ServerInterfaceWrapper) UnpublishStaticSite(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID SiteProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "siteName" -------------
+	var siteName SiteName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "siteName", c.Param("siteName"), &siteName, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter siteName: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UnpublishStaticSite(c, projectID, siteName)
 }
 
 // GetStaticSitePublication operation middleware
@@ -15757,6 +16419,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/versions/:versionID", wrapper.GetStaticSiteVersion)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/versions/:versionID/artifact", wrapper.DownloadStaticSiteArtifact)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/versions/:versionID/publish", wrapper.PublishStaticSiteVersion)
+	router.DELETE(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/publication", wrapper.UnpublishStaticSite)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/publication", wrapper.GetStaticSitePublication)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/sites/:siteName/versions/:versionID/activate", wrapper.ActivateStaticSiteVersion)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/secrets", wrapper.ListProjectSecrets)
@@ -15770,6 +16433,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID", wrapper.GetContainer)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID/stop", wrapper.StopContainer)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID/restart", wrapper.RestartContainer)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID/logs", wrapper.GetContainerLogs)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/postgres-bindings", wrapper.CreatePostgresBinding)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/postgres-bindings/:name", wrapper.GetPostgresBinding)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/s3-bindings", wrapper.CreateS3Binding)
