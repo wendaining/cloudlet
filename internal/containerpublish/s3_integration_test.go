@@ -33,7 +33,7 @@ const s3DeniedBucket = "foreign-assets"
 const s3AccessKey = "fixture-application-key"
 const s3SecretKey = "fixture-application-secret"
 
-func integrationS3(t *testing.T, ctx context.Context) (string, string, *s3.Client) {
+func integrationS3(t *testing.T, ctx context.Context, options ...testcontainers.ContainerCustomizer) (string, string, *s3.Client) {
 	t.Helper()
 	const image = "chrislusf/seaweedfs:3.97@sha256:bb05d66d2963b1cc48073190781c3dd29e2c4c88a2ae2986bf58e38c86d89c6e"
 	const adminAccess, adminSecret = "fixture-admin-key", "fixture-admin-secret"
@@ -42,12 +42,12 @@ func integrationS3(t *testing.T, ctx context.Context) (string, string, *s3.Clien
 	if err := os.WriteFile(configuration, []byte(policy), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	instance, err := testcontainers.Run(ctx, image,
+	instance, err := testcontainers.Run(ctx, image, append([]testcontainers.ContainerCustomizer{
 		testcontainers.WithExposedPorts("8443/tcp"),
 		testcontainers.WithEntrypoint("/bin/sh"),
 		testcontainers.WithCmd("-ec", "until test -f /tmp/cloudlet-start; do sleep 0.2; done; exec weed server -ip=localhost -ip.bind=0.0.0.0 -s3 -s3.port.https=8443 -s3.cert.file=/tmp/cloudlet.crt -s3.key.file=/tmp/cloudlet.key -s3.config=/tmp/cloudlet-s3.json"),
 		testcontainers.WithFiles(testcontainers.ContainerFile{HostFilePath: configuration, ContainerFilePath: "/tmp/cloudlet-s3.json", FileMode: 0o644}),
-	)
+	}, options...)...)
 	testcontainers.CleanupContainer(t, instance)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func s3FixtureCertificate(t *testing.T, hosts ...string) ([]byte, []byte) {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
 }
 
-func serveS3TestApp(t *testing.T, ctx context.Context, image string) string {
+func serveS3TestApp(t *testing.T, ctx context.Context, image string, options ...testcontainers.ContainerCustomizer) string {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "s3app")
 	build := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", binary, "./testdata/s3app")
@@ -147,13 +147,13 @@ func serveS3TestApp(t *testing.T, ctx context.Context, image string) string {
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build application fixture: %v: %s", err, output)
 	}
-	instance, err := testcontainers.Run(ctx, image,
+	instance, err := testcontainers.Run(ctx, image, append([]testcontainers.ContainerCustomizer{
 		testcontainers.WithExposedPorts("8080/tcp"),
 		testcontainers.WithFiles(testcontainers.ContainerFile{
 			HostFilePath: binary, ContainerFilePath: "/usr/share/nginx/html/s3app", FileMode: 0o644,
 		}),
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/s3app").WithPort("8080/tcp")),
-	)
+	}, options...)...)
 	testcontainers.CleanupContainer(t, instance)
 	if err != nil {
 		t.Fatal(err)

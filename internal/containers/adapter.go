@@ -49,7 +49,8 @@ func New(ctx context.Context, docker *client.Client) (*Adapter, error) {
 // Create creates a stopped container with ownership labels. AccessPublished
 // containers publish the container port on the host loopback interface;
 // AccessNetwork containers join the requested existing bridge network without
-// publishing a host port. The actual endpoint is reported by Observe after
+// publishing a host port. AccessProjectPublished publishes a loopback port
+// from the ownership's managed project network. Observe reports endpoints after
 // Start. A duplicate container name returns ErrConflict, and a missing network,
 // including a name that Docker resolves to a different network, returns
 // ErrNetworkNotFound.
@@ -58,8 +59,14 @@ func (a *Adapter) Create(ctx context.Context, spec Spec) (Container, error) {
 	if err != nil {
 		return Container{}, err
 	}
-	if spec.Access == AccessNetwork {
-		if err := a.checkNetwork(ctx, spec.Network, networkSpec(spec.Ownership)); err != nil {
+	projectNetwork := spec.ProjectNetwork()
+	ownershipNetwork := networkSpec(spec.Ownership)
+	if spec.Access == AccessProjectPublished {
+		if _, err := a.EnsureNetwork(ctx, ownershipNetwork); err != nil {
+			return Container{}, fmt.Errorf("prepare project network for container %s: %w", options.Name, err)
+		}
+	} else if projectNetwork != "" {
+		if err := a.checkNetwork(ctx, projectNetwork, ownershipNetwork); err != nil {
 			return Container{}, fmt.Errorf("create container %s: %w", options.Name, err)
 		}
 	}
@@ -71,8 +78,8 @@ func (a *Adapter) Create(ctx context.Context, spec Spec) (Container, error) {
 		// A network can disappear or be replaced between the pre-create check
 		// and the create call. Recheck it so callers get the network error
 		// instead of a generic Docker failure.
-		if spec.Access == AccessNetwork {
-			if networkErr := a.checkNetwork(ctx, spec.Network, networkSpec(spec.Ownership)); errors.Is(networkErr, ErrNetworkNotFound) || errors.Is(networkErr, ErrNetworkNotOwned) {
+		if projectNetwork != "" {
+			if networkErr := a.checkNetwork(ctx, projectNetwork, ownershipNetwork); errors.Is(networkErr, ErrNetworkNotFound) || errors.Is(networkErr, ErrNetworkNotOwned) {
 				return Container{}, fmt.Errorf("create container %s: %w: %w", options.Name, networkErr, err)
 			}
 		}
@@ -82,11 +89,11 @@ func (a *Adapter) Create(ctx context.Context, spec Spec) (Container, error) {
 		return Container{}, fmt.Errorf("create container %s: %w", options.Name, err)
 	}
 	created := Container{ID: result.ID, Name: options.Name}
-	if spec.Access == AccessNetwork {
+	if projectNetwork != "" {
 		// The network can be replaced between the pre-create check and the
 		// create call. Recheck it after the container exists and remove the
 		// container when the project ownership no longer matches.
-		if err := a.checkNetwork(ctx, spec.Network, networkSpec(spec.Ownership)); err != nil {
+		if err := a.checkNetwork(ctx, projectNetwork, ownershipNetwork); err != nil {
 			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 			defer cancel()
 			return created, errors.Join(err, a.Remove(cleanupCtx, spec.Ownership, created.ID))
@@ -402,17 +409,17 @@ func (s Spec) createOptions() (client.ContainerCreateOptions, error) {
 		options.HostConfig.ShmSize = 256 << 20
 		options.HostConfig.SecurityOpt = []string{"no-new-privileges", "seccomp=" + s.ChromiumSeccompProfile}
 	}
-	switch s.Access {
-	case AccessPublished:
+	if s.Access == AccessPublished || s.Access == AccessProjectPublished {
 		options.HostConfig.NetworkMode = network.NetworkBridge
 		options.HostConfig.PortBindings = network.PortMap{
 			port: {{HostIP: netip.MustParseAddr(loopbackHost)}},
 		}
-	case AccessNetwork:
-		options.HostConfig.NetworkMode = container.NetworkMode(s.Network)
+	}
+	if projectNetwork := s.ProjectNetwork(); projectNetwork != "" {
+		options.HostConfig.NetworkMode = container.NetworkMode(projectNetwork)
 		options.NetworkingConfig = &network.NetworkingConfig{
 			EndpointsConfig: map[string]*network.EndpointSettings{
-				s.Network: {Aliases: []string{s.Ownership.networkAlias()}},
+				projectNetwork: {Aliases: []string{s.Ownership.networkAlias()}},
 			},
 		}
 	}

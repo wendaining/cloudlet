@@ -106,7 +106,7 @@ func TestContainerTakeoverAfterControllerRestart(t *testing.T) {
 	// A real business database backs the bound container. The application
 	// inserts one row per start, so a takeover that accidentally starts a new
 	// container changes the response from "1" to "2".
-	business, businessHost, ca := businessPostgres(t, ctx, images.Postgres)
+	business, businessHost, ca := businessPostgres(t, ctx, images.Postgres, projectFixtureNetwork(t, ctx, docker, instance, project.ID))
 	bindingName := "business-db"
 	credentials, err := json.Marshal(map[string]string{"username": businessUser, "password": businessPassword})
 	if err != nil {
@@ -487,6 +487,19 @@ func cleanContainers(t *testing.T, ctx context.Context, docker *client.Client, i
 	}
 	for _, volume := range volumes.Items {
 		if _, err := docker.VolumeRemove(ctx, volume.Name, client.VolumeRemoveOptions{Force: true}); err != nil && !cerrdefs.IsNotFound(err) {
+			t.Error(err)
+		}
+	}
+	networks, err := docker.NetworkList(ctx, client.NetworkListOptions{
+		Filters: client.Filters{}.Add("label", containers.LabelEnvironment+"="+instance).
+			Add("label", containers.LabelComponent+"="+containers.ComponentRuntime),
+	})
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	for _, network := range networks.Items {
+		if _, err := docker.NetworkRemove(ctx, network.ID, client.NetworkRemoveOptions{}); err != nil && !cerrdefs.IsNotFound(err) {
 			t.Error(err)
 		}
 	}

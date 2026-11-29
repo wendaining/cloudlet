@@ -425,6 +425,9 @@ func checkBoundContainer(reservation capacity.Reservation, existing containers.O
 }
 
 func checkAdoptedContainer(executionID uuid.UUID, existing containers.Observation, spec containers.Spec) error {
+	if expected := spec.ProjectNetwork(); expected != "" && existing.ProjectNetwork != expected {
+		return fmt.Errorf("%w: execution %s uses Docker network %q, expected %q", ErrExecutionConflict, executionID, existing.ProjectNetwork, expected)
+	}
 	digest, err := spec.FilesDigest()
 	if err != nil {
 		return err

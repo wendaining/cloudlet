@@ -124,7 +124,8 @@ func (s *Service) takeoverOwnership(takeover database.ContainerTakeover) contain
 
 // executionSpec rebuilds the immutable Docker specification of one execution so
 // adoption verifies the same image, limits, files and data volume that created
-// the container.
+// the container. Adoption can also preserve loopback-only containers created
+// before project networks were enabled. A new execution joins its project.
 func (s *Service) executionSpec(execution database.ContainerExecution, binding, s3 runtimeBinding) containers.Spec {
 	var dataVolume *containers.DataVolume
 	if execution.VolumeName != "" {

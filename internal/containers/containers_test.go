@@ -275,6 +275,28 @@ func TestCreateOptions(t *testing.T) {
 	}
 }
 
+func TestCreateOptionsProjectPublished(t *testing.T) {
+	spec := validSpec()
+	spec.Access = AccessProjectPublished
+	options, err := spec.createOptions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	networkName := (NetworkSpec{Environment: spec.Ownership.Environment, Project: spec.Ownership.Project}).Name()
+	if string(options.HostConfig.NetworkMode) != networkName ||
+		options.NetworkingConfig.EndpointsConfig[networkName].Aliases[0] != spec.Ownership.networkAlias() {
+		t.Fatalf("unexpected project network: %+v", options.NetworkingConfig)
+	}
+	bindings := options.HostConfig.PortBindings[network.MustParsePort("8080/tcp")]
+	if len(bindings) != 1 || bindings[0].HostIP != netip.MustParseAddr(loopbackHost) || bindings[0].HostPort != "" {
+		t.Fatalf("project publication must bind to an ephemeral loopback port: %+v", bindings)
+	}
+	spec.Network = "caller-supplied"
+	if _, err := spec.createOptions(); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("accepted network override: %v", err)
+	}
+}
+
 func TestCreateOptionsNetwork(t *testing.T) {
 	spec := validSpec()
 	spec.Access = AccessNetwork
