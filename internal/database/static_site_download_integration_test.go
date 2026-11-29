@@ -52,7 +52,7 @@ func TestStaticSiteArchiveDownloadHTTP(t *testing.T) {
 	ownerAPI := authenticatedAPI(t, server.URL, ownerHTTP, ownerEmail, password)
 	authenticatedAPI(t, server.URL, otherHTTP, otherEmail, password)
 	source := siteZIP(t, "<p>original ZIP</p>", "assets/style.css")
-	created, err := ownerAPI.UploadStaticSiteVersionWithBodyWithResponse(ctx, owner.ID, "sample", "application/zip", bytes.NewReader(source))
+	created, err := ownerAPI.UploadStaticSiteVersionWithBodyWithResponse(ctx, owner.ID, "sample", nil, "application/zip", bytes.NewReader(source))
 	if err != nil || created.JSON201 == nil {
 		t.Fatalf("upload archive: %v, %v", created, err)
 	}

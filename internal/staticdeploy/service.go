@@ -3,6 +3,7 @@ package staticdeploy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -71,12 +72,22 @@ func (s *Service) Close() error { return s.archives.Close() }
 
 func validName(name string) bool { return len(name) <= 63 && siteName.MatchString(name) }
 
-func (s *Service) Upload(ctx context.Context, projectID, name string, input io.Reader) (database.StaticSiteVersion, error) {
+func (s *Service) Upload(ctx context.Context, projectID, name string, input io.Reader, headers sitehttp.ResponseHeaders) (database.StaticSiteVersion, error) {
 	if !validName(name) {
 		return database.StaticSiteVersion{}, ErrInvalidSiteName
 	}
 	if err := ctx.Err(); err != nil {
 		return database.StaticSiteVersion{}, err
+	}
+	if err := headers.Validate(); err != nil {
+		return database.StaticSiteVersion{}, fmt.Errorf("configure response headers for site %q: %w", name, err)
+	}
+	if headers == nil {
+		headers = make(sitehttp.ResponseHeaders)
+	}
+	encodedHeaders, err := json.Marshal(headers)
+	if err != nil {
+		return database.StaticSiteVersion{}, fmt.Errorf("encode static site response headers: %w", err)
 	}
 	digest, err := s.archives.Put(input)
 	if err != nil {
@@ -89,7 +100,7 @@ func (s *Service) Upload(ctx context.Context, projectID, name string, input io.R
 	if err != nil {
 		return database.StaticSiteVersion{}, err
 	}
-	version, uncertain, err := s.store.CreateStaticSiteVersion(ctx, projectID, name, digest, filepath.Base(directory))
+	version, uncertain, err := s.store.CreateStaticSiteVersion(ctx, projectID, name, digest, filepath.Base(directory), string(encodedHeaders))
 	if err != nil && !uncertain {
 		if removeErr := os.RemoveAll(directory); removeErr != nil {
 			err = errors.Join(err, fmt.Errorf("remove unregistered version directory %q: %w", directory, removeErr))
@@ -132,5 +143,9 @@ func (s *Service) Handler(version database.StaticSiteVersion) (http.Handler, err
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("invalid index.html for static version %s: %w", version.ID, fs.ErrInvalid)
 	}
-	return sitehttp.New(directory)
+	headers, err := sitehttp.ParseResponseHeaders(version.ResponseHeaders)
+	if err != nil {
+		return nil, fmt.Errorf("configure response headers for static version %s: %w", version.ID, err)
+	}
+	return sitehttp.NewWithOptions(directory, sitehttp.Options{ResponseHeaders: headers, ETagOnly: true})
 }

@@ -119,6 +119,18 @@ Gateway 使用配置中的 `host` 匹配请求域名，匹配时忽略大小写�
 
 `internal/sitehttp` 可通过 HTTP 提供已验证的只读站点文件系统，支持 GET、HEAD 和目录首页。缺少首页的目录返回 404。已发布站点与 HTTP 上游使用同一份 Gateway 快照，站点文件在进程内由该处理器提供。
 
+上传静态站点 ZIP 时可通过 `X-Cloudlet-Site-Headers` 请求头提交 JSON 对象。配置与该版本一起保存，适用于该版本提供的文件，包括缓存验证响应。发布站点的 ETag 同时考虑文件内容和响应头配置。发布路由使用 ETag 进行缓存验证，文件时间在不同版本间可以相同。省略字段时继续使用平台默认缓存行为。配置示例为 `{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}`。
+
+| 支持的响应头 | 允许的值 |
+| --- | --- |
+| Cache-Control | `no-cache`、`no-store`、`public, max-age=N`、`public, max-age=N, immutable` 或 `private, max-age=N`，N 为一到七位非负十进制数字 |
+| Content-Security-Policy | 非空、最长 2048 字节的可打印 ASCII 策略 |
+| Referrer-Policy | `no-referrer`、`same-origin`、`origin`、`strict-origin` 或 `strict-origin-when-cross-origin` |
+| X-Content-Type-Options | `nosniff` |
+| X-Frame-Options | `DENY` 或 `SAMEORIGIN` |
+
+字段名采用表中的写法，JSON 对象最多 4096 字节。未知字段、重复字段和无效值使上传返回 400。被拒绝的请求不登记站点版本，也不改变当前发布。
+
 创建单个站点处理器时可通过 `Options.SPAFallback` 启用导航回退，默认关闭。启用后，接受 `text/html` 的页面导航访问不存在且末段无扩展名的路径时，返回站点根目录的 `index.html`。静态文件请求和已有但缺少首页的目录仍返回 404。回退候选路径通过 `Vary` 声明导航相关请求头。
 
 站点列表按名称升序排列，版本列表按创建时间及版本标识降序排列。每页默认 50 条，最多 100 条。继续查询时将上一页返回的 `next_cursor` 传给同一接口。有新版本排在已读取位置之前时，它会出现在重新从首页发起的查询中。

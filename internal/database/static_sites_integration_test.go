@@ -68,7 +68,7 @@ func TestStaticSiteVersionHTTP(t *testing.T) {
 	zipBytes := siteZIP(t, "version one")
 	upload := func(api *apigen.ClientWithResponses, project, name, contentType string, body io.Reader, want int) *apigen.UploadStaticSiteVersionResponse {
 		t.Helper()
-		response, err := api.UploadStaticSiteVersionWithBodyWithResponse(ctx, project, name, contentType, body)
+		response, err := api.UploadStaticSiteVersionWithBodyWithResponse(ctx, project, name, nil, contentType, body)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,7 +87,7 @@ func TestStaticSiteVersionHTTP(t *testing.T) {
 	assertVersionDirectoryCount(t, dataDirectory, 0)
 
 	// Valid files with a database foreign-key failure must also be cleaned up.
-	if _, err := sites.Upload(ctx, uuid.NewString(), siteName, bytes.NewReader(zipBytes)); err == nil {
+	if _, err := sites.Upload(ctx, uuid.NewString(), siteName, bytes.NewReader(zipBytes), nil); err == nil {
 		t.Fatal("upload to a non-existing project succeeded")
 	}
 	assertSiteCount(t, store, 0, 0)
@@ -135,7 +135,7 @@ func TestStaticSiteVersionHTTP(t *testing.T) {
 	results := make(chan result, 2)
 	for range 2 {
 		go func() {
-			response, err := ownerAPI.UploadStaticSiteVersionWithBodyWithResponse(ctx, owner.ID, "concurrent", "application/zip", bytes.NewReader(zipBytes))
+			response, err := ownerAPI.UploadStaticSiteVersionWithBodyWithResponse(ctx, owner.ID, "concurrent", nil, "application/zip", bytes.NewReader(zipBytes))
 			results <- result{response, err}
 		}()
 	}
