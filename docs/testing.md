@@ -317,4 +317,6 @@ go test -race -count=1 -tags=integration -run '^TestBrowserCookieAndDownloadIsol
 3. 检查两个应用的数据卷名称及归属标签，核对挂载目录内的值分别保存在各自的卷中。查询两个 Worker 的同名对象，核对对象标识和值互相独立。
 4. 在各项目创建同名 Secret，分别读取自己的版本，确认异项目版本查询返回 404，部署与管理元数据不包含凭据明文。
 
+升级验收使用 `TestLegacyWorkerTakeoverPreservesDurableStorage`。该测试先在 Docker 默认网桥上运行真实 Worker 并写入 Durable Object，再启动新控制器。旧域名应返回 404，旧执行和容量预留应释放。用新幂等键重新发布同名 Worker 后，应只加入所属项目网桥，并能通过原域名读取升级前写入的值。
+
 在 PR 记录环境、执行步骤、HTTP 状态和可核对的结果。记录 Secret 版本标识即可。

@@ -182,6 +182,9 @@ func NewService(ctx context.Context, store *database.Store, docker *client.Clien
 	if _, err = s.reservations.SetHostCapacity(ctx, configuration.HostID, resources(configuration.HostBudget)); err != nil {
 		return nil, err
 	}
+	if err = s.restoreProjectNetworks(ctx); err != nil {
+		return nil, err
+	}
 	if _, err = s.publisher.Sync(ctx); err != nil {
 		return nil, err
 	}
@@ -461,7 +464,11 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 }
 
 func (s *Service) ownership(result Result) containers.Ownership {
-	return containers.Ownership{Environment: s.instance, Project: result.Deployment.ProjectID.String(), Resource: result.Deployment.WorkerID.String(), Generation: result.Execution.Generation}
+	return s.executionOwnership(result.Execution)
+}
+
+func (s *Service) executionOwnership(execution database.WorkerExecution) containers.Ownership {
+	return containers.Ownership{Environment: s.instance, Project: execution.ProjectID.String(), Resource: execution.WorkerID.String(), Generation: execution.Generation}
 }
 
 func (s *Service) advance(ctx context.Context, result *Result, progress operations.Progress) error {

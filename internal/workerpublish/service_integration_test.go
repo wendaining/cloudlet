@@ -46,9 +46,8 @@ import (
 	sharedclient "github.com/wendaining/cloudlet/pkg/client"
 )
 
-func TestWorkerPublicationHTTP(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
-	defer cancel()
+func openWorkerIntegrationRuntime(t *testing.T, ctx context.Context) (*database.Store, *client.Client) {
+	t.Helper()
 	imagesData, err := os.ReadFile(filepath.Join("..", "..", "configs", "images.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -140,6 +139,13 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 			}
 		}
 	})
+	return store, docker
+}
+
+func TestWorkerPublicationHTTP(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
+	defer cancel()
+	store, docker := openWorkerIntegrationRuntime(t, ctx)
 	// Keep a host slot for the second project in the Durable Object isolation case.
 	configuration := config.WorkerRuntime{Directory: t.TempDir(), HostID: "publication-" + uuid.NewString(), HostBudget: config.ResourceBudget{CPUMillis: 11000, MemoryBytes: 4 << 30, Instances: 11}, ProjectQuota: config.ResourceBudget{CPUMillis: 3000, MemoryBytes: 1 << 30, Instances: 3}}
 	newFront := func() *gateway.Handler {

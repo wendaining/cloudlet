@@ -234,6 +234,29 @@ func (a *Adapter) Observe(ctx context.Context, ownership Ownership, id string) (
 	return observe(info)
 }
 
+// VerifyProjectNetwork checks both the configured network and the actual
+// attachment before an existing container is allowed to serve project traffic.
+func (a *Adapter) VerifyProjectNetwork(ctx context.Context, ownership Ownership, id string) error {
+	info, err := a.inspectOwned(ctx, ownership, id)
+	if err != nil {
+		return err
+	}
+	spec := networkSpec(ownership)
+	expected := spec.Name()
+	if managedNetworkMode(info) != expected || info.NetworkSettings == nil ||
+		len(info.NetworkSettings.Networks) != 1 || info.NetworkSettings.Networks[expected] == nil {
+		return fmt.Errorf("container %s must be attached only to %s: %w", id, expected, ErrNetworkNotOwned)
+	}
+	bridge, found, err := a.FindNetwork(ctx, spec)
+	if err != nil {
+		return err
+	}
+	if !found || info.NetworkSettings.Networks[expected].NetworkID != bridge.ID {
+		return fmt.Errorf("container %s does not reference its managed bridge %s: %w", id, expected, ErrNetworkNotOwned)
+	}
+	return nil
+}
+
 // Stop stops a container that belongs to the requested ownership. Stopping an
 // already stopped container is a no-op. A missing container returns
 // ErrNotFound.
