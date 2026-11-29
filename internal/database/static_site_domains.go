@@ -9,6 +9,10 @@ import (
 	"gorm.io/gorm"
 )
 
+// MaxStaticSiteDomains includes the primary domain.
+const MaxStaticSiteDomains = 16
+
+var ErrStaticSiteDomainLimit = errors.New("static site domain limit reached")
 var ErrStaticSiteLastDomain = errors.New("a published site must retain one domain")
 
 type StaticSiteDomain struct {
@@ -65,6 +69,13 @@ func (s *Store) UpdateStaticSiteDomain(ctx context.Context, projectID, name, hos
 			return nil
 		}
 		if attach {
+			var count int64
+			if err := tx.Model(&ProjectRoute{}).Where("project_id = ? AND resource = ? AND static_site_version_id IS NOT NULL", projectID, site.ID.String()).Count(&count).Error; err != nil {
+				return fmt.Errorf("count static site domains: %w", err)
+			}
+			if count >= MaxStaticSiteDomains {
+				return ErrStaticSiteDomainLimit
+			}
 			if err := createStaticSiteRoute(tx, projectID, site.ID.String(), *active.StaticSiteVersionID, hostname, false); err != nil {
 				return err
 			}

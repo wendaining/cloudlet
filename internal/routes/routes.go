@@ -134,6 +134,20 @@ func (p *Publisher) UpdateStaticSiteDomain(ctx context.Context, projectID, name,
 	return domain, nil
 }
 
+// UnpublishStaticSite removes the site's public routes and applies the committed snapshot.
+func (p *Publisher) UnpublishStaticSite(ctx context.Context, projectID, name string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	snapshot, err := p.store.UnpublishStaticSite(ctx, projectID, name)
+	if err != nil {
+		return err
+	}
+	if _, err := p.syncLocked(ctx, snapshot); err != nil {
+		return &SyncError{Version: snapshot, Err: err}
+	}
+	return nil
+}
+
 func (p *Publisher) verifyStaticSiteFiles(version database.StaticSiteVersion) error {
 	if p.openSite == nil {
 		return fmt.Errorf("activate static site version %s: site handler is unavailable", version.ID)

@@ -52,6 +52,14 @@ func (s *Service) UpdateDomain(ctx context.Context, publisher *routes.Publisher,
 	return publisher.UpdateStaticSiteDomain(ctx, projectID, name, host, attach)
 }
 
+// Unpublish removes the public routes of a site while retaining its versions.
+func (s *Service) Unpublish(ctx context.Context, publisher *routes.Publisher, projectID, name string) error {
+	if !validName(name) {
+		return ErrInvalidSiteName
+	}
+	return publisher.UnpublishStaticSite(ctx, projectID, name)
+}
+
 func publicationHostname(value string) (string, error) {
 	if len(value) > 254 {
 		return "", fmt.Errorf("static site hostname exceeds its size limit: %w", fs.ErrInvalid)

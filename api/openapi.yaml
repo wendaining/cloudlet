@@ -933,6 +933,24 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+    delete:
+      operationId: unpublishStaticSite
+      description: 项目所有者停止发布站点并移除公开路由，保留历史版本。已停止发布的站点也返回 204。
+      security:
+        - SessionCookie: []
+      responses:
+        default:
+          $ref: '#/components/responses/Error'
+        '204':
+          description: 站点已停止发布
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/sites/{siteName}/domains:
     parameters:
       - $ref: '#/components/parameters/SiteProjectID'
@@ -959,7 +977,7 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: addStaticSiteDomain
-      description: 项目所有者为已发布站点增加一个域名。重复增加已绑定域名返回当前绑定。
+      description: 项目所有者为已发布站点增加一个域名。每个站点最多 16 个，包含主域名。重复增加已绑定域名返回当前绑定。
       security:
         - SessionCookie: []
       requestBody:
@@ -1646,6 +1664,80 @@ paths:
                 $ref: "#/components/schemas/Container"
         "500":
           description: 再次启动步骤失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/containers/{containerID}/logs:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: containerID
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getContainerLogs
+      description: 项目成员读取容器最近的标准输出与错误输出。先校验容器属于该项目及其执行归属，再通过 Docker Engine 读取有字节与时间范围上限的日志。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: 日志起始时间，省略时取截止时间之前 15 分钟。与截止时间的范围最多 1 小时。
+        - name: until
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: 日志截止时间，省略时使用当前时间。不能晚于当前时间或早于起始时间。
+        - name: tail
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 200
+          description: 最多读取的末尾日志行数。
+      responses:
+        "200":
+          description: 有大小和时间范围上限的日志窗口
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContainerLogs"
+        "400":
+          description: 日志时间范围、行数或时间格式无效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: 容器执行尚未启动、Docker 容器已不存在或归属不一致
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: 读取 Docker 日志失败
           content:
             application/json:
               schema:
@@ -2736,6 +2828,47 @@ components:
         created_at:
           type: string
           format: date-time
+    ContainerLogs:
+      type: object
+      required:
+        - entries
+        - truncated
+        - bytes
+        - since
+        - until
+        - tail
+      properties:
+        entries:
+          type: array
+          description: 按 Docker 写入顺序返回的标准输出与错误输出记录。
+          items:
+            $ref: "#/components/schemas/ContainerLogEntry"
+        truncated:
+          type: boolean
+          description: 日志超过 64 KiB 或 2000 条记录上限时只返回范围内内容。
+        bytes:
+          type: integer
+          format: int64
+          description: 返回日志文本的字节数。
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+        tail:
+          type: integer
+          description: 实际请求的末尾日志行数。
+    ContainerLogEntry:
+      type: object
+      required: [ stream, message ]
+      properties:
+        stream:
+          type: string
+          enum: [ stdout, stderr ]
+        message:
+          type: string
+          description: Docker 日志记录内容，可能包含多行或半行。
     ContainerS3Binding:
       type: object
       required: [name, secret_version_id]

@@ -81,3 +81,32 @@ func (s *Store) SwitchStaticSiteVersion(ctx context.Context, projectID string, s
 	}
 	return publication, snapshot, nil
 }
+
+// UnpublishStaticSite removes only the site's public routes and keeps its immutable versions.
+func (s *Store) UnpublishStaticSite(ctx context.Context, projectID, name string) (int64, error) {
+	var snapshot int64
+	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Raw("SELECT version FROM route_snapshot WHERE id = 1 FOR UPDATE").Row().Scan(&snapshot); err != nil {
+			return fmt.Errorf("lock static site route snapshot: %w", err)
+		}
+		var site StaticSite
+		if err := tx.Select("id").Where("project_id = ? AND name = ?", projectID, name).Take(&site).Error; err != nil {
+			return fmt.Errorf("find site: %w", err)
+		}
+		result := tx.Where("project_id = ? AND resource = ? AND static_site_version_id IS NOT NULL", projectID, site.ID.String()).Delete(&ProjectRoute{})
+		if result.Error != nil {
+			return fmt.Errorf("delete public site routes: %w", result.Error)
+		}
+		if result.RowsAffected == 0 {
+			return nil
+		}
+		if err := tx.Raw("UPDATE route_snapshot SET version = version + 1 WHERE id = 1 RETURNING version").Row().Scan(&snapshot); err != nil {
+			return fmt.Errorf("advance static site route snapshot: %w", err)
+		}
+		return nil
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return 0, fmt.Errorf("unpublish site %q in project %s: %w", name, projectID, err)
+	}
+	return snapshot, nil
+}

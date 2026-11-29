@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 
@@ -84,6 +85,8 @@ func (h *handler) siteDomainResult(c *gin.Context, err error) bool {
 	case errors.As(err, &syncErr):
 		h.logger.ErrorContext(c.Request.Context(), "apply static site domain changes", "error", err)
 		c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: "站点路由尚未同步，请重试同一请求"})
+	case errors.Is(err, database.ErrStaticSiteDomainLimit):
+		c.JSON(http.StatusConflict, apigen.Error{Message: fmt.Sprintf("每个站点最多可绑定 %d 个域名", database.MaxStaticSiteDomains)})
 	case errors.Is(err, database.ErrStaticSiteLastDomain):
 		c.JSON(http.StatusConflict, apigen.Error{Message: "已发布站点必须保留至少一个域名"})
 	case errors.Is(err, database.ErrRouteConflict):

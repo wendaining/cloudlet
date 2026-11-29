@@ -5,6 +5,7 @@ package database_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -276,6 +277,28 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 		primary(host)
 		add(ownerHTTP, alias, http.StatusOK)
 		check(front, "foreign.localhost", "/", http.StatusOK, "existing project route")
+		for index := range database.MaxStaticSiteDomains - 2 {
+			add(ownerHTTP, fmt.Sprintf("extra-%d.localhost", index), http.StatusOK)
+		}
+		limitSnapshot, _, err := store.RouteSnapshot(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		add(ownerHTTP, alias, http.StatusOK)
+		add(ownerHTTP, "overflow.localhost", http.StatusConflict)
+		if snapshot, _, err := store.RouteSnapshot(t.Context()); err != nil || snapshot != limitSnapshot {
+			t.Fatalf("a duplicate or rejected domain changed the snapshot to %d: %v", snapshot, err)
+		}
+		if domains := listDomains(ownerHTTP); len(domains) != database.MaxStaticSiteDomains {
+			t.Fatalf("unexpected number of domains: %d", len(domains))
+		}
+		check(front, "overflow.localhost", "/", http.StatusNotFound, notFound)
+		remove(ownerHTTP, "extra-0.localhost", http.StatusNoContent)
+		add(ownerHTTP, "overflow.localhost", http.StatusOK)
+		remove(ownerHTTP, "overflow.localhost", http.StatusNoContent)
+		for index := 1; index < database.MaxStaticSiteDomains-2; index++ {
+			remove(ownerHTTP, fmt.Sprintf("extra-%d.localhost", index), http.StatusNoContent)
+		}
 	})
 	activeSnapshot, _, err = store.RouteSnapshot(t.Context())
 	if err != nil {
@@ -424,6 +447,33 @@ func TestFirstStaticSitePublicationHTTP(t *testing.T) {
 		check(recovered, alias, "/", http.StatusOK, want)
 		check(recovered, "worker.localhost", "/", http.StatusOK, "existing project route")
 	})
+	t.Run("unpublish", func(t *testing.T) {
+		publicationURL := api.URL + "/api/v1/projects/" + owner.ID + "/sites/site/publication"
+		memberRequest(t, newSessionClient(t), http.MethodDelete, publicationURL, nil, http.StatusUnauthorized).Body.Close()
+		memberRequest(t, otherHTTP, http.MethodDelete, publicationURL, nil, http.StatusForbidden).Body.Close()
+		memberRequest(t, ownerHTTP, http.MethodDelete, api.URL+"/api/v1/projects/"+other.ID+"/sites/site/publication", nil, http.StatusNotFound).Body.Close()
+		memberRequest(t, ownerHTTP, http.MethodDelete, api.URL+"/api/v1/projects/"+owner.ID+"/sites/missing/publication", nil, http.StatusNotFound).Body.Close()
+		snapshot, _, err := store.RouteSnapshot(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			memberRequest(t, ownerHTTP, http.MethodDelete, publicationURL, nil, http.StatusNoContent).Body.Close()
+			actual, _, err := store.RouteSnapshot(t.Context())
+			if err != nil || actual != snapshot+1 {
+				t.Fatalf("unpublish snapshot = %d, want %d: %v", actual, snapshot+1, err)
+			}
+		}
+		memberRequest(t, ownerHTTP, http.MethodGet, publicationURL, nil, http.StatusNotFound).Body.Close()
+		memberRequest(t, ownerHTTP, http.MethodGet, api.URL+"/api/v1/projects/"+owner.ID+"/sites/site/versions/"+first.JSON201.Id.String(), nil, http.StatusOK).Body.Close()
+		check(front, host, "/", http.StatusNotFound, notFound)
+		check(front, "worker.localhost", "/", http.StatusOK, "existing project route")
+		afterRestart, _ := newFront()
+		check(afterRestart, host, "/", http.StatusNotFound, notFound)
+		publish(ownerHTTP, owner.ID, first.JSON201.Id, host, http.StatusOK)
+		check(front, host, "/", http.StatusOK, "first")
+	})
+
 }
 
 func uploadPublicationVersion(t *testing.T, client *apigen.ClientWithResponses, project, content string) uuid.UUID {
