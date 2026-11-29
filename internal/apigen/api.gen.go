@@ -183,6 +183,15 @@ type AttachBrowserArtifactRequest struct {
 // AttachBrowserArtifactRequestArtifactKind defines model for AttachBrowserArtifactRequest.ArtifactKind.
 type AttachBrowserArtifactRequestArtifactKind string
 
+// BindingCredentialRotation defines model for BindingCredentialRotation.
+type BindingCredentialRotation struct {
+	// ExpectedSecretVersionId 当前绑定的凭据版本。版本变化时请求返回 409。
+	ExpectedSecretVersionId openapi_types.UUID `json:"expected_secret_version_id"`
+
+	// SecretVersionId 同项目中替代当前版本的 Secret 版本标识。
+	SecretVersionId openapi_types.UUID `json:"secret_version_id"`
+}
+
 // BrowserConsole defines model for BrowserConsole.
 type BrowserConsole struct {
 	// Dropped 已从会话历史移除的旧记录数
@@ -515,6 +524,15 @@ type PostgresBinding struct {
 	Port            int                `json:"port"`
 	SecretVersionId openapi_types.UUID `json:"secret_version_id"`
 	VerifiedAt      time.Time          `json:"verified_at"`
+}
+
+// PostgresBindingCredentialRotation defines model for PostgresBindingCredentialRotation.
+type PostgresBindingCredentialRotation struct {
+	ExpectedSecretVersionId openapi_types.UUID `json:"expected_secret_version_id"`
+
+	// ProbeTable 专用验证表，使用 schema.table 格式。表须具有 UUID 类型的 id 列，验证事务会回滚。
+	ProbeTable      string             `json:"probe_table"`
+	SecretVersionId openapi_types.UUID `json:"secret_version_id"`
 }
 
 // PostgresBindingInput defines model for PostgresBindingInput.
@@ -917,8 +935,14 @@ type UpsertProjectMemberJSONRequestBody = UpsertProjectMemberRequest
 // CreatePostgresBindingJSONRequestBody defines body for CreatePostgresBinding for application/json ContentType.
 type CreatePostgresBindingJSONRequestBody = PostgresBindingInput
 
+// RotatePostgresBindingCredentialJSONRequestBody defines body for RotatePostgresBindingCredential for application/json ContentType.
+type RotatePostgresBindingCredentialJSONRequestBody = PostgresBindingCredentialRotation
+
 // CreateS3BindingJSONRequestBody defines body for CreateS3Binding for application/json ContentType.
 type CreateS3BindingJSONRequestBody = S3BindingInput
+
+// RotateS3BindingCredentialJSONRequestBody defines body for RotateS3BindingCredential for application/json ContentType.
+type RotateS3BindingCredentialJSONRequestBody = BindingCredentialRotation
 
 // CreateProjectSecretVersionJSONRequestBody defines body for CreateProjectSecretVersion for application/json ContentType.
 type CreateProjectSecretVersionJSONRequestBody = CreateProjectSecretRequest
@@ -1239,6 +1263,18 @@ type ClientInterface interface {
 	// 项目成员查询 PostgreSQL 绑定元数据与验证时间。.
 	GetPostgresBinding(ctx context.Context, projectID string, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// RotatePostgresBindingCredentialWithBody performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	RotatePostgresBindingCredentialWithBody(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RotatePostgresBindingCredential performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	RotatePostgresBindingCredential(ctx context.Context, projectID string, name string, body RotatePostgresBindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CreateS3BindingWithBody performs a POST /api/v1/projects/{projectID}/s3-bindings (the `CreateS3Binding` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -1255,6 +1291,18 @@ type ClientInterface interface {
 	//
 	// 项目成员查询 S3 绑定元数据与验证时间。.
 	GetS3Binding(ctx context.Context, projectID string, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RotateS3BindingCredentialWithBody performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	RotateS3BindingCredentialWithBody(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RotateS3BindingCredential performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	RotateS3BindingCredential(ctx context.Context, projectID string, name string, body RotateS3BindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListProjectSecrets performs a GET /api/v1/projects/{projectID}/secrets (the `ListProjectSecrets` operationId) request.
 	//
@@ -2132,6 +2180,38 @@ func (c *Client) GetPostgresBinding(ctx context.Context, projectID string, name 
 	return c.Client.Do(req)
 }
 
+// RotatePostgresBindingCredentialWithBody performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request,
+// with any type of body and a specified content type.
+//
+// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+func (c *Client) RotatePostgresBindingCredentialWithBody(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotatePostgresBindingCredentialRequestWithBody(c.Server, projectID, name, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RotatePostgresBindingCredential performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+func (c *Client) RotatePostgresBindingCredential(ctx context.Context, projectID string, name string, body RotatePostgresBindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotatePostgresBindingCredentialRequest(c.Server, projectID, name, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // CreateS3BindingWithBody performs a POST /api/v1/projects/{projectID}/s3-bindings (the `CreateS3Binding` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -2169,6 +2249,38 @@ func (c *Client) CreateS3Binding(ctx context.Context, projectID string, body Cre
 // 项目成员查询 S3 绑定元数据与验证时间。.
 func (c *Client) GetS3Binding(ctx context.Context, projectID string, name string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetS3BindingRequest(c.Server, projectID, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RotateS3BindingCredentialWithBody performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request,
+// with any type of body and a specified content type.
+//
+// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+func (c *Client) RotateS3BindingCredentialWithBody(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateS3BindingCredentialRequestWithBody(c.Server, projectID, name, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RotateS3BindingCredential performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+func (c *Client) RotateS3BindingCredential(ctx context.Context, projectID string, name string, body RotateS3BindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateS3BindingCredentialRequest(c.Server, projectID, name, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4373,6 +4485,60 @@ func NewGetPostgresBindingRequest(server string, projectID string, name string) 
 	return req, nil
 }
 
+// NewRotatePostgresBindingCredentialRequest calls the generic RotatePostgresBindingCredential builder with application/json body
+func NewRotatePostgresBindingCredentialRequest(server string, projectID string, name string, body RotatePostgresBindingCredentialJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRotatePostgresBindingCredentialRequestWithBody(server, projectID, name, "application/json", bodyReader)
+}
+
+// NewRotatePostgresBindingCredentialRequestWithBody constructs an http.Request for the RotatePostgresBindingCredential method, with any body, and a specified content type
+func NewRotatePostgresBindingCredentialRequestWithBody(server string, projectID string, name string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/postgres-bindings/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewCreateS3BindingRequest calls the generic CreateS3Binding builder with application/json body
 func NewCreateS3BindingRequest(server string, projectID string, body CreateS3BindingJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -4457,6 +4623,60 @@ func NewGetS3BindingRequest(server string, projectID string, name string) (*http
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewRotateS3BindingCredentialRequest calls the generic RotateS3BindingCredential builder with application/json body
+func NewRotateS3BindingCredentialRequest(server string, projectID string, name string, body RotateS3BindingCredentialJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRotateS3BindingCredentialRequestWithBody(server, projectID, name, "application/json", bodyReader)
+}
+
+// NewRotateS3BindingCredentialRequestWithBody constructs an http.Request for the RotateS3BindingCredential method, with any body, and a specified content type
+func NewRotateS3BindingCredentialRequestWithBody(server string, projectID string, name string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/s3-bindings/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -5660,6 +5880,20 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetPostgresBindingWithResponse(ctx context.Context, projectID string, name string, reqEditors ...RequestEditorFn) (*GetPostgresBindingResponse, error)
 
+	// RotatePostgresBindingCredentialWithBodyWithResponse performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RotatePostgresBindingCredentialWithBodyWithResponse(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotatePostgresBindingCredentialResponse, error)
+
+	// RotatePostgresBindingCredentialWithResponse performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	RotatePostgresBindingCredentialWithResponse(ctx context.Context, projectID string, name string, body RotatePostgresBindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RotatePostgresBindingCredentialResponse, error)
+
 	// CreateS3BindingWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/s3-bindings (the `CreateS3Binding` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -5680,6 +5914,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetS3BindingWithResponse(ctx context.Context, projectID string, name string, reqEditors ...RequestEditorFn) (*GetS3BindingResponse, error)
+
+	// RotateS3BindingCredentialWithBodyWithResponse performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RotateS3BindingCredentialWithBodyWithResponse(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateS3BindingCredentialResponse, error)
+
+	// RotateS3BindingCredentialWithResponse performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	RotateS3BindingCredentialWithResponse(ctx context.Context, projectID string, name string, body RotateS3BindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateS3BindingCredentialResponse, error)
 
 	// ListProjectSecretsWithResponse performs a GET /api/v1/projects/{projectID}/secrets (the `ListProjectSecrets` operationId) request.
 	//
@@ -8364,6 +8612,103 @@ func (r GetPostgresBindingResponse) ContentType() string {
 	return ""
 }
 
+type RotatePostgresBindingCredentialResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PostgresBinding
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RotatePostgresBindingCredentialResponse) GetJSON200() *PostgresBinding {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RotatePostgresBindingCredentialResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RotatePostgresBindingCredentialResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RotatePostgresBindingCredentialResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r RotatePostgresBindingCredentialResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RotatePostgresBindingCredentialResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r RotatePostgresBindingCredentialResponse) GetJSON422() *Error {
+	return r.JSON422
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r RotatePostgresBindingCredentialResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RotatePostgresBindingCredentialResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RotatePostgresBindingCredentialResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RotatePostgresBindingCredentialResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RotatePostgresBindingCredentialResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RotatePostgresBindingCredentialResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type CreateS3BindingResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8517,6 +8862,103 @@ func (r GetS3BindingResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetS3BindingResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RotateS3BindingCredentialResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *S3Binding
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RotateS3BindingCredentialResponse) GetJSON200() *S3Binding {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RotateS3BindingCredentialResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RotateS3BindingCredentialResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RotateS3BindingCredentialResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r RotateS3BindingCredentialResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RotateS3BindingCredentialResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r RotateS3BindingCredentialResponse) GetJSON422() *Error {
+	return r.JSON422
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r RotateS3BindingCredentialResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RotateS3BindingCredentialResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RotateS3BindingCredentialResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RotateS3BindingCredentialResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RotateS3BindingCredentialResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RotateS3BindingCredentialResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -10497,6 +10939,32 @@ func (c *ClientWithResponses) GetPostgresBindingWithResponse(ctx context.Context
 	return ParseGetPostgresBindingResponse(rsp)
 }
 
+// RotatePostgresBindingCredentialWithBodyWithResponse performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request,
+// with any type of body and a specified content type.
+//
+// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RotatePostgresBindingCredentialWithBodyWithResponse(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotatePostgresBindingCredentialResponse, error) {
+	rsp, err := c.RotatePostgresBindingCredentialWithBody(ctx, projectID, name, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotatePostgresBindingCredentialResponse(rsp)
+}
+
+// RotatePostgresBindingCredentialWithResponse performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+func (c *ClientWithResponses) RotatePostgresBindingCredentialWithResponse(ctx context.Context, projectID string, name string, body RotatePostgresBindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RotatePostgresBindingCredentialResponse, error) {
+	rsp, err := c.RotatePostgresBindingCredential(ctx, projectID, name, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotatePostgresBindingCredentialResponse(rsp)
+}
+
 // CreateS3BindingWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/s3-bindings (the `CreateS3Binding` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -10534,6 +11002,32 @@ func (c *ClientWithResponses) GetS3BindingWithResponse(ctx context.Context, proj
 		return nil, err
 	}
 	return ParseGetS3BindingResponse(rsp)
+}
+
+// RotateS3BindingCredentialWithBodyWithResponse performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request,
+// with any type of body and a specified content type.
+//
+// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RotateS3BindingCredentialWithBodyWithResponse(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateS3BindingCredentialResponse, error) {
+	rsp, err := c.RotateS3BindingCredentialWithBody(ctx, projectID, name, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateS3BindingCredentialResponse(rsp)
+}
+
+// RotateS3BindingCredentialWithResponse performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+func (c *ClientWithResponses) RotateS3BindingCredentialWithResponse(ctx context.Context, projectID string, name string, body RotateS3BindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateS3BindingCredentialResponse, error) {
+	rsp, err := c.RotateS3BindingCredential(ctx, projectID, name, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateS3BindingCredentialResponse(rsp)
 }
 
 // ListProjectSecretsWithResponse performs a GET /api/v1/projects/{projectID}/secrets (the `ListProjectSecrets` operationId) request.
@@ -12804,6 +13298,88 @@ func ParseGetPostgresBindingResponse(rsp *http.Response) (*GetPostgresBindingRes
 	return response, nil
 }
 
+// ParseRotatePostgresBindingCredentialResponse parses an HTTP response from a RotatePostgresBindingCredentialWithResponse call
+func ParseRotatePostgresBindingCredentialResponse(rsp *http.Response) (*RotatePostgresBindingCredentialResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RotatePostgresBindingCredentialResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PostgresBinding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseCreateS3BindingResponse parses an HTTP response from a CreateS3BindingWithResponse call
 func ParseCreateS3BindingResponse(rsp *http.Response) (*CreateS3BindingResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -12920,6 +13496,88 @@ func ParseGetS3BindingResponse(rsp *http.Response) (*GetS3BindingResponse, error
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRotateS3BindingCredentialResponse parses an HTTP response from a RotateS3BindingCredentialWithResponse call
+func ParseRotateS3BindingCredentialResponse(rsp *http.Response) (*RotateS3BindingCredentialResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RotateS3BindingCredentialResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest S3Binding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -14195,11 +14853,17 @@ type ServerInterface interface {
 	// (GET /api/v1/projects/{projectID}/postgres-bindings/{name})
 	GetPostgresBinding(c *gin.Context, projectID string, name string)
 
+	// (PATCH /api/v1/projects/{projectID}/postgres-bindings/{name})
+	RotatePostgresBindingCredential(c *gin.Context, projectID string, name string)
+
 	// (POST /api/v1/projects/{projectID}/s3-bindings)
 	CreateS3Binding(c *gin.Context, projectID string)
 
 	// (GET /api/v1/projects/{projectID}/s3-bindings/{name})
 	GetS3Binding(c *gin.Context, projectID string, name string)
+
+	// (PATCH /api/v1/projects/{projectID}/s3-bindings/{name})
+	RotateS3BindingCredential(c *gin.Context, projectID string, name string)
 
 	// (GET /api/v1/projects/{projectID}/secrets)
 	ListProjectSecrets(c *gin.Context, projectID string)
@@ -15609,6 +16273,40 @@ func (siw *ServerInterfaceWrapper) GetPostgresBinding(c *gin.Context) {
 	siw.Handler.GetPostgresBinding(c, projectID, name)
 }
 
+// RotatePostgresBindingCredential operation middleware
+func (siw *ServerInterfaceWrapper) RotatePostgresBindingCredential(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", c.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter name: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RotatePostgresBindingCredential(c, projectID, name)
+}
+
 // CreateS3Binding operation middleware
 func (siw *ServerInterfaceWrapper) CreateS3Binding(c *gin.Context) {
 
@@ -15666,6 +16364,40 @@ func (siw *ServerInterfaceWrapper) GetS3Binding(c *gin.Context) {
 	}
 
 	siw.Handler.GetS3Binding(c, projectID, name)
+}
+
+// RotateS3BindingCredential operation middleware
+func (siw *ServerInterfaceWrapper) RotateS3BindingCredential(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", c.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter name: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RotateS3BindingCredential(c, projectID, name)
 }
 
 // ListProjectSecrets operation middleware
@@ -16391,7 +17123,9 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID/logs", wrapper.GetContainerLogs)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/postgres-bindings", wrapper.CreatePostgresBinding)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/postgres-bindings/:name", wrapper.GetPostgresBinding)
+	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID/postgres-bindings/:name", wrapper.RotatePostgresBindingCredential)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/s3-bindings", wrapper.CreateS3Binding)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/s3-bindings/:name", wrapper.GetS3Binding)
+	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID/s3-bindings/:name", wrapper.RotateS3BindingCredential)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID/activate", wrapper.ActivateWorkerDeployment)
 }

@@ -18,6 +18,8 @@ import (
 	"github.com/wendaining/cloudlet/internal/postgresbinding"
 )
 
+var postgresProbeTable = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}[.][a-z_][a-z0-9_]{0,62}$`)
+
 var postgresBindingName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 var postgresDatabaseName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,62}$`)
 var postgresDNSName = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -44,6 +46,10 @@ func validPostgresHost(host string) bool {
 }
 
 func verifyPostgresBinding(ctx context.Context, input apigen.PostgresBindingInput, value string, development bool) (string, error) {
+	return probePostgresBinding(ctx, input, value, development, nil)
+}
+
+func probePostgresBinding(ctx context.Context, input apigen.PostgresBindingInput, value string, development bool, table pgx.Identifier) (string, error) {
 	endpoint, err := postgresbinding.ConnectionURL(input.Host, input.Port, input.Database, value)
 	if errors.Is(err, postgresbinding.ErrIncompleteCredentials) {
 		return "PostgreSQL 凭据缺少有效的用户名或密码", err
@@ -98,10 +104,43 @@ func verifyPostgresBinding(ctx context.Context, input apigen.PostgresBindingInpu
 		}
 		return "无法连接 PostgreSQL，请检查主机、端口和 TLS 配置", fmt.Errorf("connect to database: %w", err)
 	}
-	pingErr := conn.Ping(ctx)
-	closeErr := conn.Close(ctx)
-	if err := errors.Join(pingErr, closeErr); err != nil {
-		return "PostgreSQL 连接检查失败", fmt.Errorf("check and close database connection: %w", err)
+	diagnostic := "PostgreSQL 连接检查失败"
+	checkErr := conn.Ping(ctx)
+	if checkErr == nil && len(table) != 0 {
+		diagnostic = "PostgreSQL 验证表读写失败，请检查验证表和凭据权限"
+		checkErr = verifyPostgresTable(ctx, conn, table)
+	}
+	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer stop()
+	if err := errors.Join(checkErr, conn.Close(cleanup)); err != nil {
+		return diagnostic, fmt.Errorf("check and close database connection: %w", err)
 	}
 	return "", nil
+}
+
+func verifyPostgresTable(ctx context.Context, conn *pgx.Conn, table pgx.Identifier) (err error) {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin read/write probe: %w", err)
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		if rollbackErr := tx.Rollback(cleanup); rollbackErr != nil {
+			err = errors.Join(err, fmt.Errorf("roll back read/write probe: %w", rollbackErr))
+		}
+	}()
+	relation := table.Sanitize()
+	id := uuid.New()
+	if _, err := tx.Exec(ctx, "INSERT INTO "+relation+" (id) VALUES ($1)", id); err != nil {
+		return fmt.Errorf("insert probe row: %w", err)
+	}
+	var found uuid.UUID
+	if err := tx.QueryRow(ctx, "SELECT id FROM "+relation+" WHERE id = $1", id).Scan(&found); err != nil {
+		return fmt.Errorf("read probe row: %w", err)
+	}
+	if found != id {
+		return errors.New("unexpected PostgreSQL probe row")
+	}
+	return nil
 }
