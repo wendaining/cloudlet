@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>图片上传示例</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>图片上传示例</h1>
+    <form>
+      <label for="image">选择 PNG 或 JPEG 图片（最多 5 MiB）</label>
+      <div>
+        <input id="image" type="file" accept="image/png,image/jpeg" required>
+        <button disabled>上传</button>
+      </div>
+    </form>
+    <p role="status" aria-live="polite"></p>
+    <ul aria-label="已上传图片"></ul>
+  </main>
+</body>
+</html>
