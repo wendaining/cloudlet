@@ -23,6 +23,11 @@
 // Project networks are scoped to the environment and project rather than to a
 // single execution.
 //
+// Logs reads a bounded standard output and standard error snapshot after
+// verifying the container name and ownership labels. Docker's multiplexed log
+// format preserves the stdout and stderr identity, and the returned payload
+// never exceeds the requested byte and time range limits.
+//
 // ProbeHostLimits reads Docker Engine information and reports the host support
 // scope for the CPU, memory, PIDs and open-file limits applied by the adapter.
 // Acceptance tests use bounded workloads to verify the actual trigger and

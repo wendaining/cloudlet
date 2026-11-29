@@ -812,6 +812,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/containers/{containerID}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                containerID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 项目成员读取容器最近的标准输出与错误输出。先校验容器属于该项目及其执行归属，再通过 Docker Engine 读取有字节与时间范围上限的日志。 */
+        get: operations["getContainerLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/postgres-bindings": {
         parameters: {
             query?: never;
@@ -1346,6 +1366,29 @@ export interface components {
             data_volume?: components["schemas"]["ContainerDataVolume"];
             /** Format: date-time */
             created_at: string;
+        };
+        ContainerLogs: {
+            /** @description 按 Docker 写入顺序返回的标准输出与错误输出记录。 */
+            entries: components["schemas"]["ContainerLogEntry"][];
+            /** @description 日志超过 64 KiB 或 2000 条记录上限时只返回范围内内容。 */
+            truncated: boolean;
+            /**
+             * Format: int64
+             * @description 返回日志内容的原始字节数。
+             */
+            bytes: number;
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            until: string;
+            /** @description 实际请求的末尾日志行数。 */
+            tail: number;
+        };
+        ContainerLogEntry: {
+            /** @enum {string} */
+            stream: "stdout" | "stderr";
+            /** @description Docker 日志记录内容，可能包含多行或半行。 */
+            message: string;
         };
         ContainerS3Binding: {
             name: string;
@@ -3162,6 +3205,67 @@ export interface operations {
                 };
             };
             /** @description 再次启动步骤失败 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getContainerLogs: {
+        parameters: {
+            query?: {
+                /** @description 日志起始时间，省略时取截止时间之前 15 分钟。与截止时间的范围最多 1 小时。 */
+                since?: string;
+                /** @description 日志截止时间，省略时使用当前时间。不能晚于当前时间或早于起始时间。 */
+                until?: string;
+                /** @description 最多读取的末尾日志行数。 */
+                tail?: number;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+                containerID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 有大小和时间范围上限的日志窗口 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainerLogs"];
+                };
+            };
+            /** @description 日志时间范围、行数或时间格式无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description 容器执行尚未启动、Docker 容器已不存在或归属不一致 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 读取 Docker 日志失败 */
             500: {
                 headers: {
                     [name: string]: unknown;

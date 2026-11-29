@@ -1,5 +1,6 @@
 // Package containerpublish creates a managed HTTP container through capacity
-// admission, real Docker readiness and an atomic Gateway route.
+// admission, real Docker readiness and an atomic Gateway route. It also reads
+// bounded container logs after checking project and execution ownership.
 package containerpublish
 
 import (
