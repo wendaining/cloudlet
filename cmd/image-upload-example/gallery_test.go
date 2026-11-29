@@ -2,12 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
 	"os"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestReadImage(t *testing.T) {
@@ -69,6 +74,23 @@ func TestWebOrigin(t *testing.T) {
 	} {
 		if got := webOrigin(value); got != want {
 			t.Errorf("webOrigin(%q) = %t; want %t", value, got, want)
+		}
+	}
+}
+
+func TestCommitRolledBack(t *testing.T) {
+	for _, test := range []struct {
+		err  error
+		want bool
+	}{
+		{pgx.ErrTxCommitRollback, true},
+		{&pgconn.PgError{Code: "23503"}, true},
+		{&pgconn.PgError{Code: "40001"}, true},
+		{&pgconn.PgError{Code: "40003"}, false},
+		{context.DeadlineExceeded, false},
+	} {
+		if got := commitRolledBack(fmt.Errorf("commit failed: %w", test.err)); got != test.want {
+			t.Errorf("commitRolledBack(%v) = %t; want %t", test.err, got, test.want)
 		}
 	}
 }

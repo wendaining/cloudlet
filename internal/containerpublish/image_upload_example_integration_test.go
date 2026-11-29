@@ -44,7 +44,7 @@ func TestImageUploadExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	db, _, _ := businessPostgres(t, ctx, images.Postgres)
-	_, ca, storage := integrationS3(t, ctx)
+	_, ca, storage, instance := integrationS3Container(t, ctx)
 
 	writeFile := func(name string, value []byte) string {
 		t.Helper()
@@ -93,7 +93,7 @@ func TestImageUploadExample(t *testing.T) {
 		app.Wait()
 	}()
 	base := "http://" + address
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second}
 	defer client.CloseIdleConnections()
 	ready, stop := context.WithTimeout(ctx, 25*time.Second)
 	defer stop()
@@ -184,12 +184,61 @@ func TestImageUploadExample(t *testing.T) {
 		t.Fatalf("incorrect object contents: %v", err)
 	}
 
-	if _, err := db.Exec(ctx, "ALTER TABLE image_upload_example ADD CHECK (false) NOT VALID"); err != nil {
+	assertOneRow := func() {
+		t.Helper()
+		var count int
+		if err := db.QueryRow(ctx, "SELECT count(*) FROM image_upload_example").Scan(&count); err != nil || count != 1 {
+			t.Fatalf("failed upload changed metadata: %d (%v)", count, err)
+		}
+	}
+
+	// The deferred foreign key permits INSERT and fails only at COMMIT.
+	if _, err := db.Exec(ctx, "CREATE TABLE image_upload_allowed_ids (id uuid PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `ALTER TABLE image_upload_example ADD CONSTRAINT allowed_id
+		FOREIGN KEY (id) REFERENCES image_upload_allowed_ids (id) DEFERRABLE INITIALLY DEFERRED NOT VALID`); err != nil {
 		t.Fatal(err)
 	}
 	request(http.MethodPost, "/images", origin, bytes.NewReader(picture.Bytes()), http.StatusServiceUnavailable)
+	assertOneRow()
 	objects, err := storage.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(s3AllowedBucket)})
-	if err != nil || len(objects.Contents) != 1 {
-		t.Fatalf("rejected metadata write changed object storage: %v", err)
+	if err != nil || len(objects.Contents) != 1 || aws.ToString(objects.Contents[0].Key) != "cloudlet-image-example/"+uploaded.ID.String() {
+		t.Fatalf("commit rollback left an object or removed the successful upload: %v", err)
+	}
+	if _, err := db.Exec(ctx, "ALTER TABLE image_upload_example DROP CONSTRAINT allowed_id"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := instance.Stop(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodPost, "/images", origin, bytes.NewReader(picture.Bytes()), http.StatusServiceUnavailable)
+	assertOneRow()
+	if err := instance.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := instance.PortEndpoint(ctx, "8443/tcp", "https")
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := storage.Options()
+	options.BaseEndpoint = &endpoint
+	storage = s3.New(options)
+	recovery, cancel := context.WithTimeout(ctx, 50*time.Second)
+	defer cancel()
+	for {
+		objects, err := storage.ListObjectsV2(recovery, &s3.ListObjectsV2Input{Bucket: aws.String(s3AllowedBucket)})
+		if err == nil {
+			if len(objects.Contents) != 1 || aws.ToString(objects.Contents[0].Key) != "cloudlet-image-example/"+uploaded.ID.String() {
+				t.Fatalf("failed object write changed the bucket: %+v", objects.Contents)
+			}
+			break
+		}
+		select {
+		case <-recovery.Done():
+			t.Fatalf("read bucket after restarting object storage: %v", err)
+		case <-time.After(150 * time.Millisecond):
+		}
 	}
 }

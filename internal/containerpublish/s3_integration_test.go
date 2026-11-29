@@ -35,6 +35,12 @@ const s3SecretKey = "fixture-application-secret"
 
 func integrationS3(t *testing.T, ctx context.Context) (string, string, *s3.Client) {
 	t.Helper()
+	endpoint, certificate, admin, _ := integrationS3Container(t, ctx)
+	return endpoint, certificate, admin
+}
+
+func integrationS3Container(t *testing.T, ctx context.Context) (string, string, *s3.Client, testcontainers.Container) {
+	t.Helper()
 	const image = "chrislusf/seaweedfs:3.97@sha256:bb05d66d2963b1cc48073190781c3dd29e2c4c88a2ae2986bf58e38c86d89c6e"
 	const adminAccess, adminSecret = "fixture-admin-key", "fixture-admin-secret"
 	policy := `{"identities":[{"name":"admin","credentials":[{"accessKey":"` + adminAccess + `","secretKey":"` + adminSecret + `"}],"actions":["Admin","Read","Write","List"]},{"name":"application","credentials":[{"accessKey":"` + s3AccessKey + `","secretKey":"` + s3SecretKey + `"}],"actions":["Read:` + s3AllowedBucket + `","Write:` + s3AllowedBucket + `","List:` + s3AllowedBucket + `"]}]}`
@@ -106,7 +112,7 @@ func integrationS3(t *testing.T, ctx context.Context) (string, string, *s3.Clien
 		}
 	}
 	privateEndpoint := url.URL{Scheme: "https", Host: net.JoinHostPort(address, "8443")}
-	return privateEndpoint.String(), string(ca), admin
+	return privateEndpoint.String(), string(ca), admin, instance
 }
 
 func s3FixtureCertificate(t *testing.T, hosts ...string) ([]byte, []byte) {

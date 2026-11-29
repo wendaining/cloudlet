@@ -7,7 +7,7 @@
 ## 准备
 
 1. 按[本地开发](development.md)启动 Cloudlet。以项目所有者登录并准备一个测试项目。
-2. 准备专用业务 PostgreSQL 和可通过 HTTPS 访问的 S3 兼容桶。应用数据库角色需能建立示例表并读写该表。桶凭据需能查询桶和读写对象。两个服务均需从应用容器网络可达，证书须受镜像信任。
+2. 准备专用业务 PostgreSQL 和可通过 HTTPS 访问的 S3 兼容桶。应用数据库角色需能建立示例表并读写该表。桶凭据需能查询桶并读写、删除对象。两个服务均需从应用容器网络可达，证书须受镜像信任。
 3. 在同一项目登记 PostgreSQL 绑定 `gallery-db` 和 S3 绑定 `gallery-assets`，各自使用该项目的 Secret 版本。参考[架构说明](architecture.md)和[管理 API 契约](../api/openapi.yaml)。Cloudlet 把凭据放入只读绑定文件，应用启动时读取绑定并验证依赖。
 4. 把 `cmd/image-upload-example/site/config.js` 中的 `apiOrigin` 改为实际的容器 Gateway 来源。示例用 `http://image-api.localhost:8081`。静态站点对应来源为 `http://gallery.localhost:8081`。本地端口与实际开发实例保持一致。
 
@@ -73,4 +73,4 @@ FROM image_upload_example
 ORDER BY created_at DESC, id DESC;
 ```
 
-若对象存储写入失败，应用回滚元数据事务。若对象已写入而数据库提交连接中断，应用记录对象键并保留对象，以免误删实际已经提交的图片。发生此情况时，用日志中的对象键与数据库记录核对。
+若对象存储写入失败，应用回滚元数据事务。若对象已写入且 PostgreSQL 明确回滚，应用删除该对象。提交结果不明确时，应用记录对象键并保留对象，以免误删实际已经提交的图片。发生此情况时，用日志中的对象键与数据库记录核对。

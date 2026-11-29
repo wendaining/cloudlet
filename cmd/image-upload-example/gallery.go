@@ -12,12 +12,14 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -123,20 +125,42 @@ func (g *gallery) upload(w http.ResponseWriter, r *http.Request) {
 		failure(w, r, fmt.Errorf("insert metadata for %s: %w", record.ID, err))
 		return
 	}
-	_, err = g.s3.PutObject(ctx, &s3.PutObjectInput{
+	putCtx, stopPut := context.WithTimeout(ctx, 10*time.Second)
+	object, err := g.s3.PutObject(putCtx, &s3.PutObjectInput{
 		Bucket: &g.bucket, Key: aws.String(objectKey(record.ID)), ContentType: &record.ContentType, Body: bytes.NewReader(data),
 	})
+	stopPut()
 	if err != nil {
 		failure(w, r, fmt.Errorf("write object for %s: %w", record.ID, err))
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		// The server may have committed before the connection failed. Preserve
-		// the object so a committed record cannot point to a deleted image.
-		failure(w, r, fmt.Errorf("commit metadata for object %s: %w", objectKey(record.ID), err))
+		key := objectKey(record.ID)
+		commitErr := fmt.Errorf("commit metadata for object %s: %w", key, err)
+		if commitRolledBack(err) {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if _, cleanupErr := g.s3.DeleteObject(cleanup, &s3.DeleteObjectInput{Bucket: &g.bucket, Key: &key, VersionId: object.VersionId}); cleanupErr != nil {
+				commitErr = errors.Join(commitErr, fmt.Errorf("remove object after rollback %s: %w", key, cleanupErr))
+			}
+		}
+		failure(w, r, commitErr)
 		return
 	}
 	writeJSON(w, r, http.StatusCreated, record)
+}
+
+// Only server-confirmed rollback outcomes permit deleting a written object.
+// Connection failures can occur after PostgreSQL has committed the metadata.
+func commitRolledBack(err error) bool {
+	if errors.Is(err, pgx.ErrTxCommitRollback) {
+		return true
+	}
+	var postgres *pgconn.PgError
+	if !errors.As(err, &postgres) {
+		return false
+	}
+	return strings.HasPrefix(postgres.Code, "23") || postgres.Code == "40001" || postgres.Code == "40P01"
 }
 
 func (g *gallery) list(w http.ResponseWriter, r *http.Request) {
