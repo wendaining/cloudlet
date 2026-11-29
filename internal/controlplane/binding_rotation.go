@@ -14,14 +14,8 @@ import (
 
 func decodeBindingRotation(reader io.Reader) (apigen.BindingCredentialRotation, error) {
 	var input apigen.BindingCredentialRotation
-	decoder := json.NewDecoder(reader)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil {
+	if err := decodeRotationJSON(reader, &input); err != nil {
 		return input, err
-	}
-	var trailing json.RawMessage
-	if !errors.Is(decoder.Decode(&trailing), io.EOF) {
-		return input, errors.New("unexpected trailing credential rotation data")
 	}
 	if input.ExpectedSecretVersionId == uuid.Nil || input.SecretVersionId == uuid.Nil {
 		return input, errors.New("expected and replacement credential version IDs are required")
@@ -29,13 +23,22 @@ func decodeBindingRotation(reader io.Reader) (apigen.BindingCredentialRotation, 
 	return input, nil
 }
 
-func (h *handler) bindingRotationRequest(c *gin.Context, projectID string) (string, apigen.BindingCredentialRotation, bool) {
-	_, projectID, member, ok := h.projectAccess(c, projectID)
-	if !ok {
-		return "", apigen.BindingCredentialRotation{}, false
+func decodeRotationJSON(reader io.Reader, input any) error {
+	decoder := json.NewDecoder(reader)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(input); err != nil {
+		return err
 	}
-	if member.Role != "owner" {
-		c.JSON(http.StatusForbidden, apigen.Error{Message: "只有项目所有者可以切换绑定凭据版本"})
+	var trailing json.RawMessage
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return errors.New("unexpected trailing credential rotation data")
+	}
+	return nil
+}
+
+func (h *handler) bindingRotationRequest(c *gin.Context, projectID string) (string, apigen.BindingCredentialRotation, bool) {
+	projectID, ok := h.bindingRotationOwner(c, projectID)
+	if !ok {
 		return "", apigen.BindingCredentialRotation{}, false
 	}
 	input, err := decodeBindingRotation(http.MaxBytesReader(c.Writer, c.Request.Body, 4096))
@@ -43,11 +46,24 @@ func (h *handler) bindingRotationRequest(c *gin.Context, projectID string) (stri
 		c.JSON(http.StatusBadRequest, apigen.Error{Message: "凭据版本切换请求格式无效"})
 		return "", input, false
 	}
+
+	return projectID, input, true
+}
+
+func (h *handler) bindingRotationOwner(c *gin.Context, projectID string) (string, bool) {
+	_, projectID, member, ok := h.projectAccess(c, projectID)
+	if !ok {
+		return "", false
+	}
+	if member.Role != "owner" {
+		c.JSON(http.StatusForbidden, apigen.Error{Message: "只有项目所有者可以切换绑定凭据版本"})
+		return "", false
+	}
 	if len(h.config.SecretKey) == 0 {
 		c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: "项目凭据存储未配置"})
-		return "", input, false
+		return "", false
 	}
-	return projectID, input, true
+	return projectID, true
 }
 
 func (h *handler) bindingRotationSecret(c *gin.Context, projectID string, version uuid.UUID) (string, bool) {

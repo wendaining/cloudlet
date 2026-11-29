@@ -869,7 +869,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description 项目所有者验证并切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。 */
+        /** @description 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。 */
         patch: operations["rotatePostgresBindingCredential"];
         trace?: never;
     };
@@ -909,7 +909,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description 项目所有者验证并切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。 */
+        /** @description 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。 */
         patch: operations["rotateS3BindingCredential"];
         trace?: never;
     };
@@ -1467,6 +1467,14 @@ export interface components {
             generation: number;
             /** Format: date-time */
             created_at: string;
+        };
+        PostgresBindingCredentialRotation: {
+            /** Format: uuid */
+            expected_secret_version_id: string;
+            /** Format: uuid */
+            secret_version_id: string;
+            /** @description 专用验证表，使用 schema.table 格式。表须具有 UUID 类型的 id 列，验证事务会回滚。 */
+            probe_table: string;
         };
         BindingCredentialRotation: {
             /**
@@ -3391,7 +3399,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BindingCredentialRotation"];
+                "application/json": components["schemas"]["PostgresBindingCredentialRotation"];
             };
         };
         responses: {

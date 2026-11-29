@@ -123,7 +123,7 @@ func (h *handler) RotateS3BindingCredential(c *gin.Context, projectID, name stri
 		return
 	}
 	target := apigen.S3BindingInput{Name: name, Endpoint: binding.Endpoint, Region: binding.Region, Bucket: binding.Bucket, SecretVersionId: input.SecretVersionId}
-	diagnostic, err := verifyS3Binding(ctx, target, value, h.config.Environment == "development")
+	diagnostic, err := probeS3Binding(ctx, target, value, h.config.Environment == "development", true)
 	if err != nil {
 		h.logger.Info("reject S3 credential rotation", "project", projectID, "binding", name, "diagnostic", diagnostic)
 		c.JSON(http.StatusUnprocessableEntity, apigen.Error{Message: diagnostic})

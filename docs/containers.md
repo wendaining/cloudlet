@@ -60,7 +60,7 @@ Idempotency-Key: first-container
 
 应用容器可同时引用 `postgres_binding` 和 `s3_binding`。指定绑定时由项目所有者创建容器，绑定名称必须属于同一项目。S3 应用读取 `CLOUDLET_S3_CONFIG_FILE` 指向的只读 JSON 文件，使用其中的端点、区域、桶名和凭据初始化客户端。S3 端点须通过受信任的 HTTPS 从容器访问，存储服务应为应用签发仅能操作目标桶的凭据。容器查询只返回绑定名称和 Secret 版本，停止后再次启动沿用原版本。应用环境变量和数据卷不能覆盖平台的连接文件入口。
 
-轮换时先创建新的项目 Secret 版本，再使用对应的绑定更新接口提交 `expected_secret_version_id` 和 `secret_version_id`。平台验证新凭据可访问绑定的同一目标，并在原版本仍匹配时提交更新。目标地址、数据库或桶保持原值。并发修改返回 409，客户端应重新读取绑定。验证失败返回 422，原版本继续有效。
+轮换时先创建新的项目 Secret 版本，再使用对应的绑定更新接口提交 `expected_secret_version_id` 和 `secret_version_id`。首次登记验证能否连接目标。轮换还会检查读写能力，并在原版本仍匹配时提交更新。PostgreSQL 请求需提供 `probe_table`，格式为 `schema.table`。请在业务数据库准备专用、无外部副作用的表，例如 `CREATE TABLE public.rotation_probe (id uuid PRIMARY KEY)`，向应用角色授予该表的 `SELECT` 与 `INSERT`。平台插入并读取一条随机记录后回滚事务。S3 在 `.cloudlet/credential-probes/` 写入、读取并删除随机对象，凭据需具备相应权限。目标地址、数据库或桶保持原值。并发修改返回 409，客户端应重新读取绑定。验证失败返回 422，原版本继续有效。
 
 发布新应用容器时继续引用原绑定名称，新执行记录保存当时选中的凭据版本。现有容器记录仍显示原版本，停止后再次启动也复用原版本。应用 B 确认可操作两种存储后，可在 PostgreSQL 和对象存储侧撤销 A 的测试凭据。管理 API 和控制台只显示绑定元数据及版本标识。
 

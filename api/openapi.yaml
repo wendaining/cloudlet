@@ -1733,7 +1733,7 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: rotatePostgresBindingCredential
-      description: 项目所有者验证并切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。
+      description: 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。
       security:
         - SessionCookie: []
       requestBody:
@@ -1741,7 +1741,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/BindingCredentialRotation'
+              $ref: '#/components/schemas/PostgresBindingCredentialRotation'
       responses:
         '200':
           description: 当前生效的绑定元数据
@@ -1840,7 +1840,7 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: rotateS3BindingCredential
-      description: 项目所有者验证并切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。
+      description: 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。
       security:
         - SessionCookie: []
       requestBody:
@@ -3001,6 +3001,21 @@ components:
         created_at:
           type: string
           format: date-time
+    PostgresBindingCredentialRotation:
+      type: object
+      additionalProperties: false
+      required: [expected_secret_version_id, secret_version_id, probe_table]
+      properties:
+        expected_secret_version_id:
+          type: string
+          format: uuid
+        secret_version_id:
+          type: string
+          format: uuid
+        probe_table:
+          type: string
+          description: 专用验证表，使用 schema.table 格式。表须具有 UUID 类型的 id 列，验证事务会回滚。
+          pattern: '^[a-z_][a-z0-9_]{0,62}[.][a-z_][a-z0-9_]{0,62}$'
     BindingCredentialRotation:
       type: object
       additionalProperties: false

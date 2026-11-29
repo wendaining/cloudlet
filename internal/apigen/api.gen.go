@@ -526,6 +526,15 @@ type PostgresBinding struct {
 	VerifiedAt      time.Time          `json:"verified_at"`
 }
 
+// PostgresBindingCredentialRotation defines model for PostgresBindingCredentialRotation.
+type PostgresBindingCredentialRotation struct {
+	ExpectedSecretVersionId openapi_types.UUID `json:"expected_secret_version_id"`
+
+	// ProbeTable 专用验证表，使用 schema.table 格式。表须具有 UUID 类型的 id 列，验证事务会回滚。
+	ProbeTable      string             `json:"probe_table"`
+	SecretVersionId openapi_types.UUID `json:"secret_version_id"`
+}
+
 // PostgresBindingInput defines model for PostgresBindingInput.
 type PostgresBindingInput struct {
 	Database        string             `json:"database"`
@@ -927,7 +936,7 @@ type UpsertProjectMemberJSONRequestBody = UpsertProjectMemberRequest
 type CreatePostgresBindingJSONRequestBody = PostgresBindingInput
 
 // RotatePostgresBindingCredentialJSONRequestBody defines body for RotatePostgresBindingCredential for application/json ContentType.
-type RotatePostgresBindingCredentialJSONRequestBody = BindingCredentialRotation
+type RotatePostgresBindingCredentialJSONRequestBody = PostgresBindingCredentialRotation
 
 // CreateS3BindingJSONRequestBody defines body for CreateS3Binding for application/json ContentType.
 type CreateS3BindingJSONRequestBody = S3BindingInput
@@ -1257,13 +1266,13 @@ type ClientInterface interface {
 	// RotatePostgresBindingCredentialWithBody performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 项目所有者验证并切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 	RotatePostgresBindingCredentialWithBody(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RotatePostgresBindingCredential performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// 项目所有者验证并切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 	RotatePostgresBindingCredential(ctx context.Context, projectID string, name string, body RotatePostgresBindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateS3BindingWithBody performs a POST /api/v1/projects/{projectID}/s3-bindings (the `CreateS3Binding` operationId) request,
@@ -1286,13 +1295,13 @@ type ClientInterface interface {
 	// RotateS3BindingCredentialWithBody performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 项目所有者验证并切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 	RotateS3BindingCredentialWithBody(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RotateS3BindingCredential performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// 项目所有者验证并切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 	RotateS3BindingCredential(ctx context.Context, projectID string, name string, body RotateS3BindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListProjectSecrets performs a GET /api/v1/projects/{projectID}/secrets (the `ListProjectSecrets` operationId) request.
@@ -2174,7 +2183,7 @@ func (c *Client) GetPostgresBinding(ctx context.Context, projectID string, name 
 // RotatePostgresBindingCredentialWithBody performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request,
 // with any type of body and a specified content type.
 //
-// 项目所有者验证并切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 func (c *Client) RotatePostgresBindingCredentialWithBody(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRotatePostgresBindingCredentialRequestWithBody(c.Server, projectID, name, contentType, body)
 	if err != nil {
@@ -2190,7 +2199,7 @@ func (c *Client) RotatePostgresBindingCredentialWithBody(ctx context.Context, pr
 // RotatePostgresBindingCredential performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// 项目所有者验证并切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 func (c *Client) RotatePostgresBindingCredential(ctx context.Context, projectID string, name string, body RotatePostgresBindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRotatePostgresBindingCredentialRequest(c.Server, projectID, name, body)
 	if err != nil {
@@ -2253,7 +2262,7 @@ func (c *Client) GetS3Binding(ctx context.Context, projectID string, name string
 // RotateS3BindingCredentialWithBody performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request,
 // with any type of body and a specified content type.
 //
-// 项目所有者验证并切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 func (c *Client) RotateS3BindingCredentialWithBody(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRotateS3BindingCredentialRequestWithBody(c.Server, projectID, name, contentType, body)
 	if err != nil {
@@ -2269,7 +2278,7 @@ func (c *Client) RotateS3BindingCredentialWithBody(ctx context.Context, projectI
 // RotateS3BindingCredential performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// 项目所有者验证并切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 func (c *Client) RotateS3BindingCredential(ctx context.Context, projectID string, name string, body RotateS3BindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRotateS3BindingCredentialRequest(c.Server, projectID, name, body)
 	if err != nil {
@@ -5874,7 +5883,7 @@ type ClientWithResponsesInterface interface {
 	// RotatePostgresBindingCredentialWithBodyWithResponse performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 项目所有者验证并切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	RotatePostgresBindingCredentialWithBodyWithResponse(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotatePostgresBindingCredentialResponse, error)
@@ -5882,7 +5891,7 @@ type ClientWithResponsesInterface interface {
 	// RotatePostgresBindingCredentialWithResponse performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// 项目所有者验证并切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 	RotatePostgresBindingCredentialWithResponse(ctx context.Context, projectID string, name string, body RotatePostgresBindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RotatePostgresBindingCredentialResponse, error)
 
 	// CreateS3BindingWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/s3-bindings (the `CreateS3Binding` operationId) request,
@@ -5909,7 +5918,7 @@ type ClientWithResponsesInterface interface {
 	// RotateS3BindingCredentialWithBodyWithResponse performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 项目所有者验证并切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	RotateS3BindingCredentialWithBodyWithResponse(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateS3BindingCredentialResponse, error)
@@ -5917,7 +5926,7 @@ type ClientWithResponsesInterface interface {
 	// RotateS3BindingCredentialWithResponse performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// 项目所有者验证并切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+	// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 	RotateS3BindingCredentialWithResponse(ctx context.Context, projectID string, name string, body RotateS3BindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateS3BindingCredentialResponse, error)
 
 	// ListProjectSecretsWithResponse performs a GET /api/v1/projects/{projectID}/secrets (the `ListProjectSecrets` operationId) request.
@@ -10933,7 +10942,7 @@ func (c *ClientWithResponses) GetPostgresBindingWithResponse(ctx context.Context
 // RotatePostgresBindingCredentialWithBodyWithResponse performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request,
 // with any type of body and a specified content type.
 //
-// 项目所有者验证并切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) RotatePostgresBindingCredentialWithBodyWithResponse(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotatePostgresBindingCredentialResponse, error) {
@@ -10947,7 +10956,7 @@ func (c *ClientWithResponses) RotatePostgresBindingCredentialWithBodyWithRespons
 // RotatePostgresBindingCredentialWithResponse performs a PATCH /api/v1/projects/{projectID}/postgres-bindings/{name} (the `RotatePostgresBindingCredential` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// 项目所有者验证并切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 func (c *ClientWithResponses) RotatePostgresBindingCredentialWithResponse(ctx context.Context, projectID string, name string, body RotatePostgresBindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RotatePostgresBindingCredentialResponse, error) {
 	rsp, err := c.RotatePostgresBindingCredential(ctx, projectID, name, body, reqEditors...)
 	if err != nil {
@@ -10998,7 +11007,7 @@ func (c *ClientWithResponses) GetS3BindingWithResponse(ctx context.Context, proj
 // RotateS3BindingCredentialWithBodyWithResponse performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request,
 // with any type of body and a specified content type.
 //
-// 项目所有者验证并切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) RotateS3BindingCredentialWithBodyWithResponse(ctx context.Context, projectID string, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateS3BindingCredentialResponse, error) {
@@ -11012,7 +11021,7 @@ func (c *ClientWithResponses) RotateS3BindingCredentialWithBodyWithResponse(ctx 
 // RotateS3BindingCredentialWithResponse performs a PATCH /api/v1/projects/{projectID}/s3-bindings/{name} (the `RotateS3BindingCredential` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// 项目所有者验证并切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
+// 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 func (c *ClientWithResponses) RotateS3BindingCredentialWithResponse(ctx context.Context, projectID string, name string, body RotateS3BindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateS3BindingCredentialResponse, error) {
 	rsp, err := c.RotateS3BindingCredential(ctx, projectID, name, body, reqEditors...)
 	if err != nil {
