@@ -36,6 +36,19 @@ func (s *Service) Restore(ctx context.Context) error {
 
 func (s *Service) restoreContainer(ctx context.Context, takeover database.ContainerTakeover) error {
 	execution := takeover.Execution
+	ownership := s.takeoverOwnership(takeover)
+	existing, found, err := s.containers.Find(ctx, ownership)
+	if err != nil {
+		return fmt.Errorf("inspect container network before takeover: %w", err)
+	}
+	if !found {
+		return s.failTakeover(ctx, takeover, execution.DockerContainerID, errors.New("managed Docker container no longer exists"))
+	}
+	expected := (containers.Spec{Ownership: ownership, Access: containers.AccessProjectPublished}).ProjectNetwork()
+	if existing.ProjectNetwork != expected {
+		return s.failTakeover(ctx, takeover, existing.ID,
+			fmt.Errorf("执行未加入项目网桥 %q。请通过管理接口重新启动以创建隔离执行", expected))
+	}
 	binding, err := s.resolvePostgresBinding(ctx, execution.ProjectID, execution.PostgresBindingName, execution.PostgresSecretVersionID)
 	if err != nil {
 		return fmt.Errorf("resolve PostgreSQL binding: %w", err)
@@ -124,8 +137,7 @@ func (s *Service) takeoverOwnership(takeover database.ContainerTakeover) contain
 
 // executionSpec rebuilds the immutable Docker specification of one execution so
 // adoption verifies the same image, limits, files and data volume that created
-// the container. Adoption can also preserve loopback-only containers created
-// before project networks were enabled. A new execution joins its project.
+// the container, including the project network.
 func (s *Service) executionSpec(execution database.ContainerExecution, binding, s3 runtimeBinding) containers.Spec {
 	var dataVolume *containers.DataVolume
 	if execution.VolumeName != "" {
@@ -142,7 +154,7 @@ func (s *Service) executionSpec(execution database.ContainerExecution, binding, 
 		Command: append([]string(nil), execution.Command...),
 		Env:     s3.environment(binding.environment(execution.Env)),
 		Files:   append(binding.files, s3.files...),
-		Port:    execution.Port, Access: containers.AccessPublished,
+		Port:    execution.Port, Access: containers.AccessProjectPublished,
 		DataVolume: dataVolume,
 		Limits: containers.Limits{
 			CPUMillis: execution.CPUMillis, MemoryBytes: execution.MemoryBytes,

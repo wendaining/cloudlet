@@ -54,7 +54,7 @@ func New(ctx context.Context, docker *client.Client) (*Adapter, error) {
 // Start. A duplicate container name returns ErrConflict, and a missing network,
 // including a name that Docker resolves to a different network, returns
 // ErrNetworkNotFound.
-func (a *Adapter) Create(ctx context.Context, spec Spec) (Container, error) {
+func (a *Adapter) Create(ctx context.Context, spec Spec) (created Container, err error) {
 	options, err := spec.createOptions()
 	if err != nil {
 		return Container{}, err
@@ -62,7 +62,17 @@ func (a *Adapter) Create(ctx context.Context, spec Spec) (Container, error) {
 	projectNetwork := spec.ProjectNetwork()
 	ownershipNetwork := networkSpec(spec.Ownership)
 	if spec.Access == AccessProjectPublished {
-		if _, err := a.EnsureNetwork(ctx, ownershipNetwork); err != nil {
+		lock := projectNetworkLock(ownershipNetwork)
+		lock.Lock()
+		defer lock.Unlock()
+		defer func() {
+			if err != nil {
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+				defer cancel()
+				err = errors.Join(err, a.reclaimProjectNetwork(cleanup, ownershipNetwork))
+			}
+		}()
+		if _, err := a.ensureNetwork(ctx, ownershipNetwork, true); err != nil {
 			return Container{}, fmt.Errorf("prepare project network for container %s: %w", options.Name, err)
 		}
 	} else if projectNetwork != "" {
@@ -88,7 +98,7 @@ func (a *Adapter) Create(ctx context.Context, spec Spec) (Container, error) {
 	if err := validateContainerID(result.ID); err != nil {
 		return Container{}, fmt.Errorf("create container %s: %w", options.Name, err)
 	}
-	created := Container{ID: result.ID, Name: options.Name}
+	created = Container{ID: result.ID, Name: options.Name}
 	if projectNetwork != "" {
 		// The network can be replaced between the pre-create check and the
 		// create call. Recheck it after the container exists and remove the

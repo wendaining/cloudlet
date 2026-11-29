@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io/fs"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -17,6 +19,16 @@ import (
 // NetworkResource is the resource label value for a project network. A project
 // has one network, so the project label already provides the unique identity.
 const NetworkResource = "network"
+
+const networkLifecycleLabel = "io.cloudlet.network-lifecycle"
+
+var projectNetworkLocks [64]sync.Mutex
+
+func projectNetworkLock(spec NetworkSpec) *sync.Mutex {
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(spec.name()))
+	return &projectNetworkLocks[hash.Sum32()%uint32(len(projectNetworkLocks))]
+}
 
 // NetworkSpec identifies the platform-managed Docker network of one project.
 // Environment uses the CLOUDLET_INSTANCE value and Project is the stable
@@ -100,6 +112,10 @@ func networkSpec(ownership Ownership) NetworkSpec {
 // instead of being adopted or duplicated. Concurrent calls are idempotent: a
 // create conflict is resolved by inspecting the existing network again.
 func (a *Adapter) EnsureNetwork(ctx context.Context, spec NetworkSpec) (Network, error) {
+	return a.ensureNetwork(ctx, spec, false)
+}
+
+func (a *Adapter) ensureNetwork(ctx context.Context, spec NetworkSpec, reclaimable bool) (Network, error) {
 	if err := spec.validate(); err != nil {
 		return Network{}, err
 	}
@@ -123,9 +139,13 @@ func (a *Adapter) EnsureNetwork(ctx context.Context, spec NetworkSpec) (Network,
 				spec.name(), spec.Project, other.Name, ErrConflict)
 		}
 	}
+	labels := spec.labels()
+	if reclaimable {
+		labels[networkLifecycleLabel] = "execution"
+	}
 	result, err := a.docker.NetworkCreate(ctx, spec.name(), client.NetworkCreateOptions{
 		Driver: "bridge",
-		Labels: spec.labels(),
+		Labels: labels,
 	})
 	if err != nil {
 		if cerrdefs.IsConflict(err) {
@@ -230,6 +250,34 @@ func (a *Adapter) RemoveNetwork(ctx context.Context, spec NetworkSpec) error {
 		return fmt.Errorf("verify removal of network %q: %w", spec.name(), err)
 	}
 	return nil
+}
+
+// ReclaimProjectNetwork removes an idle network allocated for executions.
+// Explicitly provisioned networks and all attached containers are preserved.
+func (a *Adapter) ReclaimProjectNetwork(ctx context.Context, ownership Ownership) error {
+	spec := networkSpec(ownership)
+	lock := projectNetworkLock(spec)
+	lock.Lock()
+	defer lock.Unlock()
+	return a.reclaimProjectNetwork(ctx, spec)
+}
+
+func (a *Adapter) reclaimProjectNetwork(ctx context.Context, spec NetworkSpec) error {
+	result, err := a.docker.NetworkInspect(ctx, spec.name(), client.NetworkInspectOptions{})
+	if cerrdefs.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect idle project network %q: %w", spec.name(), err)
+	}
+	if result.Network.Labels[networkLifecycleLabel] != "execution" {
+		return nil
+	}
+	err = a.RemoveNetwork(ctx, spec)
+	if errors.Is(err, ErrNetworkInUse) || errors.Is(err, ErrNetworkNotFound) {
+		return nil
+	}
+	return err
 }
 
 // listProjectNetworks returns managed networks carrying the project label. The

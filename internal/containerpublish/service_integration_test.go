@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -509,6 +510,7 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	valid := containerpublish.Request{
 		Name: "web", Image: images.ContainerHTTP, Port: 8080, Hostname: "container.localhost",
 		CPUMillis: 500, MemoryBytes: 128 << 20, User: "101:101",
+		Command:    []string{"/bin/sh", "-c", `(echo cloudlet-log-stdout-1; echo cloudlet-log-stderr-1 >&2; echo cloudlet-log-stdout-2; echo cloudlet-log-stderr-2 >&2); exec nginx -g "daemon off;"`},
 		Env:        []string{"CLOUDLET_CONTAINER_TEST=1"},
 		DataVolume: &containerpublish.DataVolumeRequest{MountPath: "/data", Directory: "state"},
 	}
@@ -639,6 +641,175 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		response.Body.Close()
 		return response.StatusCode
 	}
+	getPublicPath := func(path string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, public.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = "container.localhost"
+		response, err := publicClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if _, err := io.Copy(io.Discard, response.Body); err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("public request %s: status=%d", path, response.StatusCode)
+		}
+	}
+	decodeLogs := func(data []byte) apigen.ContainerLogs {
+		t.Helper()
+		var value apigen.ContainerLogs
+		if err := json.Unmarshal(data, &value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	logText := func(value apigen.ContainerLogs) string {
+		var text strings.Builder
+		for _, entry := range value.Entries {
+			text.WriteString(entry.Message)
+		}
+		return text.String()
+	}
+	waitForAPILogs := func(path string, ready func(string) bool) string {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		var last string
+		for {
+			_, body := request(viewer, http.MethodGet, path, "", nil, http.StatusOK)
+			last = logText(decodeLogs(body))
+			if ready(last) {
+				return last
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("logs did not include expected content: %q", last)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	getPublicPath("/?tail=one")
+	getPublicPath("/?tail=two")
+
+	_, defaultLogsBody := request(viewer, http.MethodGet, itemPath(project.ID, created.Id)+"/logs", "", nil, http.StatusOK)
+	var defaultLogs apigen.ContainerLogs
+	if err := json.Unmarshal(defaultLogsBody, &defaultLogs); err != nil {
+		t.Fatal(err)
+	}
+	if defaultLogs.Tail != 200 {
+		t.Fatalf("default logs tail = %d, want 200", defaultLogs.Tail)
+	}
+	logQuery := func(values url.Values) string {
+		return itemPath(project.ID, created.Id) + "/logs?" + values.Encode()
+	}
+	logsPath := itemPath(project.ID, created.Id) + "/logs?tail=100"
+	logsHeaders, logsBody := request(viewer, http.MethodGet, logsPath, "", nil, http.StatusOK)
+	if got := logsHeaders.Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("logs Cache-Control = %q, want no-store", got)
+	}
+	var logs apigen.ContainerLogs
+	if err := json.Unmarshal(logsBody, &logs); err != nil {
+		t.Fatal(err)
+	}
+	if logs.Tail != 100 || logs.Bytes <= 0 || len(logs.Entries) == 0 || logs.Truncated {
+		t.Fatalf("container logs = %+v", logs)
+	}
+	if logs.Since.IsZero() || logs.Until.IsZero() || !logs.Since.Before(logs.Until) {
+		t.Fatalf("container log window = %s .. %s", logs.Since, logs.Until)
+	}
+	logStreams := map[string]bool{}
+	for _, entry := range logs.Entries {
+		logStreams[string(entry.Stream)] = true
+	}
+	if !logStreams["stdout"] || !logStreams["stderr"] {
+		t.Fatalf("log streams = %v, want stdout and stderr", logStreams)
+	}
+	messages := logText(logs)
+	if logs.Bytes != int64(len(messages)) {
+		t.Fatalf("log bytes = %d, text bytes = %d", logs.Bytes, len(messages))
+	}
+	for _, marker := range []string{"cloudlet-log-stdout-1", "cloudlet-log-stderr-1", "cloudlet-log-stdout-2", "cloudlet-log-stderr-2"} {
+		if !strings.Contains(messages, marker) {
+			t.Fatalf("container log messages do not contain %q: %q", marker, messages)
+		}
+	}
+	waitForAPILogs(logQuery(url.Values{"tail": {"100"}}), func(text string) bool {
+		return strings.Contains(text, "/?tail=one") && strings.Contains(text, "/?tail=two")
+	})
+	_, tailBody := request(viewer, http.MethodGet, logQuery(url.Values{"tail": {"2"}}), "", nil, http.StatusOK)
+	tailLogs := decodeLogs(tailBody)
+	tailText := logText(tailLogs)
+	if tailLogs.Tail != 2 || strings.Count(tailText, "\n") != 2 {
+		t.Fatalf("tail=2 logs = %+v, text = %q", tailLogs, tailText)
+	}
+	if !strings.Contains(tailText, "/?tail=one") || !strings.Contains(tailText, "/?tail=two") {
+		t.Fatalf("tail=2 did not return the last two lines: %q", tailText)
+	}
+	if strings.Contains(tailText, "cloudlet-log-stdout-1") || strings.Contains(tailText, "cloudlet-log-stderr-1") {
+		t.Fatalf("tail=2 returned older logs: %q", tailText)
+	}
+
+	time.Sleep(time.Second)
+	sinceWindow := time.Now().UTC()
+	getPublicPath("/?since-marker")
+	sinceText := waitForAPILogs(logQuery(url.Values{
+		"since": {sinceWindow.Format(time.RFC3339Nano)},
+		"tail":  {"100"},
+	}), func(text string) bool { return strings.Contains(text, "/?since-marker") })
+	if strings.Contains(sinceText, "cloudlet-log-stdout-1") || strings.Contains(sinceText, "/?tail=one") {
+		t.Fatalf("since filter returned older logs: %q", sinceText)
+	}
+
+	untilWindow := time.Now().UTC()
+	time.Sleep(time.Second)
+	getPublicPath("/?until-marker")
+	waitForAPILogs(logQuery(url.Values{
+		"since": {untilWindow.Add(-time.Minute).Format(time.RFC3339Nano)},
+		"tail":  {"100"},
+	}), func(text string) bool { return strings.Contains(text, "/?until-marker") })
+	_, untilBody := request(viewer, http.MethodGet, logQuery(url.Values{
+		"since": {untilWindow.Add(-time.Minute).Format(time.RFC3339Nano)},
+		"until": {untilWindow.Format(time.RFC3339Nano)},
+		"tail":  {"100"},
+	}), "", nil, http.StatusOK)
+	untilText := logText(decodeLogs(untilBody))
+	if strings.Contains(untilText, "/?until-marker") {
+		t.Fatalf("until filter returned logs written after the cutoff: %q", untilText)
+	}
+
+	request(developer, http.MethodGet, logsPath, "", nil, http.StatusOK)
+	request(outsider, http.MethodGet, logsPath, "", nil, http.StatusNotFound)
+	request(&http.Client{Timeout: 10 * time.Second}, http.MethodGet, logsPath, "", nil, http.StatusUnauthorized)
+	request(owner, http.MethodGet, collectionPath(project.ID)+"/not-a-uuid/logs", "", nil, http.StatusNotFound)
+	request(owner, http.MethodGet, itemPath(project.ID, uuid.New())+"/logs", "", nil, http.StatusNotFound)
+	foreignLogsProject, err := store.CreateProject(ctx, outsiderUser.ID, "Outsider logs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(outsider, http.MethodGet, itemPath(foreignLogsProject.ID, created.Id)+"/logs", "", nil, http.StatusNotFound)
+	logNow := time.Now().UTC()
+	invalidLogQueries := map[string]url.Values{
+		"zero tail":         {"tail": {"0"}},
+		"tail too large":    {"tail": {"1001"}},
+		"window too wide":   {"since": {logNow.Add(-2 * time.Hour).Format(time.RFC3339)}, "until": {logNow.Format(time.RFC3339)}},
+		"since after until": {"since": {logNow.Format(time.RFC3339)}, "until": {logNow.Add(-time.Hour).Format(time.RFC3339)}},
+		"until in future":   {"until": {logNow.Add(time.Hour).Format(time.RFC3339)}},
+		"malformed since":   {"since": {"not-a-time"}},
+		"malformed tail":    {"tail": {"many"}},
+	}
+	for name, values := range invalidLogQueries {
+		t.Logf("invalid logs query: %s", name)
+		request(owner, http.MethodGet, logQuery(values), "", nil, http.StatusBadRequest)
+	}
+	request(viewer, http.MethodGet, logQuery(url.Values{"tail": {"1"}}), "", nil, http.StatusOK)
+	request(viewer, http.MethodGet, logQuery(url.Values{
+		"since": {logNow.Add(-time.Minute).Format(time.RFC3339)},
+		"until": {logNow.Format(time.RFC3339)},
+		"tail":  {"1000"},
+	}), "", nil, http.StatusOK)
 
 	adapter, err := containers.New(ctx, docker)
 	if err != nil {
@@ -689,7 +860,21 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		runInContainer(check.container, "wget -T 2 -q -O /dev/null http://"+check.reachable+":8080/ && ! wget -T 2 -q -O /dev/null http://"+check.forbidden+":8080/")
 	}
 	getPublic(otherRequest.Hostname)
+	// A stopped Docker container still references its project network.
+	if _, err := docker.ContainerStop(ctx, otherContainer.DockerContainerId, client.ContainerStopOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	otherRuntimeOwnership := containers.Ownership{Environment: "container-test", Project: otherProject.ID, Resource: otherContainer.Id.String(), Generation: 1}
+	if err := adapter.ReclaimProjectNetwork(ctx, otherRuntimeOwnership); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := adapter.FindNetwork(ctx, otherNetwork); err != nil || !found {
+		t.Fatalf("reclaimed the network of a stopped container: found=%t (%v)", found, err)
+	}
 	request(outsider, http.MethodDelete, itemPath(otherProject.ID, otherContainer.Id), "delete-project-b", nil, http.StatusNoContent)
+	if _, found, err := adapter.FindNetwork(ctx, otherNetwork); err != nil || found {
+		t.Fatalf("last container deletion retained its project network: found=%t (%v)", found, err)
+	}
 
 	_, replay := request(developer, http.MethodPost, path, "web-key", valid, http.StatusOK)
 	replayed := decode(replay)
@@ -749,6 +934,7 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	if !volumeExists(created.DataVolume.Name) {
 		t.Fatal("stopping the container removed its data volume")
 	}
+	request(viewer, http.MethodGet, logsPath, "", nil, http.StatusConflict)
 	usage, err = capacityStore.ProjectUsage(ctx, uuid.MustParse(project.ID))
 	if err != nil {
 		t.Fatal(err)
@@ -784,6 +970,7 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatalf("persisted volume content = %q", got)
 	}
 	getPublic("container.localhost")
+	request(viewer, http.MethodGet, logsPath, "", nil, http.StatusOK)
 	request(owner, http.MethodPost, restartPath, "web-restart-active", nil, http.StatusConflict)
 	usage, err = capacityStore.ProjectUsage(ctx, uuid.MustParse(project.ID))
 	if err != nil {
@@ -801,6 +988,7 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatalf("deleted container public status = %d", status)
 	}
 	request(viewer, http.MethodGet, itemPath(project.ID, created.Id), "", nil, http.StatusNotFound)
+	request(viewer, http.MethodGet, logsPath, "", nil, http.StatusNotFound)
 	var deletedContainers, deletedExecutions int64
 	if err := store.DB.Model(&database.Container{}).Where("project_id = ? AND id = ?", project.ID, created.Id).Count(&deletedContainers).Error; err != nil {
 		t.Fatal(err)
@@ -848,6 +1036,9 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	}
 	if _, err := docker.ContainerInspect(ctx, brokenResult.DockerContainerId, client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
 		t.Fatalf("failed container still exists: %v", err)
+	}
+	if _, found, err := adapter.FindNetwork(ctx, containers.NetworkSpec{Environment: "container-test", Project: failureProject.ID}); err != nil || found {
+		t.Fatalf("failed first execution retained its project network: found=%t (%v)", found, err)
 	}
 	if brokenResult.DataVolume == nil || volumeExists(brokenResult.DataVolume.Name) {
 		t.Fatalf("failed container retained its data volume: %+v", brokenResult.DataVolume)

@@ -45,8 +45,8 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | internal/workerpublish | 无状态 Worker 的产物、预检、容量准入、候选执行与路由切换 |
 | internal/durableobjects | SQLite 命名空间、类绑定和存储挂载路径 |
 | runtimes/workers | TypeScript Worker 构建命令与示例入口 |
-| internal/containers | Docker Engine 镜像摘要准备、容器生命周期、项目隔离 bridge 网络与可写数据卷管理、回环端口或内部网络端点观测、HTTP 就绪探测与宿主配额支持报告 |
-| internal/containerpublish | 容器创建、停止、再次启动与删除，数据卷声明与持久化、容量准入、真实启动、HTTP 就绪与项目域名路由激活 |
+| internal/containers | Docker Engine 镜像摘要准备、容器生命周期、项目隔离 bridge 网络与可写数据卷管理、回环端口或内部网络端点观测、HTTP 就绪探测、有字节与时间范围上限的日志读取与宿主配额支持报告 |
+| internal/containerpublish | 容器创建、停止、再次启动与删除，数据卷声明与持久化、容量准入、真实启动、HTTP 就绪、项目域名路由激活与容器日志查询 |
 | internal/browser | 复用容器管理的 Playwright 会话 |
 | pkg/client | CLI 与其他客户端共享的 API 客户端 |
 | internal/mcpserver | MCP 项目查询、Worker 发布、Browser Run 会话创建与导航及操作查询，复用管理 API 会话权限 |
@@ -75,6 +75,7 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/projects/{projectID}/containers/{containerID} | GET、DELETE | 项目成员查询容器；所有者或开发者删除容器并释放资源 |
 | /api/v1/projects/{projectID}/containers/{containerID}/stop | POST | 所有者或开发者撤销路由、停止容器并释放容量 |
 | /api/v1/projects/{projectID}/containers/{containerID}/restart | POST | 所有者或开发者从最近配置再次启动容器并恢复路由 |
+| /api/v1/projects/{projectID}/containers/{containerID}/logs | GET | 项目成员读取有字节与时间范围上限的标准输出与错误输出 |
 | /api/v1/projects/{projectID}/operations | GET | 按时间升序读取项目内操作 |
 | /api/v1/projects/{projectID}/members | GET、POST | 列出项目成员；所有者添加已有账号或更新 developer/viewer 角色 |
 | /api/v1/projects/{projectID}/sites | GET | 项目成员按名称分页查询站点 |
@@ -84,6 +85,7 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/projects/{projectID}/sites/{siteName}/versions/{versionID}/artifact | GET | 项目成员下载原始 ZIP 并读取内容摘要 |
 | /api/v1/projects/{projectID}/sites/{siteName}/versions/{versionID}/publish | POST | 所有者绑定域名、激活首个就绪版本并获取 Gateway 地址 |
 | /api/v1/projects/{projectID}/sites/{siteName}/publication | GET | 项目成员读取当前发布版本和修订值 |
+| /api/v1/projects/{projectID}/sites/{siteName}/publication | DELETE | 所有者停止发布，移除公开路由并保留历史版本 |
 | /api/v1/projects/{projectID}/sites/{siteName}/versions/{versionID}/activate | POST | 所有者按当前修订值切换活动版本 |
 | /api/v1/projects/{projectID}/postgres-bindings | POST | 所有者验证并登记 PostgreSQL 绑定 |
 | /api/v1/projects/{projectID}/postgres-bindings/{name} | GET | 项目成员查询 PostgreSQL 绑定元数据和验证时间 |
@@ -125,6 +127,8 @@ Gateway 使用配置中的 `host` 匹配请求域名，匹配时忽略大小写�
 
 项目成员可通过发布查询读取活动版本、域名和修订值。所有者切换版本时提交 `expected_revision`。目标属于同一站点且入口文件就绪才可切换。切换保留域名、路由标识和历史版本，并在同一事务中更新活动引用、修订值与路由快照。对已生效版本的重复请求不推进修订值。若当前版本已经变更，使用旧修订值切换到其他版本会返回 409，客户端应先重新查询。
 
+停止发布在一个事务中删除站点的公开路由及其活动版本引用。网关同步后，原域名不再由该站点响应。历史版本仍可查询和重新发布。对已停止发布的站点重复调用返回 204，且不推进快照。
+
 下载接口先验证项目成员权限和站点版本归属，再按版本摘要打开原始 ZIP 并流式返回。响应提供附件文件名、文件长度和 `Content-Digest`，并声明 `Cache-Control: private, no-store`。
 
 管理环境通过 PostgreSQL 保存账号与会话，使用 bcrypt 校验密码，使用 SCS 管理 HttpOnly 会话 Cookie。Cookie 名称包含实例名称，写入请求执行来源检查。开发账号经显式初始化流程创建，重复初始化保留已有密码。
@@ -161,11 +165,13 @@ API 与 Gateway 使用 HTTP 头读取超时和空闲连接超时。收到 SIGTER
 
 停止先撤销该容器的项目路由并应用 Gateway 快照，使新请求不再进入容器；随后停止并删除真实 Docker 容器，确认清理后释放容量，并把执行和容器记录为 `stopped`。再次启动从最近保存的执行配置创建新的执行序号，重新完成镜像准备、容量准入、真实启动和 HTTP 就绪探测，再注册域名路由。删除在停止流程后移除执行记录和逻辑容器，查询返回 404，公开域名不再转发。三个操作都使用 Operation 与幂等键，重复请求返回已确认结果；查看者返回 403，非成员返回 404，未完成创建返回 409。停止或删除失败时保留容器、路由或容量中尚未确认清理的部分，同一幂等键可以继续重试。
 
+项目成员可以通过日志接口读取容器最近的标准输出与错误输出。接口先按项目读取容器与活动执行，再通过 Docker 标签核对执行归属，之后才向 Docker Engine 请求日志。查询使用默认最近 15 分钟、最多 1 小时的时间窗口和最多 1000 行的末尾日志，返回的日志内容最多 64 KiB 或 2000 条记录。stdout 与 stderr 按 Docker 写入顺序分别标识；达到任一上限时标记截断。容器没有 Docker 执行、Docker 容器已不存在或归属不一致时返回 409，其他项目或非成员按不存在返回 404。
+
 可写数据卷由 `internal/containers` 创建和校验。卷携带环境、项目、资源和 `io.cloudlet.volume=writable` 归属标签；同一卷只允许一个运行中的执行，`container_executions` 的运行时唯一索引进一步约束独占写入。停止保留卷；再次启动核对并挂载同一卷，初始化目录不会删除已有数据；删除在容器停止后删除卷并确认不存在。创建失败且卷由本次创建时清理新卷，已有卷在失败重试中保留。数据卷声明与已有容器配置不一致时返回 409。
 
 控制器启动时按活动执行、容量预留归属和 Docker 标签接管运行中的容器。运行中的容器按镜像、资源上限、文件摘要和数据卷核对后保持原执行标识；实际回环端点变化时更新执行目标、路由目标与快照。容器被外部停止时启动一次并完成就绪检查后恢复路由；就绪失败时撤销路由、释放容量并记录失败；容器不存在时撤销路由、释放容量并记录失败，不创建副本。启动命令失败、观测失败或配置不一致时终止启动并保留容量。
 
-当前支持容器的创建、停止、再次启动、删除、一个声明式可写数据卷和控制器重启接管。只读卷挂载由 #119 交付，项目级执行网络、卷、对象和凭据隔离通过实际依赖验证，异常退出恢复、Docker 事件和缺少元数据的遗留容器清理由 #120、#121 等后续任务接入；修改镜像或配置产生新执行、活动版本切换和旧执行排空尚未接入。
+当前支持容器的创建、停止、再次启动、删除、一个声明式可写数据卷、有上限的日志读取和控制器重启接管。只读卷挂载由 #119 交付，项目级执行网络、卷、对象和凭据隔离通过实际依赖验证，异常退出恢复、Docker 事件和缺少元数据的遗留容器清理由 #120、#121 等后续任务接入；修改镜像或配置产生新执行、活动版本切换和旧执行排空尚未接入。
 
 ## 执行环境
 
@@ -177,6 +183,6 @@ Workers 集成 workerd，支持原生 Durable Object SQLite 绑定。真实运�
 
 项目网络由 `internal/containers` 按环境和项目生成确定性名称，写入环境、项目、component=runtime 和 resource=network 归属标签。`EnsureNetwork` 返回已有网络或在不存在时创建，同一项目已存在其他名称的管理网络时返回冲突而不是创建第二个网络。`FindNetwork` 和 `RemoveNetwork` 只接受规范名称与全部归属标签均匹配的网络，未管理网络或其他项目的网络返回 `ErrNetworkNotOwned`。容器 `Create` 在创建前后、`Start` 在启动前核对网络存在、bridge 形状、规范名称与项目标签；网络缺失返回 `ErrNetworkNotFound`，归属不符返回 `ErrNetworkNotOwned`。`RemoveNetwork` 在删除前列出包括已停止容器在内的全部引用，仍有容器时返回 `ErrNetworkInUse`，删除后再次核对网络已不存在。
 
-新建应用容器和 Worker 执行共享所属项目的受管理网桥。Gateway 继续使用宿主回环端口提供公开路由。项目成员会话只授权其所属项目的管理操作。私有运行时地址、网络别名和持久化卷绑定按项目分隔。升级前已创建的执行可继续被控制器接管，容器创建新执行或 Worker 发布并启用新版本后加入项目网桥。
+新建应用容器和 Worker 执行共享所属项目的受管理网桥。Gateway 继续使用宿主回环端口提供公开路由。项目成员会话只授权其所属项目的管理操作。私有运行时地址、网络别名和持久化卷绑定按项目分隔。旧容器未加入正确项目网桥时，控制器撤销公开路由、清理旧执行并标记失败，同时保留数据卷。项目所有者重新启动应用后会创建使用项目网桥的执行。升级前的 Worker 可发布并启用新的版本以接入项目网桥。执行服务自动回收无运行或已停止容器引用的自动分配网桥。
 
 执行单元、配额、隔离、状态恢复与独占交接遵循执行环境设计。对应模块完成时，同步提供 [真实业务验收](testing.md)。
