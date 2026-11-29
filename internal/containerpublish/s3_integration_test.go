@@ -32,12 +32,14 @@ const s3AllowedBucket = "allowed-assets"
 const s3DeniedBucket = "foreign-assets"
 const s3AccessKey = "fixture-application-key"
 const s3SecretKey = "fixture-application-secret"
+const s3RotatedAccessKey = "fixture-rotated-key"
+const s3RotatedSecretKey = "fixture-rotated-secret"
 
 func integrationS3(t *testing.T, ctx context.Context) (string, string, *s3.Client) {
 	t.Helper()
 	const image = "chrislusf/seaweedfs:3.97@sha256:bb05d66d2963b1cc48073190781c3dd29e2c4c88a2ae2986bf58e38c86d89c6e"
 	const adminAccess, adminSecret = "fixture-admin-key", "fixture-admin-secret"
-	policy := `{"identities":[{"name":"admin","credentials":[{"accessKey":"` + adminAccess + `","secretKey":"` + adminSecret + `"}],"actions":["Admin","Read","Write","List"]},{"name":"application","credentials":[{"accessKey":"` + s3AccessKey + `","secretKey":"` + s3SecretKey + `"}],"actions":["Read:` + s3AllowedBucket + `","Write:` + s3AllowedBucket + `","List:` + s3AllowedBucket + `"]}]}`
+	policy := `{"identities":[{"name":"admin","credentials":[{"accessKey":"` + adminAccess + `","secretKey":"` + adminSecret + `"}],"actions":["Admin","Read","Write","List"]},{"name":"application","credentials":[{"accessKey":"` + s3AccessKey + `","secretKey":"` + s3SecretKey + `"},{"accessKey":"` + s3RotatedAccessKey + `","secretKey":"` + s3RotatedSecretKey + `"}],"actions":["Read:` + s3AllowedBucket + `","Write:` + s3AllowedBucket + `","List:` + s3AllowedBucket + `"]}]}`
 	configuration := filepath.Join(t.TempDir(), "identities.json")
 	if err := os.WriteFile(configuration, []byte(policy), 0o600); err != nil {
 		t.Fatal(err)

@@ -29,6 +29,9 @@ func TestPostgresBindingHTTP(t *testing.T) {
 	if _, err := business.SQL.ExecContext(ctx, `CREATE ROLE old_app LOGIN PASSWORD 'expired-test-password' VALID UNTIL '2000-01-01'`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := business.SQL.ExecContext(ctx, `CREATE ROLE new_app LOGIN PASSWORD 'new-test-password'`); err != nil {
+		t.Fatal(err)
+	}
 	endpoint, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -50,6 +53,7 @@ func TestPostgresBindingHTTP(t *testing.T) {
 		return uuid.MustParse(version.ID)
 	}
 	valid := createSecret(owner.ID, "business", `{"username":"cloudlet","password":"integration-database-password"}`)
+	replacement := createSecret(owner.ID, "business", `{"username":"new_app","password":"new-test-password"}`)
 	expired := createSecret(owner.ID, "expired", `{"username":"old_app","password":"expired-test-password"}`)
 	foreign := createSecret(other.ID, "business", `{"username":"foreign","password":"foreign-secret"}`)
 
@@ -70,7 +74,7 @@ func TestPostgresBindingHTTP(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, secret := range []string{"integration-database-password", "expired-test-password", "foreign-secret"} {
+		for _, secret := range []string{"integration-database-password", "expired-test-password", "new-test-password", "foreign-secret"} {
 			if strings.Contains(string(data), secret) {
 				t.Fatal("response contains a secret")
 			}
@@ -95,6 +99,40 @@ func TestPostgresBindingHTTP(t *testing.T) {
 	}
 	body(memberRequest(t, ownerHTTP, http.MethodPost, root, input, http.StatusConflict))
 	body(memberRequest(t, otherHTTP, http.MethodGet, root+"/orders", nil, http.StatusNotFound))
+
+	bindingURL := root + "/orders"
+	rotation := apigen.BindingCredentialRotation{ExpectedSecretVersionId: valid, SecretVersionId: replacement}
+	body(memberRequest(t, otherHTTP, http.MethodPatch, bindingURL, rotation, http.StatusNotFound))
+	otherUser, err := store.UserByEmail(ctx, emails[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertProjectMember(ctx, owner.ID, otherUser.ID, "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	body(memberRequest(t, otherHTTP, http.MethodPatch, bindingURL, rotation, http.StatusForbidden))
+	body(memberRequest(t, ownerHTTP, http.MethodPatch, root+"/missing", rotation, http.StatusNotFound))
+	rotation.SecretVersionId = foreign
+	body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusNotFound))
+	rotation.SecretVersionId = expired
+	body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusUnprocessableEntity))
+	if err := json.Unmarshal([]byte(body(memberRequest(t, ownerHTTP, http.MethodGet, bindingURL, nil, http.StatusOK))), &read); err != nil || read != created {
+		t.Fatalf("failed rotation changed binding: %+v (%v)", read, err)
+	}
+	rotation.SecretVersionId = replacement
+	var rotated apigen.PostgresBinding
+	if err := json.Unmarshal([]byte(body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusOK))), &rotated); err != nil {
+		t.Fatal(err)
+	}
+	if rotated.SecretVersionId != replacement || rotated.VerifiedAt.Before(created.VerifiedAt) ||
+		!(rotated.Name == created.Name && rotated.Host == created.Host && rotated.Port == created.Port && rotated.Database == created.Database) {
+		t.Fatalf("unexpected rotated binding: %+v", rotated)
+	}
+	body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusConflict))
+	rotation.ExpectedSecretVersionId = replacement
+	if err := json.Unmarshal([]byte(body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusOK))), &read); err != nil || read != rotated {
+		t.Fatalf("already active version changed binding: %+v (%v)", read, err)
+	}
 
 	input.Name, input.SecretVersionId = "expired", expired
 	failed := body(memberRequest(t, ownerHTTP, http.MethodPost, root, input, http.StatusUnprocessableEntity))

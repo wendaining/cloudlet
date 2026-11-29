@@ -87,8 +87,10 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/projects/{projectID}/sites/{siteName}/versions/{versionID}/activate | POST | 所有者按当前修订值切换活动版本 |
 | /api/v1/projects/{projectID}/postgres-bindings | POST | 所有者验证并登记 PostgreSQL 绑定 |
 | /api/v1/projects/{projectID}/postgres-bindings/{name} | GET | 项目成员查询 PostgreSQL 绑定元数据和验证时间 |
+| /api/v1/projects/{projectID}/postgres-bindings/{name} | PATCH | 所有者验证并切换 PostgreSQL 绑定用于新部署的凭据版本 |
 | /api/v1/projects/{projectID}/s3-bindings | POST | 所有者验证并登记 S3 绑定 |
 | /api/v1/projects/{projectID}/s3-bindings/{name} | GET | 项目成员查询 S3 绑定元数据和验证时间 |
+| /api/v1/projects/{projectID}/s3-bindings/{name} | PATCH | 所有者验证并切换 S3 绑定用于新部署的凭据版本 |
 | /api/v1/projects/{projectID}/secrets | GET、POST | 列出项目凭据元数据；所有者追加加密版本 |
 | /api/v1/projects/{projectID}/secrets/{name} | GET | 列出项目凭据的版本元数据 |
 | /api/v1/projects/{projectID}/secrets/{name}/versions/{version}/value | GET | 所有者读取指定版本的值 |

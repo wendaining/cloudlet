@@ -97,6 +97,52 @@ func (h *handler) GetPostgresBinding(c *gin.Context, projectID, name string) {
 	}
 }
 
+func (h *handler) RotatePostgresBindingCredential(c *gin.Context, projectID, name string) {
+	projectID, input, ok := h.bindingRotationRequest(c, projectID)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	binding, err := h.store.PostgresBinding(ctx, projectID, name)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, apigen.Error{Message: "PostgreSQL 绑定不存在"})
+		return
+	case err != nil:
+		h.failure(c, err)
+		return
+	case binding.SecretVersionID != input.ExpectedSecretVersionId:
+		bindingRotationConflict(c)
+		return
+	case binding.SecretVersionID == input.SecretVersionId:
+		c.JSON(http.StatusOK, postgresBindingResponse(binding))
+		return
+	}
+	value, ok := h.bindingRotationSecret(c, projectID, input.SecretVersionId)
+	if !ok {
+		return
+	}
+	target := apigen.PostgresBindingInput{Name: name, Host: binding.Host, Port: binding.Port, Database: binding.Database, SecretVersionId: input.SecretVersionId}
+	diagnostic, err := verifyPostgresBinding(ctx, target, value, h.config.Environment == "development")
+	if err != nil {
+		h.logger.Info("reject PostgreSQL credential rotation", "project", projectID, "binding", name, "diagnostic", diagnostic)
+		c.JSON(http.StatusUnprocessableEntity, apigen.Error{Message: diagnostic})
+		return
+	}
+
+	binding.SecretVersionID = input.SecretVersionId
+	binding.VerifiedAt = time.Now().UTC().Truncate(time.Microsecond)
+	rotated, err := h.store.RotatePostgresBindingCredential(ctx, binding, input.ExpectedSecretVersionId)
+	switch {
+	case err != nil:
+		h.failure(c, err)
+	case !rotated:
+		bindingRotationConflict(c)
+	default:
+		c.JSON(http.StatusOK, postgresBindingResponse(binding))
+	}
+}
+
 func postgresBindingResponse(binding database.PostgresBinding) apigen.PostgresBinding {
 	return apigen.PostgresBinding{
 		Name:            binding.Name,

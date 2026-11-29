@@ -848,7 +848,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** @description 项目所有者验证并切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。 */
+        patch: operations["rotatePostgresBindingCredential"];
         trace?: never;
     };
     "/api/v1/projects/{projectID}/s3-bindings": {
@@ -887,7 +888,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** @description 项目所有者验证并切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。 */
+        patch: operations["rotateS3BindingCredential"];
         trace?: never;
     };
     "/api/v1/projects/{projectID}/worker-deployments/{deploymentID}/activate": {
@@ -1421,6 +1423,18 @@ export interface components {
             generation: number;
             /** Format: date-time */
             created_at: string;
+        };
+        BindingCredentialRotation: {
+            /**
+             * Format: uuid
+             * @description 当前绑定的凭据版本。版本变化时请求返回 409。
+             */
+            expected_secret_version_id: string;
+            /**
+             * Format: uuid
+             * @description 同项目中替代当前版本的 Secret 版本标识。
+             */
+            secret_version_id: string;
         };
         PostgresBindingInput: {
             name: string;
@@ -3234,6 +3248,41 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    rotatePostgresBindingCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindingCredentialRotation"];
+            };
+        };
+        responses: {
+            /** @description 当前生效的绑定元数据 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostgresBinding"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
     createS3Binding: {
         parameters: {
             query?: never;
@@ -3291,6 +3340,41 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    rotateS3BindingCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindingCredentialRotation"];
+            };
+        };
+        responses: {
+            /** @description 当前生效的绑定元数据 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Binding"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

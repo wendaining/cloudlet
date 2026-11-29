@@ -1639,6 +1639,40 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
+    patch:
+      operationId: rotatePostgresBindingCredential
+      description: 项目所有者验证并切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindingCredentialRotation'
+      responses:
+        '200':
+          description: 当前生效的绑定元数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostgresBinding'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/s3-bindings:
     parameters:
       - name: projectID
@@ -1709,6 +1743,40 @@ paths:
         '401':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: rotateS3BindingCredential
+      description: 项目所有者验证并切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindingCredentialRotation'
+      responses:
+        '200':
+          description: 当前生效的绑定元数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/S3Binding'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
@@ -2800,6 +2868,19 @@ components:
         created_at:
           type: string
           format: date-time
+    BindingCredentialRotation:
+      type: object
+      additionalProperties: false
+      required: [expected_secret_version_id, secret_version_id]
+      properties:
+        expected_secret_version_id:
+          type: string
+          format: uuid
+          description: 当前绑定的凭据版本。版本变化时请求返回 409。
+        secret_version_id:
+          type: string
+          format: uuid
+          description: 同项目中替代当前版本的 Secret 版本标识。
     PostgresBindingInput:
       type: object
       required: [ name, host, port, database, secret_version_id ]

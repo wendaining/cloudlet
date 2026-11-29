@@ -32,11 +32,14 @@ func TestS3BindingHTTP(t *testing.T) {
 	const deniedBucket = "private-media"
 	const region = "us-east-1"
 	const adminKey, adminSecret = "fixture-admin-key", "fixture-admin-secret"
+	const newKey, newSecret = "fixture-replacement-key", "fixture-replacement-secret"
 	const writeKey, writeSecret = "fixture-write-key", "fixture-write-secret"
 	const image = "chrislusf/seaweedfs:3.97@sha256:bb05d66d2963b1cc48073190781c3dd29e2c4c88a2ae2986bf58e38c86d89c6e"
 	identities, err := json.Marshal(map[string]any{"identities": []map[string]any{
 		{"name": "admin", "credentials": []map[string]string{{"accessKey": adminKey, "secretKey": adminSecret}},
 			"actions": []string{"Admin", "List", "Read", "Write"}},
+		{"name": "replacement", "credentials": []map[string]string{{"accessKey": newKey, "secretKey": newSecret}},
+			"actions": []string{"List:" + allowedBucket, "Read:" + allowedBucket, "Write:" + allowedBucket}},
 		{"name": "write-only", "credentials": []map[string]string{{"accessKey": writeKey, "secretKey": writeSecret}},
 			"actions": []string{"Write"}},
 	}})
@@ -86,6 +89,7 @@ func TestS3BindingHTTP(t *testing.T) {
 		return uuid.MustParse(version.ID)
 	}
 	valid := createSecret(owner.ID, "storage", adminKey, adminSecret)
+	replacement := createSecret(owner.ID, "storage", newKey, newSecret)
 	denied := createSecret(owner.ID, "write_only", writeKey, writeSecret)
 	foreign := createSecret(other.ID, "storage", adminKey, adminSecret)
 
@@ -106,7 +110,7 @@ func TestS3BindingHTTP(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, secret := range []string{adminKey, adminSecret, writeKey, writeSecret} {
+		for _, secret := range []string{adminKey, adminSecret, newKey, newSecret, writeKey, writeSecret} {
 			if strings.Contains(string(data), secret) {
 				t.Fatal("response contains a secret")
 			}
@@ -131,6 +135,40 @@ func TestS3BindingHTTP(t *testing.T) {
 	}
 	body(memberRequest(t, ownerHTTP, http.MethodPost, root, input, http.StatusConflict))
 	body(memberRequest(t, otherHTTP, http.MethodGet, root+"/media", nil, http.StatusNotFound))
+
+	bindingURL := root + "/media"
+	rotation := apigen.BindingCredentialRotation{ExpectedSecretVersionId: valid, SecretVersionId: replacement}
+	body(memberRequest(t, otherHTTP, http.MethodPatch, bindingURL, rotation, http.StatusNotFound))
+	otherUser, err := store.UserByEmail(ctx, emails[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertProjectMember(ctx, owner.ID, otherUser.ID, "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	body(memberRequest(t, otherHTTP, http.MethodPatch, bindingURL, rotation, http.StatusForbidden))
+	body(memberRequest(t, ownerHTTP, http.MethodPatch, root+"/missing", rotation, http.StatusNotFound))
+	rotation.SecretVersionId = foreign
+	body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusNotFound))
+	rotation.SecretVersionId = denied
+	body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusUnprocessableEntity))
+	if err := json.Unmarshal([]byte(body(memberRequest(t, ownerHTTP, http.MethodGet, bindingURL, nil, http.StatusOK))), &read); err != nil || read != created {
+		t.Fatalf("failed rotation changed binding: %+v (%v)", read, err)
+	}
+	rotation.SecretVersionId = replacement
+	var rotated apigen.S3Binding
+	if err := json.Unmarshal([]byte(body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusOK))), &rotated); err != nil {
+		t.Fatal(err)
+	}
+	if rotated.SecretVersionId != replacement || rotated.VerifiedAt.Before(created.VerifiedAt) ||
+		!(rotated.Name == created.Name && rotated.Endpoint == created.Endpoint && rotated.Region == created.Region && rotated.Bucket == created.Bucket) {
+		t.Fatalf("unexpected rotated binding: %+v", rotated)
+	}
+	body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusConflict))
+	rotation.ExpectedSecretVersionId = replacement
+	if err := json.Unmarshal([]byte(body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusOK))), &read); err != nil || read != rotated {
+		t.Fatalf("already active version changed binding: %+v (%v)", read, err)
+	}
 
 	input.Name, input.Bucket, input.SecretVersionId = "denied", deniedBucket, denied
 	failed := body(memberRequest(t, ownerHTTP, http.MethodPost, root, input, http.StatusUnprocessableEntity))

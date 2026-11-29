@@ -97,6 +97,52 @@ func (h *handler) GetS3Binding(c *gin.Context, projectID, name string) {
 	}
 }
 
+func (h *handler) RotateS3BindingCredential(c *gin.Context, projectID, name string) {
+	projectID, input, ok := h.bindingRotationRequest(c, projectID)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	binding, err := h.store.S3Binding(ctx, projectID, name)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, apigen.Error{Message: "S3 绑定不存在"})
+		return
+	case err != nil:
+		h.failure(c, err)
+		return
+	case binding.SecretVersionID != input.ExpectedSecretVersionId:
+		bindingRotationConflict(c)
+		return
+	case binding.SecretVersionID == input.SecretVersionId:
+		c.JSON(http.StatusOK, s3BindingResponse(binding))
+		return
+	}
+	value, ok := h.bindingRotationSecret(c, projectID, input.SecretVersionId)
+	if !ok {
+		return
+	}
+	target := apigen.S3BindingInput{Name: name, Endpoint: binding.Endpoint, Region: binding.Region, Bucket: binding.Bucket, SecretVersionId: input.SecretVersionId}
+	diagnostic, err := verifyS3Binding(ctx, target, value, h.config.Environment == "development")
+	if err != nil {
+		h.logger.Info("reject S3 credential rotation", "project", projectID, "binding", name, "diagnostic", diagnostic)
+		c.JSON(http.StatusUnprocessableEntity, apigen.Error{Message: diagnostic})
+		return
+	}
+
+	binding.SecretVersionID = input.SecretVersionId
+	binding.VerifiedAt = time.Now().UTC().Truncate(time.Microsecond)
+	rotated, err := h.store.RotateS3BindingCredential(ctx, binding, input.ExpectedSecretVersionId)
+	switch {
+	case err != nil:
+		h.failure(c, err)
+	case !rotated:
+		bindingRotationConflict(c)
+	default:
+		c.JSON(http.StatusOK, s3BindingResponse(binding))
+	}
+}
+
 func s3BindingResponse(binding database.S3Binding) apigen.S3Binding {
 	return apigen.S3Binding{
 		Name:            binding.Name,
