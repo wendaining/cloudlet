@@ -41,8 +41,8 @@ func TestStaticSiteDomainsMigrationPreservesPublication(t *testing.T) {
 		if err != nil {
 			t.Fatalf("apply schema %d: %v", next, err)
 		}
-		if len(applied) != 1 || applied[0].Source.Version != next {
-			t.Fatalf("expected exactly migration %d, got %v", next, applied)
+		if len(applied) == 0 || applied[len(applied)-1].Source.Version != next {
+			t.Fatalf("expected migration %d, got %v", next, applied)
 		}
 	}
 	owner, _ := makeProjectOwners(t, store, []string{"site-migration@cloudlet.local", "other-site-migration@cloudlet.local"}, "site-migration-integration-password")
@@ -110,6 +110,9 @@ func TestStaticSiteDomainsMigrationPreservesPublication(t *testing.T) {
 	exec("UPDATE static_site_versions SET response_headers = jsonb_build_object('Content-Security-Policy', $1::text) WHERE id = $2", policy, versionID)
 
 	upgrade(32)
+	// Apply the remaining migrations so the store is at the version required by
+	// the current code before using the publication.
+	upgrade(migrations.Version)
 	if err := store.CheckVersion(ctx); err != nil {
 		t.Fatal(err)
 	}

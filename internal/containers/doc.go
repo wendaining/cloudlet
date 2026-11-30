@@ -28,6 +28,13 @@
 // format preserves the stdout and stderr identity, and the returned payload
 // never exceeds the requested byte and time range limits.
 //
+// WatchEvents subscribes to the lifecycle events of the managed containers of
+// one environment. The stream is filtered by the managed and environment
+// labels, so another instance's containers never reach the caller. Callers
+// close the subscription with EventStream.Close, resubscribe after the stream
+// ends, and reconcile the registered executions to cover events missed while
+// the connection was down.
+//
 // ProbeHostLimits reads Docker Engine information and reports the host support
 // scope for the CPU, memory, PIDs and open-file limits applied by the adapter.
 // Acceptance tests use bounded workloads to verify the actual trigger and

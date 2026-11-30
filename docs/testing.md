@@ -8,7 +8,7 @@
 | npm run lint:config | JSON、YAML、Issue 表单与 Actions 约定 |
 | npm run lint:tooling | 脚本语法、ShellCheck、配置文件与真实端口检查 |
 | make test | Go race 测试、真实 HTTP、Gateway 转发与服务停止 |
-| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行、管理 API 容器创建、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化与容器日志读取，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除 |
+| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行、管理 API 容器创建、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、Docker 事件观测与断线对账以及容器日志读取，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除 |
 | make web-check | TypeScript、ESLint、Prettier、Vite 构建与接口生成一致性 |
 | make dev-check | 真实本机进程、数据库、热重载、完整停止、多实例与失败清理 |
 | make test-e2e | 真实 Chromium 在桌面和手机尺寸下完成登录、刷新和退出 |
@@ -85,6 +85,14 @@ go test -race -count=1 -tags=integration -run TestContainerPublicationHTTP -v ./
 数据卷用例核对 Docker volume 的平台生成名称、环境/项目/资源/卷类型归属标签；以另一项目归属调用卷校验返回 `ErrNotOwned`，确认其他容器不能取得同一可写卷；数据库集成测试验证第二个运行中的执行不能绑定同一卷。创建失败和容量不足时清理本次新建卷；停止保留卷，再次启动读取原数据。
 
 测试结束后清理所属容器。镜像缓存继续复用。
+
+### Docker 事件与状态对账
+
+```sh
+go test -count=1 -tags=integration -run '^TestContainerEventObservation$' ./internal/containerpublish
+```
+
+用例在真实 PostgreSQL 与 Docker 中创建容器，平台外停止后等待执行观测记录变为 `exited`；再模拟断线期间漏掉事件并重新对账，确认观测记录仍为 `exited` 且生命周期状态保持 `running`。详情查询的 `actual_state` 仍由实时 Docker 观测返回。
 
 ## 容器重启接管验收
 

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -251,6 +252,8 @@ type Result struct {
 type Service struct {
 	store          *database.Store
 	containers     *containers.Adapter
+	events         eventSource
+	logger         *slog.Logger
 	reservations   *capacity.Store
 	executions     *executions.Service
 	operations     *operations.Store
@@ -262,14 +265,19 @@ type Service struct {
 	controlContext context.Context
 	stopController context.CancelCauseFunc
 	monitorDone    chan struct{}
+	eventsDone     chan struct{}
 	mu             sync.Mutex
 }
 
 // NewService verifies every configured dependency before enabling container
 // creation. A PostgreSQL session lock allows only one container controller for
 // the host. Before returning, it restores the Gateway snapshot and adopts the
-// active containers of this host.
-func NewService(ctx context.Context, store *database.Store, docker *client.Client, publisher *routes.Publisher, configuration config.ContainerRuntime, instance string, secretKey []byte) (service *Service, err error) {
+// active containers of this host. logger records event stream failures; a nil
+// logger uses the process default.
+func NewService(ctx context.Context, store *database.Store, docker *client.Client, publisher *routes.Publisher, configuration config.ContainerRuntime, instance string, secretKey []byte, logger *slog.Logger) (service *Service, err error) {
+	if logger == nil {
+		logger = slog.Default()
+	}
 	if store == nil || docker == nil || publisher == nil {
 		return nil, fmt.Errorf("container creation requires database, Docker and route publisher: %w", fs.ErrInvalid)
 	}
@@ -289,7 +297,7 @@ func NewService(ctx context.Context, store *database.Store, docker *client.Clien
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{store: store, containers: runtime, configuration: configuration, instance: instance, publisher: publisher, secretKey: bytes.Clone(secretKey)}
+	s := &Service{store: store, containers: runtime, events: runtime, logger: logger, configuration: configuration, instance: instance, publisher: publisher, secretKey: bytes.Clone(secretKey)}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, s.Close())
@@ -329,7 +337,9 @@ func NewService(ctx context.Context, store *database.Store, docker *client.Clien
 	}
 	s.controlContext, s.stopController = context.WithCancelCause(context.Background())
 	s.monitorDone = make(chan struct{})
+	s.eventsDone = make(chan struct{})
 	go s.monitorController()
+	go s.watchEvents()
 	return s, nil
 }
 
@@ -342,6 +352,7 @@ func (s *Service) Close() error {
 	if s.stopController != nil {
 		s.stopController(context.Canceled)
 		<-s.monitorDone
+		<-s.eventsDone
 	}
 	if s.controller != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -691,10 +702,7 @@ func (s *Service) resume(ctx context.Context, projectID uuid.UUID, result *Resul
 }
 
 func (s *Service) ownership(result Result) containers.Ownership {
-	return containers.Ownership{
-		Environment: s.instance, Project: result.Container.ProjectID.String(),
-		Resource: result.Container.ID.String(), Generation: result.Execution.Generation,
-	}
+	return s.executionOwnership(result.Container, result.Execution)
 }
 
 func (s *Service) checkHostConflict(ctx context.Context, projectID uuid.UUID, host string) error {

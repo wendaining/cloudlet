@@ -168,7 +168,7 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		HostBudget:   config.ResourceBudget{CPUMillis: 4000, MemoryBytes: 4 << 30, Instances: 4},
 		ProjectQuota: config.ResourceBudget{CPUMillis: 4000, MemoryBytes: 4 << 30, Instances: 4},
 	}
-	service, err := containerpublish.NewService(ctx, store, docker, publisher, configuration, "container-test", make([]byte, 32))
+	service, err := containerpublish.NewService(ctx, store, docker, publisher, configuration, "container-test", make([]byte, 32), slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 			t.Error(err)
 		}
 	})
-	if duplicate, err := containerpublish.NewService(ctx, store, docker, publisher, configuration, "container-test", make([]byte, 32)); err == nil {
+	if duplicate, err := containerpublish.NewService(ctx, store, docker, publisher, configuration, "container-test", make([]byte, 32), slog.Default()); err == nil {
 		duplicate.Close()
 		t.Fatal("second container controller accepted")
 	}
@@ -1105,6 +1105,19 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	if observed.State != "active" || observed.ExecutionState != "running" {
 		t.Fatalf("external stop changed the recorded state: %+v", observed)
 	}
+	// Docker 事件把实际状态写入执行记录；再模拟断线期间漏掉的事件，验证重新对账。
+	executionID := uuid.UUID(restarted.ExecutionId)
+	waitForObservedState(t, store, project.ID, executionID, "exited")
+	if err := store.DB.Exec(
+		"UPDATE container_executions SET observed_state = 'running', observation_version = observation_version + 1 WHERE project_id = ? AND id = ?",
+		project.ID, executionID,
+	).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := service.ReconcileObservations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitForObservedState(t, store, project.ID, executionID, "exited")
 
 	request(viewer, http.MethodDelete, itemPath(project.ID, created.Id), "viewer-delete", nil, http.StatusForbidden)
 	request(outsider, http.MethodDelete, itemPath(project.ID, created.Id), "outsider-delete", nil, http.StatusNotFound)
@@ -1216,5 +1229,23 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	retried := decode(data)
 	if retried.State != "active" || retried.Generation != 2 || retried.DockerContainerId == "" {
 		t.Fatalf("retry after failure: %+v", retried)
+	}
+}
+
+func waitForObservedState(t *testing.T, store *database.Store, projectID string, executionID uuid.UUID, want string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var execution database.ContainerExecution
+		if err := store.DB.Where("project_id = ? AND id = ?", projectID, executionID).Take(&execution).Error; err != nil {
+			t.Fatal(err)
+		}
+		if execution.ObservedState == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("execution %s observed state = %q, want %q", executionID, execution.ObservedState, want)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
