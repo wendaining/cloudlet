@@ -20,10 +20,14 @@ type Event struct {
 
 // EventStream is a live Docker event subscription. Events ends when the
 // subscription ends; Errors carries the reason the subscription stopped.
-// Callers must resubscribe after either channel ends.
+// Callers must resubscribe after either channel ends and must call Close when
+// they stop consuming the stream.
 type EventStream struct {
 	Events <-chan Event
 	Errors <-chan error
+	// Close cancels the subscription and releases its forwarding goroutines.
+	// It is safe to call more than once.
+	Close func()
 }
 
 // WatchEvents subscribes to the container lifecycle events of the managed
@@ -34,14 +38,15 @@ func (a *Adapter) WatchEvents(ctx context.Context, environment string) (EventStr
 	if err := validateIdentifier("container events", "environment", environment); err != nil {
 		return EventStream{}, err
 	}
-	result := a.docker.Events(ctx, client.EventsListOptions{Filters: eventFilters(environment)})
+	streamCtx, cancel := context.WithCancel(ctx)
+	result := a.docker.Events(streamCtx, client.EventsListOptions{Filters: eventFilters(environment)})
 	messages := make(chan Event)
 	errs := make(chan error, 1)
 	go func() {
 		defer close(messages)
 		for {
 			select {
-			case <-ctx.Done():
+			case <-streamCtx.Done():
 				return
 			case message, ok := <-result.Messages:
 				if !ok {
@@ -54,7 +59,7 @@ func (a *Adapter) WatchEvents(ctx context.Context, environment string) (EventStr
 				}
 				select {
 				case messages <- event:
-				case <-ctx.Done():
+				case <-streamCtx.Done():
 					return
 				}
 			}
@@ -67,10 +72,10 @@ func (a *Adapter) WatchEvents(ctx context.Context, environment string) (EventStr
 			if ok && err != nil && !errors.Is(err, context.Canceled) {
 				errs <- err
 			}
-		case <-ctx.Done():
+		case <-streamCtx.Done():
 		}
 	}()
-	return EventStream{Events: messages, Errors: errs}, nil
+	return EventStream{Events: messages, Errors: errs, Close: cancel}, nil
 }
 
 // eventFilters selects the lifecycle events of this instance's managed

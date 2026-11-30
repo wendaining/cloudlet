@@ -31,8 +31,9 @@
 // WatchEvents subscribes to the lifecycle events of the managed containers of
 // one environment. The stream is filtered by the managed and environment
 // labels, so another instance's containers never reach the caller. Callers
-// resubscribe after the stream ends and reconcile the registered executions to
-// cover events missed while the connection was down.
+// close the subscription with EventStream.Close, resubscribe after the stream
+// ends, and reconcile the registered executions to cover events missed while
+// the connection was down.
 //
 // ProbeHostLimits reads Docker Engine information and reports the host support
 // scope for the CPU, memory, PIDs and open-file limits applied by the adapter.

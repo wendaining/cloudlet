@@ -74,6 +74,9 @@ func (l eventLoop) run(ctx context.Context) {
 			l.logger.Error("reconcile container observations after event subscription", "error", err)
 		}
 		err = l.consume(ctx, stream)
+		if stream.Close != nil {
+			stream.Close()
+		}
 		if ctx.Err() != nil {
 			return
 		}
