@@ -8,7 +8,7 @@
 | npm run lint:config | JSON、YAML、Issue 表单与 Actions 约定 |
 | npm run lint:tooling | 脚本语法、ShellCheck、配置文件与真实端口检查 |
 | make test | Go race 测试、真实 HTTP、Gateway 转发与服务停止 |
-| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行、管理 API 容器创建、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、Docker 事件观测与断线对账以及容器日志读取，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除 |
+| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行、管理 API 容器创建、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、只读卷共享、Docker 事件观测与断线对账以及容器日志读取，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除 |
 | make web-check | TypeScript、ESLint、Prettier、Vite 构建与接口生成一致性 |
 | make dev-check | 真实本机进程、数据库、热重载、完整停止、多实例与失败清理 |
 | make test-e2e | 真实 Chromium 在桌面和手机尺寸下完成登录、刷新和退出 |
@@ -82,7 +82,13 @@ go test -race -count=1 -tags=integration -run TestContainerPublicationHTTP -v ./
 
 生命周期用例停止活动容器，核对公开域名返回 404、Docker 容器已删除、执行和容器状态为 `stopped`、数据卷保留、项目容量释放；重复同一幂等键停止返回相同状态。再次启动后核对新的执行序号和 Docker 容器、公开域名恢复响应、容量重新占用，并读取停止前写入数据卷的原数据。删除后核对公开域名和查询均返回 404、Docker 容器和数据卷不存在、容量释放；重复同一幂等键删除返回 204。查看者调用生命周期接口返回 403，非成员返回 404。
 
-数据卷用例核对 Docker volume 的平台生成名称、环境/项目/资源/卷类型归属标签；以另一项目归属调用卷校验返回 `ErrNotOwned`，确认其他容器不能取得同一可写卷；数据库集成测试验证第二个运行中的执行不能绑定同一卷。创建失败和容量不足时清理本次新建卷；停止保留卷，再次启动读取原数据。
+数据卷用例核对 Docker volume 的平台生成名称、环境/项目/资源/卷类型归属标签；以另一项目归属调用卷校验返回 `ErrNotOwned`，确认其他容器不能取得同一可写卷；数据库集成测试验证第二个运行中的执行不能绑定同一卷，而只读执行可以与源容器同时运行。创建失败和容量不足时清理本次新建卷；停止保留卷，再次启动读取原数据。
+
+只读卷用例在真实 Docker 中创建源容器并写入文件，再创建引用源容器的只读容器。核对读取到原内容、只读挂载写入失败、源卷内容不变、响应包含源容器与只读标记；停止并再次启动只读容器后仍能读取。删除只读容器后源卷保留。不存在的源容器、没有可写卷的源容器、另一项目的源容器和缺少源容器名称的请求返回 422 或 400，且不留下执行记录。适配器级用例直接验证 Docker 挂载的只读标记与源目录子路径。
+
+```sh
+go test -count=1 -tags=integration -run '^TestAdapterReadOnlyVolume$' -v ./internal/containers
+```
 
 测试结束后清理所属容器。镜像缓存继续复用。
 
