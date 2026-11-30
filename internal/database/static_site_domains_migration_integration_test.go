@@ -110,6 +110,9 @@ func TestStaticSiteDomainsMigrationPreservesPublication(t *testing.T) {
 	exec("UPDATE static_site_versions SET response_headers = jsonb_build_object('Content-Security-Policy', $1::text) WHERE id = $2", policy, versionID)
 
 	upgrade(32)
+	// 00033 only adds container observation columns. Apply it so the store is
+	// at the version required by the current code before using the publication.
+	upgrade(33)
 	if err := store.CheckVersion(ctx); err != nil {
 		t.Fatal(err)
 	}
