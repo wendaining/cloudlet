@@ -23,6 +23,7 @@ type ProjectRoute struct {
 	PathPrefix                string
 	Target                    string
 	StaticSiteVersionID       *uuid.UUID
+	StaticSitePrimary         bool
 	StaticSiteDirectory       string `gorm:"->"`
 	StaticSiteResponseHeaders string `gorm:"->"`
 	CreatedAt                 time.Time

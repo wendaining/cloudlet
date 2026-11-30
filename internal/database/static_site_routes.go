@@ -31,7 +31,7 @@ func (s *Store) ActivateStaticSiteVersion(ctx context.Context, projectID string,
 		}
 		resource := siteID.String()
 		var active ProjectRoute
-		err := tx.Where("project_id = ? AND resource = ? AND static_site_version_id IS NOT NULL", projectID, resource).Take(&active).Error
+		err := tx.Where("project_id = ? AND resource = ? AND static_site_primary", projectID, resource).Take(&active).Error
 		switch {
 		case err == nil:
 			if *active.StaticSiteVersionID == versionID && active.Host == host {
@@ -41,20 +41,8 @@ func (s *Store) ActivateStaticSiteVersion(ctx context.Context, projectID string,
 		case !errors.Is(err, gorm.ErrRecordNotFound):
 			return fmt.Errorf("find publication for static site %s: %w", siteID, err)
 		}
-		var conflict bool
-		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM project_routes
-			WHERE host = ? AND (project_id <> ? OR path_prefix = '/'))`, host, projectID).Row().Scan(&conflict); err != nil {
-			return fmt.Errorf("check static site hostname %q: %w", host, err)
-		}
-		if conflict {
-			return ErrRouteConflict
-		}
-		route := ProjectRoute{
-			ID: uuid.NewString(), ProjectID: projectID, Resource: resource,
-			Host: host, PathPrefix: "/", StaticSiteVersionID: &versionID,
-		}
-		if err := tx.Create(&route).Error; err != nil {
-			return routeWriteError("activate static site route", err)
+		if err := createStaticSiteRoute(tx, projectID, resource, versionID, host, true); err != nil {
+			return err
 		}
 		if err := tx.Raw("UPDATE route_snapshot SET version = version + 1 WHERE id = 1 RETURNING version").Row().Scan(&snapshot); err != nil {
 			return fmt.Errorf("advance static site route snapshot: %w", err)
@@ -65,4 +53,23 @@ func (s *Store) ActivateStaticSiteVersion(ctx context.Context, projectID string,
 		return 0, fmt.Errorf("activate static site version %s at %q: %w", versionID, host, err)
 	}
 	return snapshot, nil
+}
+
+func createStaticSiteRoute(tx *gorm.DB, projectID, resource string, versionID uuid.UUID, host string, primary bool) error {
+	var conflict bool
+	if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM project_routes
+		WHERE host = ? AND (project_id <> ? OR path_prefix = '/'))`, host, projectID).Row().Scan(&conflict); err != nil {
+		return fmt.Errorf("check static site hostname %q: %w", host, err)
+	}
+	if conflict {
+		return ErrRouteConflict
+	}
+	route := ProjectRoute{
+		ID: uuid.NewString(), ProjectID: projectID, Resource: resource,
+		Host: host, PathPrefix: "/", StaticSiteVersionID: &versionID, StaticSitePrimary: primary,
+	}
+	if err := tx.Create(&route).Error; err != nil {
+		return routeWriteError("activate static site route", err)
+	}
+	return nil
 }

@@ -35,15 +35,8 @@ func (h *handler) PublishStaticSiteVersion(c *gin.Context, projectID, siteName, 
 		c.JSON(http.StatusNotFound, apigen.Error{Message: "站点版本不存在"})
 		return
 	}
-	var body apigen.StaticSitePublicationRequest
-	var trailing json.RawMessage
-	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 4096))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil {
-		c.JSON(http.StatusBadRequest, apigen.Error{Message: "站点发布请求格式无效"})
-		return
-	}
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+	hostname, err := decodeStaticSiteHostname(http.MaxBytesReader(c.Writer, c.Request.Body, 4096))
+	if err != nil {
 		c.JSON(http.StatusBadRequest, apigen.Error{Message: "站点发布请求格式无效"})
 		return
 	}
@@ -51,7 +44,7 @@ func (h *handler) PublishStaticSiteVersion(c *gin.Context, projectID, siteName, 
 	if !ok {
 		return
 	}
-	version, hostname, err := h.sites.Publish(c.Request.Context(), h.siteRoutes, projectID, siteName, id, body.Hostname)
+	version, hostname, err := h.sites.Publish(c.Request.Context(), h.siteRoutes, projectID, siteName, id, hostname)
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound), errors.Is(err, staticdeploy.ErrInvalidSiteName):
 		c.JSON(http.StatusNotFound, apigen.Error{Message: "站点版本不存在"})
@@ -75,6 +68,20 @@ func (h *handler) PublishStaticSiteVersion(c *gin.Context, projectID, siteName, 
 		}
 		h.failure(c, err)
 	}
+}
+
+func decodeStaticSiteHostname(reader io.Reader) (string, error) {
+	var body apigen.StaticSitePublicationRequest
+	decoder := json.NewDecoder(reader)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil {
+		return "", err
+	}
+	var trailing json.RawMessage
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return "", errors.New("unexpected data after static site hostname")
+	}
+	return body.Hostname, nil
 }
 
 func staticSiteGatewayURL(hostname, port string) string {

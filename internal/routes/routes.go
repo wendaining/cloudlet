@@ -117,6 +117,23 @@ func (p *Publisher) SwitchStaticSite(ctx context.Context, projectID string, vers
 	return publication, nil
 }
 
+// UpdateStaticSiteDomain applies a single site domain change to the gateway.
+func (p *Publisher) UpdateStaticSiteDomain(ctx context.Context, projectID, name, hostname string, attach bool) (database.StaticSiteDomain, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if attach && p.ReservedHost(hostname) {
+		return database.StaticSiteDomain{}, fmt.Errorf("add static site host %q: reserved by startup configuration: %w", hostname, database.ErrRouteConflict)
+	}
+	domain, snapshot, err := p.store.UpdateStaticSiteDomain(ctx, projectID, name, hostname, attach)
+	if err != nil {
+		return database.StaticSiteDomain{}, err
+	}
+	if _, err := p.syncLocked(ctx, snapshot); err != nil {
+		return database.StaticSiteDomain{}, &SyncError{Version: snapshot, Err: err}
+	}
+	return domain, nil
+}
+
 // UnpublishStaticSite removes the site's public routes and applies the committed snapshot.
 func (p *Publisher) UnpublishStaticSite(ctx context.Context, projectID, name string) error {
 	p.mu.Lock()

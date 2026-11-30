@@ -27,7 +27,7 @@ func (s *Store) StaticSitePublication(ctx context.Context, projectID, name strin
         SELECT sites.id, routes.static_site_version_id, routes.host, routes.updated_at
         FROM static_sites AS sites
         JOIN project_routes AS routes ON routes.project_id = sites.project_id AND routes.resource = sites.id::text
-        WHERE sites.project_id = ? AND sites.name = ? AND routes.static_site_version_id IS NOT NULL`,
+        WHERE sites.project_id = ? AND sites.name = ? AND routes.static_site_primary`,
 		projectID, name).Row().Scan(&publication.SiteID, &publication.VersionID, &publication.Host, &publication.Revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return StaticSitePublication{}, gorm.ErrRecordNotFound
@@ -38,7 +38,7 @@ func (s *Store) StaticSitePublication(ctx context.Context, projectID, name strin
 	return publication, nil
 }
 
-// SwitchStaticSiteVersion changes only the active version on the existing route.
+// SwitchStaticSiteVersion changes the active version on every domain of the site.
 func (s *Store) SwitchStaticSiteVersion(ctx context.Context, projectID string, siteID, versionID uuid.UUID, expectedRevision time.Time) (StaticSitePublication, int64, error) {
 	var publication StaticSitePublication
 	var snapshot int64
@@ -47,7 +47,7 @@ func (s *Store) SwitchStaticSiteVersion(ctx context.Context, projectID string, s
 			return fmt.Errorf("lock static site route snapshot: %w", err)
 		}
 		var active ProjectRoute
-		if err := tx.Where("project_id = ? AND resource = ? AND static_site_version_id IS NOT NULL", projectID, siteID.String()).Take(&active).Error; err != nil {
+		if err := tx.Where("project_id = ? AND resource = ? AND static_site_primary", projectID, siteID.String()).Take(&active).Error; err != nil {
 			return fmt.Errorf("find active static site route: %w", err)
 		}
 		publication = StaticSitePublication{SiteID: siteID, VersionID: *active.StaticSiteVersionID, Host: active.Host, Revision: active.UpdatedAt}
@@ -60,9 +60,10 @@ func (s *Store) SwitchStaticSiteVersion(ctx context.Context, projectID string, s
 		// PostgreSQL stores microsecond precision. Every successful change
 		// advances the revision, even if the clock repeats or moves backwards.
 		err := tx.Raw(`UPDATE project_routes
-            SET static_site_version_id = ?, updated_at = GREATEST(clock_timestamp(), updated_at + INTERVAL '1 microsecond')
-            WHERE id = ? AND EXISTS (SELECT 1 FROM static_site_versions WHERE id = ? AND site_id = ?)
-            RETURNING updated_at`, versionID, active.ID, versionID, siteID).Row().Scan(&publication.Revision)
+            SET static_site_version_id = ?, updated_at = GREATEST(statement_timestamp(), CAST(? AS timestamptz) + INTERVAL '1 microsecond')
+            WHERE project_id = ? AND resource = ? AND static_site_version_id IS NOT NULL
+              AND EXISTS (SELECT 1 FROM static_site_versions WHERE id = ? AND site_id = ?)
+            RETURNING updated_at`, versionID, active.UpdatedAt, projectID, siteID.String(), versionID, siteID).Row().Scan(&publication.Revision)
 		if errors.Is(err, sql.ErrNoRows) {
 			return gorm.ErrRecordNotFound
 		}
