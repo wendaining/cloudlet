@@ -37,11 +37,11 @@ const s3RotatedSecretKey = "fixture-rotated-secret"
 
 func integrationS3(t *testing.T, ctx context.Context, options ...testcontainers.ContainerCustomizer) (string, string, *s3.Client) {
 	t.Helper()
-	endpoint, certificate, admin, _ := integrationS3Container(t, ctx)
+	endpoint, certificate, admin, _ := integrationS3Container(t, ctx, options...)
 	return endpoint, certificate, admin
 }
 
-func integrationS3Container(t *testing.T, ctx context.Context) (string, string, *s3.Client, testcontainers.Container) {
+func integrationS3Container(t *testing.T, ctx context.Context, options ...testcontainers.ContainerCustomizer) (string, string, *s3.Client, testcontainers.Container) {
 	t.Helper()
 	const image = "chrislusf/seaweedfs:3.97@sha256:bb05d66d2963b1cc48073190781c3dd29e2c4c88a2ae2986bf58e38c86d89c6e"
 	const adminAccess, adminSecret = "fixture-admin-key", "fixture-admin-secret"
