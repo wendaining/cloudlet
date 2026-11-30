@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/wendaining/cloudlet/internal/operations"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -170,6 +171,26 @@ func (s *Store) ContainerResult(ctx context.Context, projectID, containerID uuid
 		return Container{}, ContainerExecution{}, err
 	}
 	return s.containerExecution(ctx, container)
+}
+
+// LatestContainerOperation reads the most recent operation of one container.
+// Creation operations are keyed by the container name while stop, restart and
+// delete operations are keyed by the container identifier, so both forms are
+// matched. Operations of other containers and other projects are ignored.
+func (s *Store) LatestContainerOperation(ctx context.Context, container Container) (operations.Operation, error) {
+	if container.ProjectID == uuid.Nil || container.ID == uuid.Nil || container.Name == "" {
+		return operations.Operation{}, fmt.Errorf("读取容器最近操作需要项目、容器标识和名称: %w", fs.ErrInvalid)
+	}
+	var op operations.Operation
+	err := s.DB.WithContext(ctx).
+		Where("project_id = ? AND (action = ? OR split_part(action, ':', 2) = ?)",
+			container.ProjectID, "container.create:"+container.Name, container.ID.String()).
+		Order("created_at DESC, id DESC").
+		Take(&op).Error
+	if err != nil {
+		return operations.Operation{}, fmt.Errorf("读取容器 %s 的最近操作: %w", container.ID, err)
+	}
+	return op, nil
 }
 
 // ContainerByName reads one container and its active or latest execution by

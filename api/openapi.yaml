@@ -2837,6 +2837,7 @@ components:
         operation_id:
           type: string
           format: uuid
+          description: 容器最近一次操作标识，取创建、停止或再次启动中最新的一项。
         name:
           type: string
         image:
@@ -2887,15 +2888,20 @@ components:
           type: string
         execution_state:
           type: string
-          description: 实际执行状态，取值为 pending、running、stopped 或 failed。
+          description: 已记录的执行状态，取值为 pending、running、stopped 或 failed。
+        actual_state:
+          type: string
+          description: 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。执行尚未创建 Docker 容器或容器已被删除时为 absent。查询详情时返回；创建、停止和再次启动的响应在无法确认时省略该字段。
         docker_container_id:
           type: string
         target:
           type: string
         operation_phase:
           type: string
+          description: 最近一次操作所处的阶段。
         operation_outcome:
           type: string
+          description: 最近一次操作的结果。
         generation:
           type: integer
           format: int64

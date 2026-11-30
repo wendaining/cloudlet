@@ -2,12 +2,14 @@ package containerpublish
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/wendaining/cloudlet/internal/containers"
 )
 
@@ -138,5 +140,42 @@ func TestAcceptedStatuses(t *testing.T) {
 	statuses := acceptedStatuses()
 	if len(statuses) != 200 || statuses[0] != 200 || statuses[len(statuses)-1] != 399 {
 		t.Fatalf("statuses = %v", statuses)
+	}
+}
+
+func TestGetRejectsMissingContainerIdentity(t *testing.T) {
+	service := &Service{}
+	if _, err := service.Get(t.Context(), uuid.Nil, uuid.New()); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("missing project = %v", err)
+	}
+	if _, err := service.Get(t.Context(), uuid.New(), uuid.Nil); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("missing container = %v", err)
+	}
+}
+
+func TestObservationStateReportsDockerState(t *testing.T) {
+	engineFailure := errors.New("docker engine unavailable")
+	tests := map[string]struct {
+		observation containers.Observation
+		err         error
+		want        string
+		wantErr     error
+	}{
+		"running container": {observation: containers.Observation{Status: ActualStateRunning}, want: ActualStateRunning},
+		"exited container":  {observation: containers.Observation{Status: ActualStateExited}, want: ActualStateExited},
+		"missing container": {err: fmt.Errorf("inspect container: %w", containers.ErrNotFound), want: ActualStateAbsent},
+		"foreign container": {err: fmt.Errorf("inspect container: %w", containers.ErrNotOwned), wantErr: containers.ErrNotOwned},
+		"engine failure":    {err: engineFailure, wantErr: ErrObserveUnavailable},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			state, err := observationState(test.observation, test.err)
+			if !errors.Is(err, test.wantErr) {
+				t.Fatalf("error = %v, want %v", err, test.wantErr)
+			}
+			if state != test.want {
+				t.Fatalf("state = %q, want %q", state, test.want)
+			}
+		})
 	}
 }

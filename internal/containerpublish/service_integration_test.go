@@ -665,6 +665,23 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatal("container port 8080/tcp was not published")
 	}
 
+	// 详情查询把已保存的配置、最近操作与 Docker 观测到的实际状态一起返回。
+	_, detailBody := request(viewer, http.MethodGet, itemPath(project.ID, created.Id), "", nil, http.StatusOK)
+	detail := decode(detailBody)
+	if detail.ActualState == nil || *detail.ActualState != "running" {
+		t.Fatalf("actual state of a running container = %v", detail.ActualState)
+	}
+	if detail.ExecutionState != "running" || detail.OperationId != created.OperationId || detail.OperationOutcome != "succeeded" {
+		t.Fatalf("detail execution and operation = %+v", detail)
+	}
+	if detail.ImageDigest != created.ImageDigest || detail.CpuMillis != inspect.Container.HostConfig.NanoCPUs/1_000_000 ||
+		detail.MemoryBytes != inspect.Container.HostConfig.Memory {
+		t.Fatalf("detail configuration does not match docker inspect: %+v", detail)
+	}
+	if inspect.Container.HostConfig.PidsLimit == nil || detail.Pids != *inspect.Container.HostConfig.PidsLimit {
+		t.Fatalf("detail process limit does not match docker inspect: %+v", detail)
+	}
+
 	publicClient := &http.Client{Timeout: 10 * time.Second}
 	t.Cleanup(publicClient.CloseIdleConnections)
 	getPublic := func(host string) {
@@ -978,6 +995,17 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 
 	stopPath := itemPath(project.ID, created.Id) + "/stop"
 	restartPath := itemPath(project.ID, created.Id) + "/restart"
+	// 被拒绝的生命周期请求留下确定的失败操作，详情不会返回停在进行中的操作。
+	_, restartConflictBody := request(owner, http.MethodPost, restartPath, "web-restart-rejected", nil, http.StatusConflict)
+	_, rejectedBody := request(viewer, http.MethodGet, itemPath(project.ID, created.Id), "", nil, http.StatusOK)
+	rejectedRestart := decode(rejectedBody)
+	if rejectedRestart.OperationOutcome != "failed" || rejectedRestart.OperationId == created.OperationId {
+		t.Fatalf("detail after a rejected restart = %+v", rejectedRestart)
+	}
+	_, replayBody := request(owner, http.MethodPost, restartPath, "web-restart-rejected", nil, http.StatusConflict)
+	if string(replayBody) != string(restartConflictBody) {
+		t.Fatalf("rejected restart replay = %s, want %s", replayBody, restartConflictBody)
+	}
 	request(viewer, http.MethodPost, stopPath, "viewer-stop", nil, http.StatusForbidden)
 	request(outsider, http.MethodPost, stopPath, "outsider-stop", nil, http.StatusNotFound)
 	request(owner, http.MethodPost, stopPath, "", nil, http.StatusBadRequest)
@@ -985,6 +1013,12 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	stopped := decode(data)
 	if stopped.State != "stopped" || stopped.ExecutionState != "stopped" || stopped.Target != "" {
 		t.Fatalf("stopped container: %+v", stopped)
+	}
+	if stopped.ActualState == nil || *stopped.ActualState != "absent" {
+		t.Fatalf("stopped container actual state = %v", stopped.ActualState)
+	}
+	if stopped.OperationId == created.OperationId {
+		t.Fatal("stop response reported the creation operation")
 	}
 	if status := publicStatus("container.localhost"); status != http.StatusNotFound {
 		t.Fatalf("stopped container public status = %d", status)
@@ -1007,12 +1041,24 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	if decode(data).State != "stopped" {
 		t.Fatal("idempotent stop did not return the stopped state")
 	}
+	_, data = request(viewer, http.MethodGet, itemPath(project.ID, created.Id), "", nil, http.StatusOK)
+	afterStop := decode(data)
+	if afterStop.State != "stopped" {
+		t.Fatal("stopped container is not readable")
+	}
+	if afterStop.OperationId != stopped.OperationId || afterStop.OperationOutcome != "succeeded" {
+		t.Fatalf("detail after stop = %s/%s, want the stop operation", afterStop.OperationId, afterStop.OperationOutcome)
+	}
+	if afterStop.ActualState == nil || *afterStop.ActualState != "absent" {
+		t.Fatalf("actual state after stop = %v", afterStop.ActualState)
+	}
 	differentVolume := valid
 	differentVolume.DataVolume = &containerpublish.DataVolumeRequest{MountPath: "/other", Directory: "state"}
 	request(owner, http.MethodPost, path, "web-volume-change", differentVolume, http.StatusConflict)
+	// 被拒绝的创建尝试同样属于该容器，详情返回这条最新操作。
 	_, data = request(viewer, http.MethodGet, itemPath(project.ID, created.Id), "", nil, http.StatusOK)
-	if decode(data).State != "stopped" {
-		t.Fatal("stopped container is not readable")
+	if rejected := decode(data); rejected.State != "stopped" || rejected.OperationId == afterStop.OperationId || rejected.OperationOutcome != "failed" {
+		t.Fatalf("detail after a rejected creation = %+v", rejected)
 	}
 
 	request(viewer, http.MethodPost, restartPath, "viewer-restart", nil, http.StatusForbidden)
@@ -1020,6 +1066,12 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	restarted := decode(data)
 	if restarted.State != "active" || restarted.ExecutionState != "running" || restarted.Generation != 2 {
 		t.Fatalf("restarted container: %+v", restarted)
+	}
+	if restarted.ActualState == nil || *restarted.ActualState != "running" {
+		t.Fatalf("restarted container actual state = %v", restarted.ActualState)
+	}
+	if restarted.OperationId == stopped.OperationId {
+		t.Fatal("restart response reported the stop operation")
 	}
 	if restarted.DockerContainerId == "" || restarted.DockerContainerId == created.DockerContainerId {
 		t.Fatalf("restart Docker container = %q, want a new container", restarted.DockerContainerId)
@@ -1039,6 +1091,19 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	}
 	if usage.Used != (capacity.Resources{CPUMillis: 500, MemoryBytes: 128 << 20, Instances: 1}) {
 		t.Fatalf("restarted container capacity = %+v", usage.Used)
+	}
+
+	// 平台外部停止容器后，详情查询报告 Docker 的实际状态，已记录状态保持不变。
+	if output, err := exec.CommandContext(ctx, "docker", "stop", restarted.DockerContainerId).CombinedOutput(); err != nil {
+		t.Fatalf("stop container outside the platform: %v\n%s", err, output)
+	}
+	_, data = request(viewer, http.MethodGet, itemPath(project.ID, created.Id), "", nil, http.StatusOK)
+	observed := decode(data)
+	if observed.ActualState == nil || *observed.ActualState != "exited" {
+		t.Fatalf("actual state after an external stop = %v", observed.ActualState)
+	}
+	if observed.State != "active" || observed.ExecutionState != "running" {
+		t.Fatalf("external stop changed the recorded state: %+v", observed)
 	}
 
 	request(viewer, http.MethodDelete, itemPath(project.ID, created.Id), "viewer-delete", nil, http.StatusForbidden)

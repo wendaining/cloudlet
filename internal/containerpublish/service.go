@@ -50,6 +50,21 @@ const (
 	containerPIDs      = 256
 	containerOpenFiles = 1024
 	healthInterval     = 100 * time.Millisecond
+	observeTimeout     = 5 * time.Second
+)
+
+// Actual container states reported by the detail query. The first seven values
+// are the Docker Engine status of the execution's container; Absent means no
+// Docker container exists for the execution.
+const (
+	ActualStateCreated    = "created"
+	ActualStateRunning    = "running"
+	ActualStatePaused     = "paused"
+	ActualStateRestarting = "restarting"
+	ActualStateRemoving   = "removing"
+	ActualStateExited     = "exited"
+	ActualStateDead       = "dead"
+	ActualStateAbsent     = "absent"
 )
 
 var (
@@ -61,6 +76,7 @@ var (
 	ErrLifecycleFailed       = errors.New("容器生命周期操作失败")
 	ErrRuntimeStop           = errors.New("容器执行停止失败")
 	ErrDataVolumeMissing     = errors.New("容器数据卷不存在")
+	ErrObserveUnavailable    = errors.New("容器实际状态不可用")
 )
 
 // RecordedFailure returns a failure that happened before a container execution
@@ -72,6 +88,16 @@ type RecordedFailure struct {
 func (e *RecordedFailure) Error() string { return e.Failure }
 
 func (e *RecordedFailure) Unwrap() error { return ErrRecordedFailure }
+
+// RecordedLifecycleFailure replays a lifecycle request that was rejected before
+// it ran. The original message is preserved.
+type RecordedLifecycleFailure struct {
+	Failure string
+}
+
+func (e *RecordedLifecycleFailure) Error() string { return e.Failure }
+
+func (e *RecordedLifecycleFailure) Unwrap() error { return ErrLifecycleFailed }
 
 // DataVolumeRequest declares one writable data volume for the container.
 type DataVolumeRequest struct {
@@ -211,11 +237,15 @@ func acceptedStatuses() []int {
 	return statuses
 }
 
-// Result is the durable container state returned by Create and Get.
+// Result is the durable container state returned by the lifecycle operations.
+// Operation is the most recent operation of the container. ActualState is the
+// Docker status observed while describing the container; lifecycle responses
+// set it only when the operation itself confirmed the runtime state.
 type Result struct {
-	Container database.Container
-	Execution database.ContainerExecution
-	Operation operations.Operation
+	Container   database.Container
+	Execution   database.ContainerExecution
+	Operation   operations.Operation
+	ActualState string
 }
 
 type Service struct {
@@ -359,13 +389,65 @@ func (s *Service) monitorController() {
 	}
 }
 
+// Get describes one container: its immutable configuration, the current or
+// latest execution, the most recent operation of the container and the actual
+// state observed from Docker Engine. Docker is inspected after the project and
+// container identity are read from PostgreSQL, so a container of another
+// project is not found and an execution without a Docker container reports
+// Absent.
 func (s *Service) Get(ctx context.Context, projectID, containerID uuid.UUID) (Result, error) {
+	if projectID == uuid.Nil || containerID == uuid.Nil {
+		return Result{}, fmt.Errorf("查询容器需要项目与容器标识: %w", fs.ErrInvalid)
+	}
 	container, execution, err := s.store.ContainerResult(ctx, projectID, containerID)
 	if err != nil {
 		return Result{}, err
 	}
-	op, err := s.operations.Get(ctx, projectID, execution.OperationID)
-	return Result{Container: container, Execution: execution, Operation: op}, err
+	op, err := s.store.LatestContainerOperation(ctx, container)
+	if err != nil {
+		return Result{}, err
+	}
+	result := Result{Container: container, Execution: execution, Operation: op}
+	actual, err := s.observe(ctx, result)
+	if err != nil {
+		return Result{}, err
+	}
+	result.ActualState = actual
+	return result, nil
+}
+
+// observe returns the Docker status of the result's execution container.
+func (s *Service) observe(ctx context.Context, result Result) (string, error) {
+	if result.Execution.DockerContainerID == "" {
+		return ActualStateAbsent, nil
+	}
+	if s.containers == nil {
+		return "", fmt.Errorf("观测容器 %s 需要容器执行环境: %w", result.Execution.ID, fs.ErrInvalid)
+	}
+	ctx, cancel := context.WithTimeout(ctx, observeTimeout)
+	defer cancel()
+	observation, err := s.containers.Observe(ctx, s.ownership(result), result.Execution.DockerContainerID)
+	state, stateErr := observationState(observation, err)
+	if stateErr != nil {
+		return "", fmt.Errorf("观测容器 %s: %w", result.Execution.ID, stateErr)
+	}
+	return state, nil
+}
+
+// observationState reports the actual state of one Docker observation. A
+// container Docker no longer knows is absent; an ownership mismatch and an
+// engine failure stay errors so the caller never reports a state it did not
+// observe.
+func observationState(observation containers.Observation, err error) (string, error) {
+	switch {
+	case errors.Is(err, containers.ErrNotFound):
+		return ActualStateAbsent, nil
+	case errors.Is(err, containers.ErrNotOwned):
+		return "", fmt.Errorf("%w: %w", containers.ErrNotOwned, err)
+	case err != nil:
+		return "", fmt.Errorf("%w: %w", ErrObserveUnavailable, err)
+	}
+	return observation.Status, nil
 }
 
 // Create admits and starts one real container, waits for its HTTP readiness and
@@ -570,6 +652,7 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 	activated = true
 	result.Container.State, result.Execution.State = "active", "running"
 	result.Execution.Target = target
+	result.ActualState = ActualStateRunning
 	err = s.finish(ctx, &result)
 	return result, true, err
 }
@@ -680,13 +763,13 @@ func (s *Service) Stop(ctx context.Context, projectID, containerID uuid.UUID, ke
 		return result, nil
 	}
 	if op.Outcome == operations.Failed {
-		return result, fmt.Errorf("%w: %s", ErrLifecycleFailed, container.Failure)
+		return result, s.lifecycleFailure(ctx, op, container.Failure)
 	}
 	if container.State == "pending" {
-		return result, database.ErrContainerPublicationPending
+		return result, s.rejectLifecycle(ctx, &result, database.ErrContainerPublicationPending)
 	}
 	if container.State != "active" && container.State != "stopped" && container.State != "failed" {
-		return result, fmt.Errorf("%w: %s", ErrLifecycleState, container.State)
+		return result, s.rejectLifecycle(ctx, &result, fmt.Errorf("%w: %s", ErrLifecycleState, container.State))
 	}
 	if result.Operation.Phase == operations.Received {
 		if err = s.advance(ctx, &result, operations.Progress{Phase: operations.Preparing, Outcome: operations.InProgress}); err != nil {
@@ -733,14 +816,14 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 		return result, nil
 	}
 	if op.Outcome == operations.Failed {
-		return result, fmt.Errorf("%w: %s", ErrLifecycleFailed, container.Failure)
+		return result, s.lifecycleFailure(ctx, op, container.Failure)
 	}
 	if container.State == "pending" {
-		return result, database.ErrContainerPublicationPending
+		return result, s.rejectLifecycle(ctx, &result, database.ErrContainerPublicationPending)
 	}
 	if container.State == "active" {
 		if fresh {
-			return result, database.ErrContainerAlreadyActive
+			return result, s.rejectLifecycle(ctx, &result, database.ErrContainerAlreadyActive)
 		}
 		if result.Operation.Outcome == operations.InProgress {
 			err = s.finish(ctx, &result)
@@ -748,7 +831,7 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 		return result, err
 	}
 	if container.State != "stopped" && container.State != "failed" {
-		return result, fmt.Errorf("%w: %s", ErrLifecycleState, container.State)
+		return result, s.rejectLifecycle(ctx, &result, fmt.Errorf("%w: %s", ErrLifecycleState, container.State))
 	}
 	if !fresh {
 		_, prior, priorErr := s.store.ContainerByOperation(ctx, projectID, op.ID)
@@ -904,6 +987,7 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 	activated = true
 	result.Container.State, result.Execution.State = "active", "running"
 	result.Execution.Target = target
+	result.ActualState = ActualStateRunning
 	err = s.finish(ctx, &result)
 	return result, err
 }
@@ -932,6 +1016,11 @@ func (s *Service) Delete(ctx context.Context, projectID, containerID uuid.UUID, 
 		return nil
 	}
 	if !fresh && op.Outcome == operations.Failed {
+		if failure, found, lookupErr := s.store.ContainerOperationFailure(ctx, projectID, op.ID); lookupErr != nil {
+			return lookupErr
+		} else if found {
+			return &RecordedLifecycleFailure{Failure: failure}
+		}
 		return gorm.ErrRecordNotFound
 	}
 	container, execution, err := s.store.ContainerResult(ctx, projectID, containerID)
@@ -953,7 +1042,7 @@ func (s *Service) Delete(ctx context.Context, projectID, containerID uuid.UUID, 
 	}
 	result.Container, result.Execution = container, execution
 	if container.State == "pending" {
-		return database.ErrContainerPublicationPending
+		return s.rejectLifecycle(ctx, &result, database.ErrContainerPublicationPending)
 	}
 	if result.Operation.Phase == operations.Received {
 		if err = s.advance(ctx, &result, operations.Progress{Phase: operations.Preparing, Outcome: operations.InProgress}); err != nil {
@@ -995,6 +1084,40 @@ func (s *Service) registerLifecycle(ctx context.Context, projectID, containerID 
 	})
 }
 
+// rejectLifecycle records a definite failed outcome for a lifecycle request the
+// current container state does not allow. The request never runs, so leaving the
+// registered operation in progress would make the container detail query report
+// an operation that cannot finish. The first recorded cause is kept, so the
+// same idempotency key returns the same rejection.
+func (s *Service) rejectLifecycle(ctx context.Context, result *Result, cause error) error {
+	if result.Operation.Outcome == operations.Failed {
+		return s.lifecycleFailure(ctx, result.Operation, "")
+	}
+	if err := s.store.RecordContainerOperationFailure(ctx, result.Operation.ProjectID, result.Operation.ID, cause); err != nil {
+		return errors.Join(cause, err)
+	}
+	if err := s.advance(ctx, result, operations.Progress{Phase: result.Operation.Phase, Outcome: operations.Failed}); err != nil {
+		return errors.Join(cause, err)
+	}
+	return cause
+}
+
+// lifecycleFailure replays the recorded rejection or runtime failure of one
+// lifecycle operation. A rejection keeps its original message.
+func (s *Service) lifecycleFailure(ctx context.Context, op operations.Operation, fallback string) error {
+	failure, found, err := s.store.ContainerOperationFailure(ctx, op.ProjectID, op.ID)
+	if err != nil {
+		return errors.Join(ErrLifecycleFailed, err)
+	}
+	if found {
+		return &RecordedLifecycleFailure{Failure: failure}
+	}
+	if fallback != "" {
+		return fmt.Errorf("%w: %s", ErrLifecycleFailed, fallback)
+	}
+	return ErrLifecycleFailed
+}
+
 func (s *Service) stopContainer(ctx context.Context, result *Result) error {
 	if result.Execution.State == "pending" {
 		return database.ErrContainerPublicationPending
@@ -1017,6 +1140,7 @@ func (s *Service) stopContainer(ctx context.Context, result *Result) error {
 	result.Container.ActiveExecutionID = nil
 	result.Execution.State, result.Execution.Failure = "stopped", ""
 	result.Execution.Target = ""
+	result.ActualState = ActualStateAbsent
 	return nil
 }
 
