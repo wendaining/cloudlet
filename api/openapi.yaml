@@ -2771,7 +2771,6 @@ components:
       additionalProperties: false
       required:
         - mount_path
-        - directory
       properties:
         mount_path:
           type: string
@@ -2781,13 +2780,23 @@ components:
         directory:
           type: string
           maxLength: 255
-          description: 平台在卷内初始化并交给运行用户所有的单段目录名。实际可写路径为 mount_path/directory。
+          description: 可写卷必填。平台在卷内初始化并交给运行用户所有的单段目录名，实际可写路径为 mount_path/directory。只读卷不接受该字段，源目录由源容器声明。
+        read_only:
+          type: boolean
+          default: false
+          description: 为 true 时以只读方式挂载同项目源容器已有的可写数据卷。
+        source_container:
+          type: string
+          maxLength: 63
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          description: 只读卷必填，指定同项目内拥有可写数据卷的源容器名称。源容器目录会以只读子路径挂载到 mount_path，客户端不能指定卷名或目录。
     ContainerDataVolume:
       type: object
       required:
         - name
         - mount_path
         - directory
+        - read_only
       properties:
         name:
           type: string
@@ -2795,6 +2804,13 @@ components:
           type: string
         directory:
           type: string
+          description: 卷内目录。可写卷为平台初始化并交给运行用户的目录；只读卷为源容器声明的目录。
+        read_only:
+          type: boolean
+          description: 为 true 时该执行只读挂载源容器的卷，不占用独占写入。
+        source_container:
+          type: string
+          description: 只读卷的源容器名称；可写卷省略。
     Container:
       type: object
       required:

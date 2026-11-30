@@ -51,8 +51,12 @@ func TestContainerRunningVolumeIsUnique(t *testing.T) {
 		return op
 	}
 	volumeName := "cloudlet-vol-unique-test"
-	execution := func(name, hostname string, op operations.Operation) (database.Container, database.ContainerExecution) {
+	execution := func(name, hostname string, op operations.Operation, readOnly bool) (database.Container, database.ContainerExecution) {
 		t.Helper()
+		source := ""
+		if readOnly {
+			source = "first"
+		}
 		container, execution, err := store.CreateContainerExecution(ctx, name, database.ContainerExecution{
 			ID: uuid.New(), ProjectID: projectID, OperationID: op.ID,
 			Image: "example.com/app@sha256:" + strings.Repeat("a", 64), ImageDigest: "sha256:" + strings.Repeat("a", 64),
@@ -60,17 +64,22 @@ func TestContainerRunningVolumeIsUnique(t *testing.T) {
 			PIDs: 64, OpenFiles: 128, UserName: "1000:1000", Command: []string{}, Env: []string{},
 			HealthPath: "/", HealthTimeoutMS: 1000,
 			VolumeName: volumeName, VolumeMountPath: "/data", VolumeDirectory: "state",
+			VolumeReadOnly: readOnly, VolumeSourceContainer: source,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return container, execution
 	}
-	first, firstExecution := execution("first", "first.localhost", register("first"))
+	first, firstExecution := execution("first", "first.localhost", register("first"), false)
 	if _, err := store.ActivateContainer(ctx, first, firstExecution, "http://127.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
-	second, secondExecution := execution("second", "second.localhost", register("second"))
+	reader, readerExecution := execution("reader", "reader.localhost", register("reader"), true)
+	if _, err := store.ActivateContainer(ctx, reader, readerExecution, "http://127.0.0.1:3"); err != nil {
+		t.Fatalf("read-only execution could not share the running volume: %v", err)
+	}
+	second, secondExecution := execution("second", "second.localhost", register("second"), false)
 	if _, err := store.ActivateContainer(ctx, second, secondExecution, "http://127.0.0.1:2"); err == nil {
 		t.Fatal("a second running execution acquired the same data volume")
 	}
@@ -80,6 +89,16 @@ func TestContainerRunningVolumeIsUnique(t *testing.T) {
 	}
 	if containerResult.State != "pending" || executionResult.State != "pending" {
 		t.Fatalf("second execution state = %s/%s, want pending/pending", containerResult.State, executionResult.State)
+	}
+	if _, _, err := store.CreateContainerExecution(ctx, "bad-reader", database.ContainerExecution{
+		ID: uuid.New(), ProjectID: projectID, OperationID: register("bad-reader").ID,
+		Image: "example.com/app@sha256:" + strings.Repeat("a", 64), ImageDigest: "sha256:" + strings.Repeat("a", 64),
+		Port: 8080, Hostname: "bad-reader.localhost", PathPrefix: "/", CPUMillis: 100, MemoryBytes: 64 << 20,
+		PIDs: 64, OpenFiles: 128, UserName: "1000:1000", Command: []string{}, Env: []string{},
+		HealthPath: "/", HealthTimeoutMS: 1000,
+		VolumeName: volumeName, VolumeMountPath: "/data", VolumeDirectory: "state", VolumeReadOnly: true,
+	}); err == nil {
+		t.Fatal("read-only execution without a source container was recorded")
 	}
 }
 

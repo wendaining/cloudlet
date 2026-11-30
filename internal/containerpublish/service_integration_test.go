@@ -628,6 +628,79 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	}
 	runInContainer(created.DockerContainerId, "printf cloudlet-volume > /data/state/note.txt")
 
+	// 只读卷共享源容器的目录，不取得独占写入；读取方重启后仍可读取原数据。
+	readerRequest := valid
+	readerRequest.Name, readerRequest.Hostname = "reader", "reader.localhost"
+	readerRequest.DataVolume = &containerpublish.DataVolumeRequest{
+		MountPath: "/read", ReadOnly: true, SourceContainer: created.Name,
+	}
+	_, readerData := request(owner, http.MethodPost, path, "reader-key", readerRequest, http.StatusCreated)
+	reader := decode(readerData)
+	if reader.DataVolume == nil || !reader.DataVolume.ReadOnly || reader.DataVolume.SourceContainer == nil ||
+		*reader.DataVolume.SourceContainer != created.Name {
+		t.Fatalf("read-only volume response = %+v", reader.DataVolume)
+	}
+	if reader.DataVolume.Name != created.DataVolume.Name || reader.DataVolume.Directory != created.DataVolume.Directory {
+		t.Fatalf("read-only volume identity = %+v, want %s/%s", reader.DataVolume, created.DataVolume.Name, created.DataVolume.Directory)
+	}
+	if got := runInContainer(reader.DockerContainerId, "cat /read/note.txt"); got != "cloudlet-volume" {
+		t.Fatalf("read-only volume content = %q", got)
+	}
+	if output, err := exec.CommandContext(ctx, "docker", "exec", reader.DockerContainerId, "sh", "-c", "printf changed > /read/note.txt").CombinedOutput(); err == nil {
+		t.Fatalf("write through read-only mount succeeded: %s", output)
+	}
+	if got := runInContainer(created.DockerContainerId, "cat /data/state/note.txt"); got != "cloudlet-volume" {
+		t.Fatalf("read-only write changed the source volume: %q", got)
+	}
+	readerInspect, err := docker.ContainerInspect(ctx, reader.DockerContainerId, client.ContainerInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readOnlyMount := false
+	for _, dataMount := range readerInspect.Container.Mounts {
+		if dataMount.Destination == "/read" {
+			readOnlyMount = !dataMount.RW
+		}
+	}
+	if !readOnlyMount {
+		t.Fatalf("read-only volume mount is not read-only: %+v", readerInspect.Container.Mounts)
+	}
+
+	missingSource := valid
+	missingSource.Name, missingSource.Hostname = "missing-reader", "missing-reader.localhost"
+	missingSource.DataVolume = &containerpublish.DataVolumeRequest{
+		MountPath: "/read", ReadOnly: true, SourceContainer: "missing",
+	}
+	request(owner, http.MethodPost, path, "missing-reader", missingSource, http.StatusUnprocessableEntity)
+
+	plainRequest := valid
+	plainRequest.Name, plainRequest.Hostname = "plain", "plain.localhost"
+	plainRequest.DataVolume = nil
+	_, plainData := request(owner, http.MethodPost, path, "plain-key", plainRequest, http.StatusCreated)
+	plain := decode(plainData)
+	noVolumeSource := valid
+	noVolumeSource.Name, noVolumeSource.Hostname = "no-volume-reader", "no-volume-reader.localhost"
+	noVolumeSource.DataVolume = &containerpublish.DataVolumeRequest{
+		MountPath: "/read", ReadOnly: true, SourceContainer: plain.Name,
+	}
+	request(owner, http.MethodPost, path, "no-volume-reader", noVolumeSource, http.StatusUnprocessableEntity)
+	request(owner, http.MethodDelete, itemPath(project.ID, plain.Id), "delete-plain", nil, http.StatusNoContent)
+
+	request(owner, http.MethodPost, itemPath(project.ID, reader.Id)+"/stop", "stop-reader", nil, http.StatusOK)
+	_, readerData = request(owner, http.MethodPost, itemPath(project.ID, reader.Id)+"/restart", "restart-reader", nil, http.StatusOK)
+	restartedReader := decode(readerData)
+	if restartedReader.DataVolume == nil || !restartedReader.DataVolume.ReadOnly ||
+		restartedReader.DataVolume.Name != created.DataVolume.Name {
+		t.Fatalf("restarted read-only volume = %+v", restartedReader.DataVolume)
+	}
+	if got := runInContainer(restartedReader.DockerContainerId, "cat /read/note.txt"); got != "cloudlet-volume" {
+		t.Fatalf("restarted read-only volume content = %q", got)
+	}
+	request(owner, http.MethodDelete, itemPath(project.ID, reader.Id), "delete-reader", nil, http.StatusNoContent)
+	if !volumeExists(created.DataVolume.Name) {
+		t.Fatal("deleting the read-only container removed the source volume")
+	}
+
 	inspect, err := docker.ContainerInspect(ctx, created.DockerContainerId, client.ContainerInspectOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -902,6 +975,12 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	crossProject := valid
+	crossProject.Name, crossProject.Hostname = "cross-reader", "cross-reader.localhost"
+	crossProject.DataVolume = &containerpublish.DataVolumeRequest{
+		MountPath: "/read", ReadOnly: true, SourceContainer: "web",
+	}
+	request(outsider, http.MethodPost, collectionPath(otherProject.ID), "cross-reader", crossProject, http.StatusUnprocessableEntity)
 	otherRequest := valid
 	otherRequest.Hostname = "isolated-container.localhost"
 	_, data = request(outsider, http.MethodPost, collectionPath(otherProject.ID), "project-b", otherRequest, http.StatusCreated)
@@ -910,6 +989,17 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatal("separate projects share an application data volume")
 	}
 	runInContainer(otherContainer.DockerContainerId, "test ! -e /data/state/note.txt && printf other-project > /data/state/note.txt")
+	otherReaderRequest := otherRequest
+	otherReaderRequest.Name, otherReaderRequest.Hostname = "other-reader", "other-reader.localhost"
+	otherReaderRequest.DataVolume = &containerpublish.DataVolumeRequest{
+		MountPath: "/read", ReadOnly: true, SourceContainer: otherContainer.Name,
+	}
+	_, data = request(outsider, http.MethodPost, collectionPath(otherProject.ID), "other-reader", otherReaderRequest, http.StatusCreated)
+	otherReader := decode(data)
+	if got := runInContainer(otherReader.DockerContainerId, "cat /read/note.txt"); got != "other-project" {
+		t.Fatalf("other project's read-only volume = %q, want its own data", got)
+	}
+	request(outsider, http.MethodDelete, itemPath(otherProject.ID, otherReader.Id), "delete-other-reader", nil, http.StatusNoContent)
 	if got := runInContainer(created.DockerContainerId, "cat /data/state/note.txt"); got != "cloudlet-volume" {
 		t.Fatalf("other project's write changed the original volume: %q", got)
 	}

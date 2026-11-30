@@ -54,6 +54,19 @@ func TestValidateRequestCanonicalizesHostAndImage(t *testing.T) {
 	}
 }
 
+func TestValidateRequestAcceptsReadOnlyVolume(t *testing.T) {
+	request := validRequest()
+	request.User = "pwuser"
+	request.DataVolume = &DataVolumeRequest{MountPath: "/read", ReadOnly: true, SourceContainer: "writer"}
+	normalized, err := ValidateRequest(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalized.DataVolume == nil || !normalized.DataVolume.ReadOnly || normalized.DataVolume.SourceContainer != "writer" {
+		t.Fatalf("read-only volume = %+v", normalized.DataVolume)
+	}
+}
+
 func TestValidateRequestRejectsInvalidInput(t *testing.T) {
 	tests := map[string]func(*Request){
 		"empty name":           func(r *Request) { r.Name = "" },
@@ -107,6 +120,30 @@ func TestValidateRequestRejectsInvalidInput(t *testing.T) {
 		"non numeric volume user": func(r *Request) {
 			r.User = "pwuser"
 			r.DataVolume = &DataVolumeRequest{MountPath: "/data", Directory: "state"}
+		},
+		"read-only volume without source": func(r *Request) {
+			r.DataVolume = &DataVolumeRequest{MountPath: "/read", ReadOnly: true}
+		},
+		"read-only volume with directory": func(r *Request) {
+			r.DataVolume = &DataVolumeRequest{MountPath: "/read", Directory: "state", ReadOnly: true, SourceContainer: "writer"}
+		},
+		"read-only volume from itself": func(r *Request) {
+			r.DataVolume = &DataVolumeRequest{MountPath: "/read", ReadOnly: true, SourceContainer: r.Name}
+		},
+		"read-only volume with invalid source": func(r *Request) {
+			r.DataVolume = &DataVolumeRequest{MountPath: "/read", ReadOnly: true, SourceContainer: "Writer"}
+		},
+		"read-only volume with long source": func(r *Request) {
+			r.DataVolume = &DataVolumeRequest{MountPath: "/read", ReadOnly: true, SourceContainer: strings.Repeat("a", 64)}
+		},
+		"read-only volume with invalid mount": func(r *Request) {
+			r.DataVolume = &DataVolumeRequest{MountPath: "read", ReadOnly: true, SourceContainer: "writer"}
+		},
+		"writable volume with source": func(r *Request) {
+			r.DataVolume = &DataVolumeRequest{MountPath: "/data", Directory: "state", SourceContainer: "writer"}
+		},
+		"writable volume without directory": func(r *Request) {
+			r.DataVolume = &DataVolumeRequest{MountPath: "/data"}
 		},
 	}
 	for name, change := range tests {

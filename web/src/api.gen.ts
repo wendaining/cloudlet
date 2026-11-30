@@ -1367,13 +1367,25 @@ export interface components {
         CreateDataVolumeRequest: {
             /** @description 数据卷在容器内的绝对挂载路径，不能是根路径。 */
             mount_path: string;
-            /** @description 平台在卷内初始化并交给运行用户所有的单段目录名。实际可写路径为 mount_path/directory。 */
-            directory: string;
+            /** @description 可写卷必填。平台在卷内初始化并交给运行用户所有的单段目录名，实际可写路径为 mount_path/directory。只读卷不接受该字段，源目录由源容器声明。 */
+            directory?: string;
+            /**
+             * @description 为 true 时以只读方式挂载同项目源容器已有的可写数据卷。
+             * @default false
+             */
+            read_only: boolean;
+            /** @description 只读卷必填，指定同项目内拥有可写数据卷的源容器名称。源容器目录会以只读子路径挂载到 mount_path，客户端不能指定卷名或目录。 */
+            source_container?: string;
         };
         ContainerDataVolume: {
             name: string;
             mount_path: string;
+            /** @description 卷内目录。可写卷为平台初始化并交给运行用户的目录；只读卷为源容器声明的目录。 */
             directory: string;
+            /** @description 为 true 时该执行只读挂载源容器的卷，不占用独占写入。 */
+            read_only: boolean;
+            /** @description 只读卷的源容器名称；可写卷省略。 */
+            source_container?: string;
         };
         Container: {
             /** Format: uuid */
