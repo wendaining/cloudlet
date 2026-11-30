@@ -89,6 +89,16 @@ func (e *RecordedFailure) Error() string { return e.Failure }
 
 func (e *RecordedFailure) Unwrap() error { return ErrRecordedFailure }
 
+// RecordedLifecycleFailure replays a lifecycle request that was rejected before
+// it ran. The original message is preserved.
+type RecordedLifecycleFailure struct {
+	Failure string
+}
+
+func (e *RecordedLifecycleFailure) Error() string { return e.Failure }
+
+func (e *RecordedLifecycleFailure) Unwrap() error { return ErrLifecycleFailed }
+
 // DataVolumeRequest declares one writable data volume for the container.
 type DataVolumeRequest struct {
 	MountPath string `json:"mount_path"`
@@ -753,13 +763,13 @@ func (s *Service) Stop(ctx context.Context, projectID, containerID uuid.UUID, ke
 		return result, nil
 	}
 	if op.Outcome == operations.Failed {
-		return result, fmt.Errorf("%w: %s", ErrLifecycleFailed, container.Failure)
+		return result, s.lifecycleFailure(ctx, op, container.Failure)
 	}
 	if container.State == "pending" {
-		return result, database.ErrContainerPublicationPending
+		return result, s.rejectLifecycle(ctx, &result, database.ErrContainerPublicationPending)
 	}
 	if container.State != "active" && container.State != "stopped" && container.State != "failed" {
-		return result, fmt.Errorf("%w: %s", ErrLifecycleState, container.State)
+		return result, s.rejectLifecycle(ctx, &result, fmt.Errorf("%w: %s", ErrLifecycleState, container.State))
 	}
 	if result.Operation.Phase == operations.Received {
 		if err = s.advance(ctx, &result, operations.Progress{Phase: operations.Preparing, Outcome: operations.InProgress}); err != nil {
@@ -806,14 +816,14 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 		return result, nil
 	}
 	if op.Outcome == operations.Failed {
-		return result, fmt.Errorf("%w: %s", ErrLifecycleFailed, container.Failure)
+		return result, s.lifecycleFailure(ctx, op, container.Failure)
 	}
 	if container.State == "pending" {
-		return result, database.ErrContainerPublicationPending
+		return result, s.rejectLifecycle(ctx, &result, database.ErrContainerPublicationPending)
 	}
 	if container.State == "active" {
 		if fresh {
-			return result, database.ErrContainerAlreadyActive
+			return result, s.rejectLifecycle(ctx, &result, database.ErrContainerAlreadyActive)
 		}
 		if result.Operation.Outcome == operations.InProgress {
 			err = s.finish(ctx, &result)
@@ -821,7 +831,7 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 		return result, err
 	}
 	if container.State != "stopped" && container.State != "failed" {
-		return result, fmt.Errorf("%w: %s", ErrLifecycleState, container.State)
+		return result, s.rejectLifecycle(ctx, &result, fmt.Errorf("%w: %s", ErrLifecycleState, container.State))
 	}
 	if !fresh {
 		_, prior, priorErr := s.store.ContainerByOperation(ctx, projectID, op.ID)
@@ -1006,6 +1016,11 @@ func (s *Service) Delete(ctx context.Context, projectID, containerID uuid.UUID, 
 		return nil
 	}
 	if !fresh && op.Outcome == operations.Failed {
+		if failure, found, lookupErr := s.store.ContainerOperationFailure(ctx, projectID, op.ID); lookupErr != nil {
+			return lookupErr
+		} else if found {
+			return &RecordedLifecycleFailure{Failure: failure}
+		}
 		return gorm.ErrRecordNotFound
 	}
 	container, execution, err := s.store.ContainerResult(ctx, projectID, containerID)
@@ -1027,7 +1042,7 @@ func (s *Service) Delete(ctx context.Context, projectID, containerID uuid.UUID, 
 	}
 	result.Container, result.Execution = container, execution
 	if container.State == "pending" {
-		return database.ErrContainerPublicationPending
+		return s.rejectLifecycle(ctx, &result, database.ErrContainerPublicationPending)
 	}
 	if result.Operation.Phase == operations.Received {
 		if err = s.advance(ctx, &result, operations.Progress{Phase: operations.Preparing, Outcome: operations.InProgress}); err != nil {
@@ -1067,6 +1082,40 @@ func (s *Service) registerLifecycle(ctx context.Context, projectID, containerID 
 		ProjectID: projectID, Action: action + ":" + containerID.String(),
 		IdempotencyKey: key, RequestFingerprint: containerID.String(),
 	})
+}
+
+// rejectLifecycle records a definite failed outcome for a lifecycle request the
+// current container state does not allow. The request never runs, so leaving the
+// registered operation in progress would make the container detail query report
+// an operation that cannot finish. The first recorded cause is kept, so the
+// same idempotency key returns the same rejection.
+func (s *Service) rejectLifecycle(ctx context.Context, result *Result, cause error) error {
+	if result.Operation.Outcome == operations.Failed {
+		return s.lifecycleFailure(ctx, result.Operation, "")
+	}
+	if err := s.store.RecordContainerOperationFailure(ctx, result.Operation.ProjectID, result.Operation.ID, cause); err != nil {
+		return errors.Join(cause, err)
+	}
+	if err := s.advance(ctx, result, operations.Progress{Phase: result.Operation.Phase, Outcome: operations.Failed}); err != nil {
+		return errors.Join(cause, err)
+	}
+	return cause
+}
+
+// lifecycleFailure replays the recorded rejection or runtime failure of one
+// lifecycle operation. A rejection keeps its original message.
+func (s *Service) lifecycleFailure(ctx context.Context, op operations.Operation, fallback string) error {
+	failure, found, err := s.store.ContainerOperationFailure(ctx, op.ProjectID, op.ID)
+	if err != nil {
+		return errors.Join(ErrLifecycleFailed, err)
+	}
+	if found {
+		return &RecordedLifecycleFailure{Failure: failure}
+	}
+	if fallback != "" {
+		return fmt.Errorf("%w: %s", ErrLifecycleFailed, fallback)
+	}
+	return ErrLifecycleFailed
 }
 
 func (s *Service) stopContainer(ctx context.Context, result *Result) error {

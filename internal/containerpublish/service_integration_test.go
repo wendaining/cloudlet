@@ -995,6 +995,17 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 
 	stopPath := itemPath(project.ID, created.Id) + "/stop"
 	restartPath := itemPath(project.ID, created.Id) + "/restart"
+	// 被拒绝的生命周期请求留下确定的失败操作，详情不会返回停在进行中的操作。
+	_, restartConflictBody := request(owner, http.MethodPost, restartPath, "web-restart-rejected", nil, http.StatusConflict)
+	_, rejectedBody := request(viewer, http.MethodGet, itemPath(project.ID, created.Id), "", nil, http.StatusOK)
+	rejectedRestart := decode(rejectedBody)
+	if rejectedRestart.OperationOutcome != "failed" || rejectedRestart.OperationId == created.OperationId {
+		t.Fatalf("detail after a rejected restart = %+v", rejectedRestart)
+	}
+	_, replayBody := request(owner, http.MethodPost, restartPath, "web-restart-rejected", nil, http.StatusConflict)
+	if string(replayBody) != string(restartConflictBody) {
+		t.Fatalf("rejected restart replay = %s, want %s", replayBody, restartConflictBody)
+	}
 	request(viewer, http.MethodPost, stopPath, "viewer-stop", nil, http.StatusForbidden)
 	request(outsider, http.MethodPost, stopPath, "outsider-stop", nil, http.StatusNotFound)
 	request(owner, http.MethodPost, stopPath, "", nil, http.StatusBadRequest)
