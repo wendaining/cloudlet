@@ -136,7 +136,7 @@ func TestContainerTakeoverAfterControllerRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		service, err := containerpublish.NewService(ctx, store, docker, publisher, configuration, instance, secretKey)
+		service, err := containerpublish.NewService(ctx, store, docker, publisher, configuration, instance, secretKey, slog.Default())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -270,7 +270,7 @@ func TestContainerTakeoverAfterControllerRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := containerpublish.NewService(ctx, store, docker, otherPublisher, configuration, otherInstance, secretKey)
+	other, err := containerpublish.NewService(ctx, store, docker, otherPublisher, configuration, otherInstance, secretKey, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}

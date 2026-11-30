@@ -20,6 +20,30 @@ var (
 	ErrContainerVolumeConflict     = errors.New("容器数据卷声明与已有配置不一致")
 )
 
+// Container execution observation states mirror the Docker Engine container
+// status. An empty value means the execution has not been observed yet.
+const (
+	ContainerObservedCreated    = "created"
+	ContainerObservedRunning    = "running"
+	ContainerObservedPaused     = "paused"
+	ContainerObservedRestarting = "restarting"
+	ContainerObservedRemoving   = "removing"
+	ContainerObservedExited     = "exited"
+	ContainerObservedDead       = "dead"
+	ContainerObservedAbsent     = "absent"
+)
+
+func validContainerObservedState(state string) bool {
+	switch state {
+	case "", ContainerObservedCreated, ContainerObservedRunning, ContainerObservedPaused,
+		ContainerObservedRestarting, ContainerObservedRemoving, ContainerObservedExited,
+		ContainerObservedDead, ContainerObservedAbsent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Container is the stable identity of one project container. Its active
 // execution owns the current configuration, Docker container and public route.
 type Container struct {
@@ -35,35 +59,40 @@ type Container struct {
 func (Container) TableName() string { return "containers" }
 
 // ContainerExecution is one immutable container configuration and its actual
-// Docker execution. Command and Env are stored as JSON text.
+// Docker execution. Command and Env are stored as JSON text. ObservedState,
+// ObservedAt and ObservationVersion record the last Docker state seen by the
+// event listener or a reconciliation; they do not replace the lifecycle state.
 type ContainerExecution struct {
-	ID                uuid.UUID `gorm:"column:id"`
-	ProjectID         uuid.UUID `gorm:"column:project_id"`
-	ContainerID       uuid.UUID `gorm:"column:container_id"`
-	OperationID       uuid.UUID `gorm:"column:operation_id"`
-	Generation        uint64    `gorm:"column:generation"`
-	Image             string    `gorm:"column:image"`
-	ImageDigest       string    `gorm:"column:image_digest"`
-	Port              uint16    `gorm:"column:port"`
-	Hostname          string    `gorm:"column:hostname"`
-	PathPrefix        string    `gorm:"column:path_prefix"`
-	CPUMillis         int64     `gorm:"column:cpu_millis"`
-	MemoryBytes       int64     `gorm:"column:memory_bytes"`
-	PIDs              int64     `gorm:"column:pids"`
-	OpenFiles         int64     `gorm:"column:open_files"`
-	UserName          string    `gorm:"column:user_name"`
-	Command           []string  `gorm:"column:command;type:text;serializer:json"`
-	Env               []string  `gorm:"column:env;type:text;serializer:json"`
-	HealthPath        string    `gorm:"column:health_path"`
-	HealthTimeoutMS   int64     `gorm:"column:health_timeout_ms"`
-	VolumeName        string    `gorm:"column:volume_name"`
-	VolumeMountPath   string    `gorm:"column:volume_mount_path"`
-	VolumeDirectory   string    `gorm:"column:volume_directory"`
-	DockerContainerID string    `gorm:"column:docker_container_id"`
-	Target            string    `gorm:"column:target"`
-	State             string    `gorm:"column:state"`
-	Failure           string    `gorm:"column:failure"`
-	CreatedAt         time.Time `gorm:"column:created_at"`
+	ID                 uuid.UUID  `gorm:"column:id"`
+	ProjectID          uuid.UUID  `gorm:"column:project_id"`
+	ContainerID        uuid.UUID  `gorm:"column:container_id"`
+	OperationID        uuid.UUID  `gorm:"column:operation_id"`
+	Generation         uint64     `gorm:"column:generation"`
+	Image              string     `gorm:"column:image"`
+	ImageDigest        string     `gorm:"column:image_digest"`
+	Port               uint16     `gorm:"column:port"`
+	Hostname           string     `gorm:"column:hostname"`
+	PathPrefix         string     `gorm:"column:path_prefix"`
+	CPUMillis          int64      `gorm:"column:cpu_millis"`
+	MemoryBytes        int64      `gorm:"column:memory_bytes"`
+	PIDs               int64      `gorm:"column:pids"`
+	OpenFiles          int64      `gorm:"column:open_files"`
+	UserName           string     `gorm:"column:user_name"`
+	Command            []string   `gorm:"column:command;type:text;serializer:json"`
+	Env                []string   `gorm:"column:env;type:text;serializer:json"`
+	HealthPath         string     `gorm:"column:health_path"`
+	HealthTimeoutMS    int64      `gorm:"column:health_timeout_ms"`
+	VolumeName         string     `gorm:"column:volume_name"`
+	VolumeMountPath    string     `gorm:"column:volume_mount_path"`
+	VolumeDirectory    string     `gorm:"column:volume_directory"`
+	DockerContainerID  string     `gorm:"column:docker_container_id"`
+	Target             string     `gorm:"column:target"`
+	State              string     `gorm:"column:state"`
+	Failure            string     `gorm:"column:failure"`
+	ObservedState      string     `gorm:"column:observed_state"`
+	ObservedAt         *time.Time `gorm:"column:observed_at"`
+	ObservationVersion int64      `gorm:"column:observation_version"`
+	CreatedAt          time.Time  `gorm:"column:created_at"`
 
 	PostgresBindingName     *string    `gorm:"column:postgres_binding_name"`
 	PostgresSecretVersionID *uuid.UUID `gorm:"column:postgres_secret_version_id"`
@@ -218,6 +247,69 @@ func (s *Store) containerExecution(ctx context.Context, container Container) (Co
 	return container, execution, nil
 }
 
+// ContainerExecutionByDockerID finds the execution that owns one Docker
+// container. Docker container identifiers are unique, so the lookup is not
+// scoped to a project. A missing execution returns gorm.ErrRecordNotFound; the
+// caller must still verify the Docker ownership labels before using it.
+func (s *Store) ContainerExecutionByDockerID(ctx context.Context, dockerContainerID string) (Container, ContainerExecution, error) {
+	if dockerContainerID == "" {
+		return Container{}, ContainerExecution{}, fmt.Errorf("find container execution: Docker container ID is required: %w", fs.ErrInvalid)
+	}
+	var execution ContainerExecution
+	if err := s.DB.WithContext(ctx).
+		Where("docker_container_id = ?", dockerContainerID).
+		Order("created_at DESC, id DESC").
+		Take(&execution).Error; err != nil {
+		return Container{}, ContainerExecution{}, err
+	}
+	var container Container
+	if err := s.DB.WithContext(ctx).
+		Where("project_id = ? AND id = ?", execution.ProjectID, execution.ContainerID).
+		Take(&container).Error; err != nil {
+		return Container{}, ContainerExecution{}, err
+	}
+	return container, execution, nil
+}
+
+// RecordContainerObservation stores the last Docker state observed for one
+// execution. The compare-and-swap on the execution state and observation
+// version prevents an event observation from overwriting a concurrent
+// lifecycle transition. A stale observation is ignored and the current record
+// is returned.
+func (s *Store) RecordContainerObservation(ctx context.Context, current ContainerExecution, state string, observedAt time.Time) (ContainerExecution, error) {
+	if current.ProjectID == uuid.Nil || current.ID == uuid.Nil {
+		return ContainerExecution{}, fmt.Errorf("record container observation: project and execution IDs are required: %w", fs.ErrInvalid)
+	}
+	if !validContainerObservedState(state) {
+		return ContainerExecution{}, fmt.Errorf("record container observation: invalid state %q: %w", state, fs.ErrInvalid)
+	}
+	if observedAt.IsZero() {
+		return ContainerExecution{}, fmt.Errorf("record container observation: observation time is required: %w", fs.ErrInvalid)
+	}
+	observedAt = observedAt.UTC().Truncate(time.Microsecond)
+	result := s.DB.WithContext(ctx).Model(&ContainerExecution{}).
+		Where("project_id = ? AND id = ? AND state = ? AND observation_version = ?",
+			current.ProjectID, current.ID, current.State, current.ObservationVersion).
+		Updates(map[string]any{
+			"observed_state":      state,
+			"observed_at":         observedAt,
+			"observation_version": gorm.Expr("observation_version + 1"),
+		})
+	if result.Error != nil {
+		return ContainerExecution{}, fmt.Errorf("record container execution %s observation: %w", current.ID, result.Error)
+	}
+	if result.RowsAffected == 0 {
+		if err := s.DB.WithContext(ctx).Where("project_id = ? AND id = ?", current.ProjectID, current.ID).Take(&current).Error; err != nil {
+			return ContainerExecution{}, fmt.Errorf("reload container execution %s observation: %w", current.ID, err)
+		}
+		return current, nil
+	}
+	current.ObservedState = state
+	current.ObservedAt = &observedAt
+	current.ObservationVersion++
+	return current, nil
+}
+
 func (s *Store) SetContainerExecutionDockerID(ctx context.Context, projectID, executionID uuid.UUID, dockerContainerID string) error {
 	result := s.DB.WithContext(ctx).Model(&ContainerExecution{}).
 		Where("project_id = ? AND id = ? AND state = 'pending'", projectID, executionID).
@@ -265,6 +357,9 @@ func (s *Store) ActivateContainer(ctx context.Context, container Container, exec
 				"target":              target,
 				"state":               "running",
 				"failure":             "",
+				"observed_state":      ContainerObservedRunning,
+				"observed_at":         gorm.Expr("CURRENT_TIMESTAMP"),
+				"observation_version": gorm.Expr("observation_version + 1"),
 			})
 		if result.Error != nil {
 			return fmt.Errorf("activate container execution %s: %w", execution.ID, result.Error)
@@ -297,7 +392,14 @@ func (s *Store) FailContainerExecution(ctx context.Context, projectID, container
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&ContainerExecution{}).
 			Where("project_id = ? AND id = ?", projectID, executionID).
-			Updates(map[string]any{"state": "failed", "failure": cause.Error(), "target": ""}).Error; err != nil {
+			Updates(map[string]any{
+				"state":               "failed",
+				"failure":             cause.Error(),
+				"target":              "",
+				"observed_state":      ContainerObservedAbsent,
+				"observed_at":         gorm.Expr("CURRENT_TIMESTAMP"),
+				"observation_version": gorm.Expr("observation_version + 1"),
+			}).Error; err != nil {
 			return fmt.Errorf("fail container execution %s: %w", executionID, err)
 		}
 		if err := tx.Model(&Container{}).
@@ -356,7 +458,14 @@ func (s *Store) MarkContainerStopped(ctx context.Context, projectID, containerID
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&ContainerExecution{}).
 			Where("project_id = ? AND container_id = ? AND id = ?", projectID, containerID, executionID).
-			Updates(map[string]any{"state": "stopped", "failure": "", "target": ""}).Error; err != nil {
+			Updates(map[string]any{
+				"state":               "stopped",
+				"failure":             "",
+				"target":              "",
+				"observed_state":      ContainerObservedAbsent,
+				"observed_at":         gorm.Expr("CURRENT_TIMESTAMP"),
+				"observation_version": gorm.Expr("observation_version + 1"),
+			}).Error; err != nil {
 			return fmt.Errorf("stop container execution %s: %w", executionID, err)
 		}
 		if err := tx.Model(&Container{}).
@@ -374,7 +483,14 @@ func (s *Store) MarkContainerRestartFailed(ctx context.Context, projectID, conta
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&ContainerExecution{}).
 			Where("project_id = ? AND container_id = ? AND id = ?", projectID, containerID, executionID).
-			Updates(map[string]any{"state": "failed", "failure": cause.Error(), "target": ""}).Error; err != nil {
+			Updates(map[string]any{
+				"state":               "failed",
+				"failure":             cause.Error(),
+				"target":              "",
+				"observed_state":      ContainerObservedAbsent,
+				"observed_at":         gorm.Expr("CURRENT_TIMESTAMP"),
+				"observation_version": gorm.Expr("observation_version + 1"),
+			}).Error; err != nil {
 			return fmt.Errorf("fail container execution %s: %w", executionID, err)
 		}
 		if err := tx.Model(&Container{}).
@@ -455,7 +571,13 @@ func (s *Store) UpdateContainerExecutionRuntime(ctx context.Context, container C
 		}
 		result := tx.Model(&ContainerExecution{}).
 			Where("project_id = ? AND container_id = ? AND id = ? AND state = 'running'", container.ProjectID, container.ID, execution.ID).
-			Updates(map[string]any{"docker_container_id": dockerContainerID, "target": target})
+			Updates(map[string]any{
+				"docker_container_id": dockerContainerID,
+				"target":              target,
+				"observed_state":      ContainerObservedRunning,
+				"observed_at":         gorm.Expr("CURRENT_TIMESTAMP"),
+				"observation_version": gorm.Expr("observation_version + 1"),
+			})
 		if result.Error != nil {
 			return fmt.Errorf("record container execution %s runtime: %w", execution.ID, result.Error)
 		}
@@ -510,7 +632,14 @@ func (s *Store) FailContainerTakeover(ctx context.Context, projectID, containerI
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&ContainerExecution{}).
 			Where("project_id = ? AND container_id = ? AND id = ?", projectID, containerID, executionID).
-			Updates(map[string]any{"state": "failed", "failure": message, "target": ""})
+			Updates(map[string]any{
+				"state":               "failed",
+				"failure":             message,
+				"target":              "",
+				"observed_state":      "",
+				"observed_at":         nil,
+				"observation_version": gorm.Expr("observation_version + 1"),
+			})
 		if result.Error != nil {
 			return fmt.Errorf("fail container execution %s: %w", executionID, result.Error)
 		}

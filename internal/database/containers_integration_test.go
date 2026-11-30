@@ -3,12 +3,16 @@
 package database_test
 
 import (
+	"errors"
+	"io/fs"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/wendaining/cloudlet/internal/database"
 	"github.com/wendaining/cloudlet/internal/operations"
+	"gorm.io/gorm"
 )
 
 func TestContainerRunningVolumeIsUnique(t *testing.T) {
@@ -145,5 +149,91 @@ func TestLatestContainerOperationReportsNewestContainerOperation(t *testing.T) {
 	}
 	if latest.ID != stop.ID || latest.Action != "container.stop:"+container.ID.String() {
 		t.Fatalf("latest operation = %s/%s, want the stop operation %s", latest.ID, latest.Action, stop.ID)
+	}
+}
+
+func TestContainerObservationCompareAndSwap(t *testing.T) {
+	ctx := t.Context()
+	store, _, _ := openIntegrationDatabase(t, ctx)
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const email = "container-observation-owner@cloudlet.local"
+	const password = "container-observation-integration-password"
+	if err := store.SeedUser(ctx, email, password); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := store.Authenticate(ctx, email, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := store.CreateProject(ctx, owner.ID, "Container observation integration")
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectID := uuid.MustParse(project.ID)
+	operationStore, err := operations.NewStore(store.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, _, err := operationStore.Register(ctx, operations.Registration{
+		ProjectID: projectID, Action: "container.create:web",
+		IdempotencyKey: "observation", RequestFingerprint: "observation",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dockerID := strings.Repeat("a", 64)
+	container, execution, err := store.CreateContainerExecution(ctx, "web", database.ContainerExecution{
+		ID: uuid.New(), ProjectID: projectID, OperationID: op.ID,
+		Image: "example.com/app@sha256:" + strings.Repeat("a", 64), ImageDigest: "sha256:" + strings.Repeat("a", 64),
+		Port: 8080, Hostname: "web.localhost", PathPrefix: "/", CPUMillis: 100, MemoryBytes: 64 << 20,
+		PIDs: 64, OpenFiles: 128, UserName: "1000:1000", Command: []string{}, Env: []string{},
+		HealthPath: "/", HealthTimeoutMS: 1000, DockerContainerID: dockerID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ActivateContainer(ctx, container, execution, "http://127.0.0.1:1"); err != nil {
+		t.Fatal(err)
+	}
+	_, current, err := store.ContainerResult(ctx, projectID, container.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.ObservedState != database.ContainerObservedRunning || current.ObservedAt == nil || current.ObservationVersion != 1 {
+		t.Fatalf("activation observation = %q/%v/%d, want running/non-nil/1",
+			current.ObservedState, current.ObservedAt, current.ObservationVersion)
+	}
+	foundContainer, foundExecution, err := store.ContainerExecutionByDockerID(ctx, dockerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if foundContainer.ID != container.ID || foundExecution.ID != execution.ID {
+		t.Fatalf("Docker ID lookup = %s/%s, want %s/%s",
+			foundContainer.ID, foundExecution.ID, container.ID, execution.ID)
+	}
+	updated, err := store.RecordContainerObservation(ctx, foundExecution, database.ContainerObservedExited, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.ObservedState != database.ContainerObservedExited ||
+		updated.ObservationVersion != foundExecution.ObservationVersion+1 {
+		t.Fatalf("recorded observation = %q/%d, want exited/%d",
+			updated.ObservedState, updated.ObservationVersion, foundExecution.ObservationVersion+1)
+	}
+	// A stale event must not overwrite the newer observation.
+	reloaded, err := store.RecordContainerObservation(ctx, foundExecution, database.ContainerObservedDead, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.ObservedState != database.ContainerObservedExited {
+		t.Fatalf("stale observation overwrote state: %q", reloaded.ObservedState)
+	}
+	if _, err := store.RecordContainerObservation(ctx, updated, "bogus", time.Now()); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("invalid observation state = %v", err)
+	}
+	if _, _, err := store.ContainerExecutionByDockerID(ctx, strings.Repeat("b", 64)); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("missing Docker ID lookup = %v", err)
 	}
 }
