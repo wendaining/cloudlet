@@ -88,7 +88,7 @@ func TestStaticSiteListsHTTP(t *testing.T) {
 	}
 	upload := func(client *apigen.ClientWithResponses, project, name, content string) apigen.StaticSiteVersion {
 		t.Helper()
-		response, err := client.UploadStaticSiteVersionWithBodyWithResponse(ctx, project, name, "application/zip", bytes.NewReader(siteZIP(t, content)))
+		response, err := client.UploadStaticSiteVersionWithBodyWithResponse(ctx, project, name, nil, "application/zip", bytes.NewReader(siteZIP(t, content)))
 		if err != nil || response.JSON201 == nil {
 			t.Fatalf("upload %s/%s: %v, %v", project, name, response, err)
 		}

@@ -61,6 +61,9 @@ const (
 	// network. The container port is reachable only from peers on that
 	// network.
 	AccessNetwork AccessMode = "network"
+	// AccessProjectPublished joins the ownership's project bridge network and
+	// publishes a loopback port for the host Gateway.
+	AccessProjectPublished AccessMode = "project-published"
 )
 
 var (
@@ -120,7 +123,8 @@ type Limits struct {
 // Access is required. AccessPublished publishes Port on the host loopback
 // interface. AccessNetwork joins the platform network of the container's
 // environment and project in Network and exposes Port only to peers on that
-// network.
+// network. AccessProjectPublished automatically creates or reuses the
+// ownership's project network and also publishes a host loopback port.
 //
 // The network name must be the value returned by EnsureNetwork for the same
 // environment and project. Create and Start verify the network shape, the
@@ -213,6 +217,7 @@ type Observation struct {
 	Ports           []PublishedPort
 	FilesDigest     string
 	Endpoints       []NetworkEndpoint
+	ProjectNetwork  string
 	WritableVolumes map[string]string
 }
 
@@ -387,7 +392,7 @@ func (s Spec) validate() error {
 
 func (s Spec) validateAccess() error {
 	switch s.Access {
-	case AccessPublished:
+	case AccessPublished, AccessProjectPublished:
 		if s.Network != "" {
 			return fmt.Errorf("validate container spec: network must be empty for %q access, got %q: %w", s.Access, s.Network, fs.ErrInvalid)
 		}
@@ -396,9 +401,21 @@ func (s Spec) validateAccess() error {
 			return err
 		}
 	default:
-		return fmt.Errorf("validate container spec: access must be %q or %q, got %q: %w", AccessPublished, AccessNetwork, s.Access, fs.ErrInvalid)
+		return fmt.Errorf("validate container spec: access must be %q, %q or %q, got %q: %w", AccessPublished, AccessNetwork, AccessProjectPublished, s.Access, fs.ErrInvalid)
 	}
 	return nil
+}
+
+// ProjectNetwork returns the bridge network selected by this specification.
+func (s Spec) ProjectNetwork() string {
+	switch s.Access {
+	case AccessNetwork:
+		return s.Network
+	case AccessProjectPublished:
+		return networkSpec(s.Ownership).Name()
+	default:
+		return ""
+	}
 }
 
 func validateNetworkName(name string) error {
@@ -534,6 +551,7 @@ func observe(info container.InspectResponse) (Observation, error) {
 		observation.Image = info.Image
 	}
 	if info.HostConfig != nil {
+		observation.ProjectNetwork = managedNetworkMode(info)
 		observation.CPUMillis = info.HostConfig.NanoCPUs / 1_000_000
 		observation.MemoryBytes = info.HostConfig.Memory
 		if info.HostConfig.PidsLimit != nil {

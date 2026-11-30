@@ -36,3 +36,14 @@ func (s *Store) S3Binding(ctx context.Context, projectID, name string) (S3Bindin
 	}
 	return binding, nil
 }
+
+// RotateS3BindingCredential replaces the current version only if it still matches expected.
+func (s *Store) RotateS3BindingCredential(ctx context.Context, binding S3Binding, expected uuid.UUID) (bool, error) {
+	result := s.DB.WithContext(ctx).Model(&S3Binding{}).
+		Where("project_id = ? AND name = ? AND secret_version_id = ?", binding.ProjectID, binding.Name, expected).
+		Updates(map[string]any{"secret_version_id": binding.SecretVersionID, "verified_at": binding.VerifiedAt})
+	if result.Error != nil {
+		return false, fmt.Errorf("rotate S3 binding %q in project %s: %w", binding.Name, binding.ProjectID, result.Error)
+	}
+	return result.RowsAffected == 1, nil
+}

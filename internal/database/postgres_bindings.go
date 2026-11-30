@@ -34,3 +34,14 @@ func (s *Store) PostgresBinding(ctx context.Context, projectID, name string) (Po
 	}
 	return binding, nil
 }
+
+// RotatePostgresBindingCredential replaces the current version only if it still matches expected.
+func (s *Store) RotatePostgresBindingCredential(ctx context.Context, binding PostgresBinding, expected uuid.UUID) (bool, error) {
+	result := s.DB.WithContext(ctx).Model(&PostgresBinding{}).
+		Where("project_id = ? AND name = ? AND secret_version_id = ?", binding.ProjectID, binding.Name, expected).
+		Updates(map[string]any{"secret_version_id": binding.SecretVersionID, "verified_at": binding.VerifiedAt})
+	if result.Error != nil {
+		return false, fmt.Errorf("rotate PostgreSQL binding %q in project %s: %w", binding.Name, binding.ProjectID, result.Error)
+	}
+	return result.RowsAffected == 1, nil
+}

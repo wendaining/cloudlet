@@ -525,7 +525,7 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 	executionResult, err := s.executions.Start(ctx, executions.StartRequest{ExecutionID: result.Execution.ID, ProjectID: projectID, Spec: containers.Spec{
 		Ownership: ownership, Image: image.Reference, User: prepared.User,
 		Command: prepared.Command, Env: s3.environment(binding.environment(prepared.Env)), Files: append(binding.files, s3.files...), Port: prepared.Port,
-		Access: containers.AccessPublished, DataVolume: dataVolume,
+		Access: containers.AccessProjectPublished, DataVolume: dataVolume,
 		Limits: containers.Limits{CPUMillis: prepared.CPUMillis, MemoryBytes: prepared.MemoryBytes, PIDs: containerPIDs, OpenFiles: containerOpenFiles},
 	}})
 	result.Execution.DockerContainerID = executionResult.Container.ID
@@ -859,7 +859,7 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 	executionResult, err := s.executions.Start(ctx, executions.StartRequest{ExecutionID: result.Execution.ID, ProjectID: projectID, Spec: containers.Spec{
 		Ownership: ownership, Image: image.Reference, User: execution.UserName,
 		Command: execution.Command, Env: s3.environment(binding.environment(execution.Env)), Files: append(binding.files, s3.files...), Port: execution.Port,
-		Access: containers.AccessPublished, DataVolume: dataVolume,
+		Access: containers.AccessProjectPublished, DataVolume: dataVolume,
 		Limits: containers.Limits{CPUMillis: execution.CPUMillis, MemoryBytes: execution.MemoryBytes, PIDs: execution.PIDs, OpenFiles: execution.OpenFiles},
 	}})
 	result.Execution.DockerContainerID = executionResult.Container.ID

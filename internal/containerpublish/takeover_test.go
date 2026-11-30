@@ -38,7 +38,7 @@ func TestExecutionSpecRebuildsStoredConfiguration(t *testing.T) {
 	if spec.Ownership != (containers.Ownership{Environment: "development", Project: projectID.String(), Resource: containerID.String(), Generation: 3}) {
 		t.Fatalf("ownership = %+v", spec.Ownership)
 	}
-	if spec.Image != execution.Image || spec.User != "101:101" || spec.Port != 8080 || spec.Access != containers.AccessPublished {
+	if spec.Image != execution.Image || spec.User != "101:101" || spec.Port != 8080 || spec.Access != containers.AccessProjectPublished {
 		t.Fatalf("identity = %+v", spec)
 	}
 	if !slices.Equal(spec.Command, []string{"run"}) {

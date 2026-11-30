@@ -12,11 +12,12 @@ import (
 	"github.com/wendaining/cloudlet/internal/artifacts"
 	"github.com/wendaining/cloudlet/internal/database"
 	"github.com/wendaining/cloudlet/internal/siteartifact"
+	"github.com/wendaining/cloudlet/internal/sitehttp"
 	"github.com/wendaining/cloudlet/internal/staticdeploy"
 	"gorm.io/gorm"
 )
 
-func (h *handler) UploadStaticSiteVersion(c *gin.Context, projectID, siteName string) {
+func (h *handler) UploadStaticSiteVersion(c *gin.Context, projectID, siteName string, params apigen.UploadStaticSiteVersionParams) {
 	_, projectID, member, ok := h.projectAccess(c, projectID)
 	if !ok {
 		return
@@ -37,7 +38,15 @@ func (h *handler) UploadStaticSiteVersion(c *gin.Context, projectID, siteName st
 		siteUploadTooLarge(c)
 		return
 	}
-	version, err := h.sites.Upload(c.Request.Context(), projectID, siteName, c.Request.Body)
+	headers := make(sitehttp.ResponseHeaders)
+	if params.XCloudletSiteHeaders != nil {
+		headers, err = sitehttp.ParseUploadedResponseHeaders(*params.XCloudletSiteHeaders)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, apigen.Error{Message: "站点响应头配置无效: " + err.Error()})
+			return
+		}
+	}
+	version, err := h.sites.Upload(c.Request.Context(), projectID, siteName, c.Request.Body, headers)
 	switch {
 	case errors.Is(err, staticdeploy.ErrInvalidSiteName):
 		c.JSON(http.StatusBadRequest, apigen.Error{Message: "站点名称必须为最多 63 个小写字母、数字或以连字符分隔的名称"})

@@ -18,19 +18,36 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/moby/moby/client"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/network"
+	"github.com/wendaining/cloudlet/internal/containers"
 )
+
+func projectFixtureNetwork(t *testing.T, ctx context.Context, docker *client.Client, instance, project string) testcontainers.ContainerCustomizer {
+	t.Helper()
+	adapter, err := containers.New(ctx, docker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectNetwork, err := adapter.EnsureNetwork(ctx, containers.NetworkSpec{Environment: instance, Project: project})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return network.WithNetworkName(nil, projectNetwork.Name)
+}
 
 const businessPassword = "business-fixture-p@ss:/word"
 const businessDatabase = "business"
 const businessUser = "application"
 
-func businessPostgres(t *testing.T, ctx context.Context, image string) (*pgx.Conn, string, string) {
+func businessPostgres(t *testing.T, ctx context.Context, image string, options ...testcontainers.ContainerCustomizer) (*pgx.Conn, string, string) {
 	t.Helper()
-	instance, err := postgres.Run(ctx, image,
+	instance, err := postgres.Run(ctx, image, append([]testcontainers.ContainerCustomizer{
 		postgres.WithDatabase(businessDatabase), postgres.WithUsername(businessUser),
-		postgres.WithPassword(businessPassword), testcontainers.WithCmd("postgres"), postgres.BasicWaitStrategies())
+		postgres.WithPassword(businessPassword), testcontainers.WithCmd("postgres"), postgres.BasicWaitStrategies(),
+	}, options...)...)
 	testcontainers.CleanupContainer(t, instance)
 	if err != nil {
 		t.Fatal(err)

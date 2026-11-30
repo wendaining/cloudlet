@@ -1,9 +1,11 @@
 package controlplane
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -65,6 +67,10 @@ func s3BindingEndpoint(raw string) (*url.URL, error) {
 }
 
 func verifyS3Binding(ctx context.Context, input apigen.S3BindingInput, value string, development bool) (string, error) {
+	return probeS3Binding(ctx, input, value, development, false)
+}
+
+func probeS3Binding(ctx context.Context, input apigen.S3BindingInput, value string, development, checkObjects bool) (string, error) {
 	endpoint, err := s3BindingEndpoint(input.Endpoint)
 	if err != nil {
 		return "S3 端点配置无效", err
@@ -124,5 +130,43 @@ func verifyS3Binding(ctx context.Context, input apigen.S3BindingInput, value str
 		}
 		return "无法验证 S3 存储桶，请检查端点、区域和 TLS 配置", fmt.Errorf("check S3 bucket: %w", err)
 	}
+	if checkObjects {
+		if err := verifyS3Objects(ctx, client, input.Bucket); err != nil {
+			return "S3 临时对象读写或清理失败，请检查凭据权限", err
+		}
+	}
 	return "", nil
+}
+
+func verifyS3Objects(ctx context.Context, client *s3.Client, bucket string) (err error) {
+	key := ".cloudlet/credential-probes/" + uuid.NewString()
+	payload := []byte("cloudlet credential probe")
+	object, err := client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: &bucket, Key: &key, Body: bytes.NewReader(payload),
+	})
+	if err != nil {
+		return fmt.Errorf("write S3 probe object %q: %w", key, err)
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, deleteErr := client.DeleteObject(cleanup, &s3.DeleteObjectInput{
+			Bucket: &bucket, Key: &key, VersionId: object.VersionId,
+		}); deleteErr != nil {
+			err = errors.Join(err, fmt.Errorf("remove S3 probe object %q: %w", key, deleteErr))
+		}
+	}()
+
+	result, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: &bucket, Key: &key, VersionId: object.VersionId})
+	if err != nil {
+		return fmt.Errorf("read S3 probe object %q: %w", key, err)
+	}
+	data, readErr := io.ReadAll(io.LimitReader(result.Body, int64(len(payload)+1)))
+	if err := errors.Join(readErr, result.Body.Close()); err != nil {
+		return fmt.Errorf("read and close S3 probe object %q: %w", key, err)
+	}
+	if !bytes.Equal(data, payload) {
+		return fmt.Errorf("S3 probe object %q contents differ", key)
+	}
+	return nil
 }

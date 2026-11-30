@@ -911,7 +911,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** @description 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。 */
+        patch: operations["rotatePostgresBindingCredential"];
         trace?: never;
     };
     "/api/v1/projects/{projectID}/s3-bindings": {
@@ -950,7 +951,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** @description 项目所有者验证桶和临时对象的读、写与删除权限后切换 S3 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。 */
+        patch: operations["rotateS3BindingCredential"];
         trace?: never;
     };
     "/api/v1/projects/{projectID}/worker-deployments/{deploymentID}/activate": {
@@ -1516,6 +1518,26 @@ export interface components {
             generation: number;
             /** Format: date-time */
             created_at: string;
+        };
+        PostgresBindingCredentialRotation: {
+            /** Format: uuid */
+            expected_secret_version_id: string;
+            /** Format: uuid */
+            secret_version_id: string;
+            /** @description 专用验证表，使用 schema.table 格式。表须具有 UUID 类型的 id 列，验证事务会回滚。 */
+            probe_table: string;
+        };
+        BindingCredentialRotation: {
+            /**
+             * Format: uuid
+             * @description 当前绑定的凭据版本。版本变化时请求返回 409。
+             */
+            expected_secret_version_id: string;
+            /**
+             * Format: uuid
+             * @description 同项目中替代当前版本的 Secret 版本标识。
+             */
+            secret_version_id: string;
         };
         PostgresBindingInput: {
             name: string;
@@ -2537,7 +2559,10 @@ export interface operations {
     uploadStaticSiteVersion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 版本的响应头配置，使用 JSON 对象字符串。支持 Cache-Control、Content-Security-Policy、Referrer-Policy、X-Content-Type-Options 和 X-Frame-Options。拒绝其他名称、重复名称和无效值。 */
+                "X-Cloudlet-Site-Headers"?: string;
+            };
             path: {
                 projectID: components["parameters"]["SiteProjectID"];
                 siteName: components["parameters"]["SiteName"];
@@ -3506,6 +3531,41 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    rotatePostgresBindingCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostgresBindingCredentialRotation"];
+            };
+        };
+        responses: {
+            /** @description 当前生效的绑定元数据 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostgresBinding"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
     createS3Binding: {
         parameters: {
             query?: never;
@@ -3563,6 +3623,41 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    rotateS3BindingCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindingCredentialRotation"];
+            };
+        };
+        responses: {
+            /** @description 当前生效的绑定元数据 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Binding"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

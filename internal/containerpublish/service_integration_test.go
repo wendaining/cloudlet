@@ -132,6 +132,24 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 				t.Error(err)
 			}
 		}
+		var projects []string
+		if err := store.DB.Model(&database.Project{}).Pluck("id", &projects).Error; err != nil {
+			t.Error(err)
+			return
+		}
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		adapter, err := containers.New(cleanupCtx, docker)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		for _, project := range projects {
+			err := adapter.RemoveNetwork(cleanupCtx, containers.NetworkSpec{Environment: "container-test", Project: project})
+			if err != nil && !errors.Is(err, containers.ErrNetworkNotFound) {
+				t.Errorf("cleanup network for project %s: %v", project, err)
+			}
+		}
 	})
 
 	front, err := gateway.NewHandler(config.Config{
@@ -284,8 +302,9 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 
 	path := collectionPath(project.ID)
 	if bindingKind == "s3" {
-		endpoint, ca, admin := integrationS3(t, ctx)
-		appURL := serveS3TestApp(t, ctx, images.ContainerHTTP)
+		sameProject := projectFixtureNetwork(t, ctx, docker, "container-test", project.ID)
+		endpoint, ca, admin := integrationS3(t, ctx, sameProject)
+		appURL := serveS3TestApp(t, ctx, images.ContainerHTTP, sameProject)
 		secret, err := json.Marshal(map[string]string{"access_key_id": s3AccessKey, "secret_access_key": s3SecretKey})
 		if err != nil {
 			t.Fatal(err)
@@ -326,19 +345,21 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		request(developer, http.MethodPost, path, "developer-s3-binding", app, http.StatusForbidden)
 		_, data := request(owner, http.MethodPost, path, "create-s3-app", app, http.StatusCreated)
 		bound := decode(data)
-		assertSource := func(body []byte) {
+		assertSource := func(body []byte, want uuid.UUID) {
 			t.Helper()
 			value := decode(body)
-			if value.S3Binding == nil || value.S3Binding.Name != name || value.S3Binding.SecretVersionId != versionID {
+			if value.S3Binding == nil || value.S3Binding.Name != name || value.S3Binding.SecretVersionId != want {
 				t.Fatal("container lost S3 binding source metadata")
 			}
-			if bytes.Contains(body, []byte(s3AccessKey)) || bytes.Contains(body, []byte(s3SecretKey)) {
-				t.Fatal("container management response leaked an S3 key")
+			for _, key := range []string{s3AccessKey, s3SecretKey, s3RotatedAccessKey, s3RotatedSecretKey} {
+				if bytes.Contains(body, []byte(key)) {
+					t.Fatal("container management response leaked an S3 key")
+				}
 			}
 		}
-		assertSource(data)
+		assertSource(data, versionID)
 		_, data = request(viewer, http.MethodGet, itemPath(project.ID, bound.Id), "", nil, http.StatusOK)
-		assertSource(data)
+		assertSource(data, versionID)
 		var env string
 		if err := store.SQL.QueryRowContext(ctx, "SELECT env FROM container_executions WHERE id = $1", bound.ExecutionId).Scan(&env); err != nil {
 			t.Fatal(err)
@@ -363,14 +384,41 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		if err != nil || len(listed.Contents) != 0 {
 			t.Fatalf("foreign bucket contains unexpected objects: %v", err)
 		}
+		rotatedSecret, err := json.Marshal(map[string]string{"access_key_id": s3RotatedAccessKey, "secret_access_key": s3RotatedSecretKey})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secretB, err := store.CreateProjectSecretVersion(ctx, project.ID, "APP_S3", string(rotatedSecret), make([]byte, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		versionB := uuid.MustParse(secretB.ID)
+		rotated, err := store.RotateS3BindingCredential(ctx, database.S3Binding{
+			ProjectID: project.ID, Name: name, SecretVersionID: versionB, VerifiedAt: time.Now(),
+		}, versionID)
+		if err != nil || !rotated {
+			t.Fatalf("rotate S3 binding: %t %v", rotated, err)
+		}
+		next := app
+		next.Name, next.Hostname = "s3-app-b", "s3-app-b.localhost"
+		_, data = request(owner, http.MethodPost, path, "create-rotated-s3-app", next, http.StatusCreated)
+		second := decode(data)
+		assertSource(data, versionB)
+		_, data = request(viewer, http.MethodGet, itemPath(project.ID, bound.Id), "", nil, http.StatusOK)
+		assertSource(data, versionID)
+		var historical uuid.UUID
+		if err := store.SQL.QueryRowContext(ctx, "SELECT s3_secret_version_id FROM container_executions WHERE id = $1", bound.ExecutionId).Scan(&historical); err != nil || historical != versionID {
+			t.Fatalf("original execution lost its credential version: %s (%v)", historical, err)
+		}
+		request(owner, http.MethodDelete, itemPath(project.ID, second.Id), "delete-s3-b", nil, http.StatusNoContent)
 		request(owner, http.MethodPost, itemPath(project.ID, bound.Id)+"/stop", "stop-s3", nil, http.StatusOK)
 		_, data = request(owner, http.MethodPost, itemPath(project.ID, bound.Id)+"/restart", "restart-s3", nil, http.StatusOK)
-		assertSource(data)
+		assertSource(data, versionID)
 		request(owner, http.MethodDelete, itemPath(project.ID, bound.Id), "delete-s3", nil, http.StatusNoContent)
 		return
 	}
 	if bindingKind == "postgres" {
-		business, businessHost, ca := businessPostgres(t, ctx, images.Postgres)
+		business, businessHost, ca := businessPostgres(t, ctx, images.Postgres, projectFixtureNetwork(t, ctx, docker, "container-test", project.ID))
 		secretKey := make([]byte, 32)
 		credentials, err := json.Marshal(map[string]string{"username": businessUser, "password": businessPassword})
 		if err != nil {
@@ -413,13 +461,13 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		reservedEnv := app
 		reservedEnv.Env = []string{"CLOUDLET_POSTGRES_URL_FILE=/somewhere"}
 		request(owner, http.MethodPost, path, "env-file-override", reservedEnv, http.StatusBadRequest)
-		assertBusinessResponse := func(want string) {
+		assertBusinessResponse := func(hostname, want string) {
 			t.Helper()
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, public.URL, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			req.Host = app.Hostname
+			req.Host = hostname
 			response, err := public.Client().Do(req)
 			if err != nil {
 				t.Fatal(err)
@@ -430,23 +478,23 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 				t.Fatalf("business app: HTTP %d, body %q, want %q, error %v", response.StatusCode, body, want, err)
 			}
 		}
-		assertBinding := func(data []byte) apigen.Container {
+		assertBinding := func(data []byte, want uuid.UUID) apigen.Container {
 			t.Helper()
 			value := decode(data)
-			if value.PostgresBinding == nil || value.PostgresBinding.Name != name || value.PostgresBinding.SecretVersionId != version {
+			if value.PostgresBinding == nil || value.PostgresBinding.Name != name || value.PostgresBinding.SecretVersionId != want {
 				t.Fatal("response did not retain the authorized binding and Secret version")
 			}
-			if bytes.Contains(data, []byte(businessPassword)) || bytes.Contains(data, []byte("postgres://")) {
+			if bytes.Contains(data, []byte(businessPassword)) || bytes.Contains(data, []byte("rotated-test-password")) || bytes.Contains(data, []byte("postgres://")) {
 				t.Fatal("container response includes connection credentials")
 			}
 			return value
 		}
 		_, data := request(owner, http.MethodPost, path, "create-business-app", app, http.StatusCreated)
-		bound := assertBinding(data)
+		bound := assertBinding(data, version)
 		_, data = request(viewer, http.MethodGet, itemPath(project.ID, bound.Id), "", nil, http.StatusOK)
-		assertBinding(data)
+		assertBinding(data, version)
 		assertBusinessRows(t, ctx, business, 1)
-		assertBusinessResponse("1")
+		assertBusinessResponse(app.Hostname, "1")
 		var onPlatform bool
 		if err := store.SQL.QueryRowContext(ctx, "SELECT to_regclass('issue172_business_rows') IS NOT NULL").Scan(&onPlatform); err != nil || onPlatform {
 			t.Fatalf("business table in platform database = %t: %v", onPlatform, err)
@@ -469,21 +517,53 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 			t.Fatal("Docker configuration contains the plaintext password")
 		}
 		request(developer, http.MethodPost, itemPath(project.ID, bound.Id)+"/stop", "stop-business", nil, http.StatusOK)
-		newSecret, err := store.CreateProjectSecretVersion(ctx, project.ID, "APP_DB", `{"username":"application","password":"unusable-new-password"}`, secretKey)
+		for _, statement := range []string{
+			"CREATE ROLE rotated_app LOGIN PASSWORD 'rotated-test-password'",
+			"GRANT USAGE, CREATE ON SCHEMA public TO rotated_app",
+			"GRANT SELECT, INSERT ON issue172_business_rows TO rotated_app",
+			"GRANT USAGE ON SEQUENCE issue172_business_rows_id_seq TO rotated_app",
+		} {
+			if _, err := business.Exec(ctx, statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		newSecret, err := store.CreateProjectSecretVersion(ctx, project.ID, "APP_DB", `{"username":"rotated_app","password":"rotated-test-password"}`, secretKey)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := store.DB.WithContext(ctx).Model(&database.PostgresBinding{}).Where("project_id = ? AND name = ?", project.ID, name).
-			Update("secret_version_id", newSecret.ID).Error; err != nil {
-			t.Fatal(err)
+		versionB := uuid.MustParse(newSecret.ID)
+		rotated, err := store.RotatePostgresBindingCredential(ctx, database.PostgresBinding{
+			ProjectID: project.ID, Name: name, SecretVersionID: versionB, VerifiedAt: time.Now(),
+		}, version)
+		if err != nil || !rotated {
+			t.Fatalf("rotate PostgreSQL binding: %t %v", rotated, err)
 		}
 		_, data = request(developer, http.MethodPost, itemPath(project.ID, bound.Id)+"/restart", "restart-business", nil, http.StatusOK)
-		restartedBinding := assertBinding(data)
+		restartedBinding := assertBinding(data, version)
 		if restartedBinding.ExecutionId == bound.ExecutionId || restartedBinding.Generation != bound.Generation+1 {
 			t.Fatal("restart did not create a new execution of the saved binding")
 		}
 		assertBusinessRows(t, ctx, business, 2)
-		assertBusinessResponse("2")
+		assertBusinessResponse(app.Hostname, "2")
+		next := app
+		next.Name, next.Hostname = "business-app-b", "business-app-b.localhost"
+		_, data = request(owner, http.MethodPost, path, "create-rotated-business-app", next, http.StatusCreated)
+		second := assertBinding(data, versionB)
+		if _, err := business.Exec(ctx, "ALTER ROLE application NOLOGIN"); err != nil {
+			t.Fatal(err)
+		}
+		request(owner, http.MethodPost, itemPath(project.ID, second.Id)+"/stop", "stop-business-b", nil, http.StatusOK)
+		_, data = request(owner, http.MethodPost, itemPath(project.ID, second.Id)+"/restart", "restart-business-b", nil, http.StatusOK)
+		assertBinding(data, versionB)
+		assertBusinessRows(t, ctx, business, 4)
+		assertBusinessResponse(next.Hostname, "4")
+		_, data = request(viewer, http.MethodGet, itemPath(project.ID, bound.Id), "", nil, http.StatusOK)
+		assertBinding(data, version)
+		var historical uuid.UUID
+		if err := store.SQL.QueryRowContext(ctx, "SELECT postgres_secret_version_id FROM container_executions WHERE id = $1", bound.ExecutionId).Scan(&historical); err != nil || historical != version {
+			t.Fatalf("original execution lost its credential version: %s (%v)", historical, err)
+		}
+		request(owner, http.MethodDelete, itemPath(project.ID, second.Id), "delete-business-b", nil, http.StatusNoContent)
 		request(owner, http.MethodDelete, itemPath(project.ID, bound.Id), "delete-business", nil, http.StatusNoContent)
 		return
 	}
@@ -551,6 +631,10 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	inspect, err := docker.ContainerInspect(ctx, created.DockerContainerId, client.ContainerInspectOptions{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	projectNetwork := containers.NetworkSpec{Environment: "container-test", Project: project.ID}
+	if got := string(inspect.Container.HostConfig.NetworkMode); got != projectNetwork.Name() {
+		t.Fatalf("execution uses network %q, want project network %q", got, projectNetwork.Name())
 	}
 	if inspect.Container.State == nil || !inspect.Container.State.Running {
 		t.Fatalf("container is not running: %+v", inspect.Container.State)
@@ -797,6 +881,62 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatalf("another ownership accepted the data volume: %v", err)
 	}
 
+	otherProject, err := store.CreateProject(ctx, outsiderUser.ID, "Isolated application")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherRequest := valid
+	otherRequest.Hostname = "isolated-container.localhost"
+	_, data = request(outsider, http.MethodPost, collectionPath(otherProject.ID), "project-b", otherRequest, http.StatusCreated)
+	otherContainer := decode(data)
+	if otherContainer.DataVolume == nil || otherContainer.DataVolume.Name == created.DataVolume.Name {
+		t.Fatal("separate projects share an application data volume")
+	}
+	runInContainer(otherContainer.DockerContainerId, "test ! -e /data/state/note.txt && printf other-project > /data/state/note.txt")
+	if got := runInContainer(created.DockerContainerId, "cat /data/state/note.txt"); got != "cloudlet-volume" {
+		t.Fatalf("other project's write changed the original volume: %q", got)
+	}
+	request(owner, http.MethodGet, itemPath(otherProject.ID, otherContainer.Id), "", nil, http.StatusNotFound)
+	request(outsider, http.MethodGet, itemPath(project.ID, created.Id), "", nil, http.StatusNotFound)
+	otherNetwork := containers.NetworkSpec{Environment: "container-test", Project: otherProject.ID}
+	otherInspect, err := docker.ContainerInspect(ctx, otherContainer.DockerContainerId, client.ContainerInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(otherInspect.Container.HostConfig.NetworkMode) != otherNetwork.Name() ||
+		otherInspect.Container.NetworkSettings.Networks[projectNetwork.Name()] != nil {
+		t.Fatalf("second application joined an unexpected network")
+	}
+	originalEndpoint := inspect.Container.NetworkSettings.Networks[projectNetwork.Name()]
+	otherEndpoint := otherInspect.Container.NetworkSettings.Networks[otherNetwork.Name()]
+	if originalEndpoint == nil || otherEndpoint == nil || !originalEndpoint.IPAddress.IsValid() || !otherEndpoint.IPAddress.IsValid() {
+		t.Fatal("missing private project network addresses")
+	}
+	for _, check := range []struct {
+		container, reachable, forbidden string
+	}{
+		{created.DockerContainerId, originalEndpoint.IPAddress.String(), otherEndpoint.IPAddress.String()},
+		{otherContainer.DockerContainerId, otherEndpoint.IPAddress.String(), originalEndpoint.IPAddress.String()},
+	} {
+		runInContainer(check.container, "wget -T 2 -q -O /dev/null http://"+check.reachable+":8080/ && ! wget -T 2 -q -O /dev/null http://"+check.forbidden+":8080/")
+	}
+	getPublic(otherRequest.Hostname)
+	// A stopped Docker container still references its project network.
+	if _, err := docker.ContainerStop(ctx, otherContainer.DockerContainerId, client.ContainerStopOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	otherRuntimeOwnership := containers.Ownership{Environment: "container-test", Project: otherProject.ID, Resource: otherContainer.Id.String(), Generation: 1}
+	if err := adapter.ReclaimProjectNetwork(ctx, otherRuntimeOwnership); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := adapter.FindNetwork(ctx, otherNetwork); err != nil || !found {
+		t.Fatalf("reclaimed the network of a stopped container: found=%t (%v)", found, err)
+	}
+	request(outsider, http.MethodDelete, itemPath(otherProject.ID, otherContainer.Id), "delete-project-b", nil, http.StatusNoContent)
+	if _, found, err := adapter.FindNetwork(ctx, otherNetwork); err != nil || found {
+		t.Fatalf("last container deletion retained its project network: found=%t (%v)", found, err)
+	}
+
 	_, replay := request(developer, http.MethodPost, path, "web-key", valid, http.StatusOK)
 	replayed := decode(replay)
 	if replayed.Id != created.Id || replayed.DockerContainerId != created.DockerContainerId {
@@ -957,6 +1097,9 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	}
 	if _, err := docker.ContainerInspect(ctx, brokenResult.DockerContainerId, client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
 		t.Fatalf("failed container still exists: %v", err)
+	}
+	if _, found, err := adapter.FindNetwork(ctx, containers.NetworkSpec{Environment: "container-test", Project: failureProject.ID}); err != nil || found {
+		t.Fatalf("failed first execution retained its project network: found=%t (%v)", found, err)
 	}
 	if brokenResult.DataVolume == nil || volumeExists(brokenResult.DataVolume.Name) {
 		t.Fatalf("failed container retained its data volume: %+v", brokenResult.DataVolume)

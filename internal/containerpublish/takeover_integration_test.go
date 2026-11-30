@@ -106,7 +106,7 @@ func TestContainerTakeoverAfterControllerRestart(t *testing.T) {
 	// A real business database backs the bound container. The application
 	// inserts one row per start, so a takeover that accidentally starts a new
 	// container changes the response from "1" to "2".
-	business, businessHost, ca := businessPostgres(t, ctx, images.Postgres)
+	business, businessHost, ca := businessPostgres(t, ctx, images.Postgres, projectFixtureNetwork(t, ctx, docker, instance, project.ID))
 	bindingName := "business-db"
 	credentials, err := json.Marshal(map[string]string{"username": businessUser, "password": businessPassword})
 	if err != nil {
@@ -347,6 +347,59 @@ func TestContainerTakeoverAfterControllerRestart(t *testing.T) {
 	if got := readContainerFile(t, ctx, restarted.Execution.DockerContainerID, "cat /data/state/note.txt"); got != "cloudlet-takeover" {
 		t.Fatalf("restarted volume content = %q", got)
 	}
+
+	// Replace one test execution with the exact Docker shape used before
+	// project isolation. Leave it stopped so takeover must not start it.
+	stop()
+	execution := restarted.Execution
+	if _, err := docker.ContainerRemove(ctx, execution.DockerContainerID, client.ContainerRemoveOptions{Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := containers.New(ctx, docker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := adapter.Create(ctx, containers.Spec{
+		Ownership: containers.Ownership{Environment: instance, Project: project.ID, Resource: execution.ContainerID.String(), Generation: execution.Generation},
+		Image:     execution.Image, User: execution.UserName, Command: execution.Command, Env: execution.Env,
+		Port: execution.Port, Access: containers.AccessPublished,
+		DataVolume: &containers.DataVolume{Name: execution.VolumeName, MountPath: execution.VolumeMountPath, Directory: execution.VolumeDirectory},
+		Limits:     containers.Limits{CPUMillis: execution.CPUMillis, MemoryBytes: execution.MemoryBytes, PIDs: execution.PIDs, OpenFiles: execution.OpenFiles},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SQL.ExecContext(ctx, "UPDATE container_executions SET docker_container_id = $1 WHERE id = $2", legacy.ID, execution.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SQL.ExecContext(ctx, "UPDATE capacity_reservations SET container_id = $1 WHERE execution_id = $2", legacy.ID, execution.ID); err != nil {
+		t.Fatal(err)
+	}
+	service, publicURL, stop = start()
+	assertBound(publicURL)
+	assertCapacity(1)
+	if _, err := docker.ContainerInspect(ctx, legacy.ID, client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
+		t.Fatalf("legacy default bridge container was not removed: %v", err)
+	}
+	if status, _ := getPublic(publicURL, "takeover.localhost"); status != http.StatusNotFound {
+		t.Fatalf("legacy route remained available: %d", status)
+	}
+	if got := containerState(t, ctx, store, web.Container.ID); got != "failed" {
+		t.Fatalf("legacy execution left container state %q", got)
+	}
+	migrated, err := service.Restart(ctx, projectID, web.Container.ID, "restart-in-project-network")
+	if err != nil {
+		t.Fatal(err)
+	}
+	observation, err := docker.ContainerInspect(ctx, migrated.Execution.DockerContainerID, client.ContainerInspectOptions{})
+	wantNetwork := (containers.NetworkSpec{Environment: instance, Project: project.ID}).Name()
+	if err != nil || string(observation.Container.HostConfig.NetworkMode) != wantNetwork {
+		t.Fatalf("restart did not join the project network: %v", err)
+	}
+	assertWeb(publicURL)
+	if got := readContainerFile(t, ctx, migrated.Execution.DockerContainerID, "cat /data/state/note.txt"); got != "cloudlet-takeover" {
+		t.Fatalf("migration changed the data volume: %q", got)
+	}
 }
 
 func readContainerImages(t *testing.T) struct {
@@ -487,6 +540,19 @@ func cleanContainers(t *testing.T, ctx context.Context, docker *client.Client, i
 	}
 	for _, volume := range volumes.Items {
 		if _, err := docker.VolumeRemove(ctx, volume.Name, client.VolumeRemoveOptions{Force: true}); err != nil && !cerrdefs.IsNotFound(err) {
+			t.Error(err)
+		}
+	}
+	networks, err := docker.NetworkList(ctx, client.NetworkListOptions{
+		Filters: client.Filters{}.Add("label", containers.LabelEnvironment+"="+instance).
+			Add("label", containers.LabelComponent+"="+containers.ComponentRuntime),
+	})
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	for _, network := range networks.Items {
+		if _, err := docker.NetworkRemove(ctx, network.ID, client.NetworkRemoveOptions{}); err != nil && !cerrdefs.IsNotFound(err) {
 			t.Error(err)
 		}
 	}

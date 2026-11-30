@@ -92,8 +92,10 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/projects/{projectID}/sites/{siteName}/versions/{versionID}/activate | POST | 所有者按当前修订值切换活动版本 |
 | /api/v1/projects/{projectID}/postgres-bindings | POST | 所有者验证并登记 PostgreSQL 绑定 |
 | /api/v1/projects/{projectID}/postgres-bindings/{name} | GET | 项目成员查询 PostgreSQL 绑定元数据和验证时间 |
+| /api/v1/projects/{projectID}/postgres-bindings/{name} | PATCH | 所有者验证并切换 PostgreSQL 绑定用于新部署的凭据版本 |
 | /api/v1/projects/{projectID}/s3-bindings | POST | 所有者验证并登记 S3 绑定 |
 | /api/v1/projects/{projectID}/s3-bindings/{name} | GET | 项目成员查询 S3 绑定元数据和验证时间 |
+| /api/v1/projects/{projectID}/s3-bindings/{name} | PATCH | 所有者验证并切换 S3 绑定用于新部署的凭据版本 |
 | /api/v1/projects/{projectID}/secrets | GET、POST | 列出项目凭据元数据；所有者追加加密版本 |
 | /api/v1/projects/{projectID}/secrets/{name} | GET | 列出项目凭据的版本元数据 |
 | /api/v1/projects/{projectID}/secrets/{name}/versions/{version}/value | GET | 所有者读取指定版本的值 |
@@ -110,6 +112,8 @@ S3 绑定按项目和名称存储。登记时引用本项目不可变的 Secret 
 
 项目所有者创建应用容器时可用 `s3_binding` 引用同项目存储桶。容器从 `CLOUDLET_S3_CONFIG_FILE` 指向的只读 JSON 文件获取 `endpoint`、`region`、`bucket`、`access_key_id`、`secret_access_key` 和可选 `session_token`。端点需要从容器网络通过可信 HTTPS 访问。请在存储服务上为应用签发仅授权目标桶的凭据，由该服务执行桶和对象权限检查。执行记录与管理接口返回绑定名称和授权的 Secret 版本，重启复用该版本。
 
+[全栈图片上传示例](image-upload-example.md)通过静态站点和带有这两种绑定的应用容器上传、存储和读取图片。
+
 两组监听端口完成初始化后才开始接受请求。管理环境启动前验证数据库连接和迁移版本，就绪接口同时检查数据库连接，数据库不可用时返回 503。
 
 Gateway 使用配置中的 `host` 匹配请求域名，匹配时忽略大小写、末尾句点和请求端口。同域路由按 `path_prefix` 匹配最长的完整路径段前缀，省略前缀等同于 `/`。域名存在路径前缀路由时，包含 `.` 或 `..` 段的请求路径返回 400。前缀使用绝对路径，非根前缀省略末尾斜杠。`target` 支持 HTTP 与 HTTPS，转发时保留匹配的请求路径和查询参数。没有匹配路由时返回 404，上游连接失败时返回 502。
@@ -119,6 +123,18 @@ Gateway 使用配置中的 `host` 匹配请求域名，匹配时忽略大小写�
 `internal/routes.Publisher` 按项目整体替换路由集合。PostgreSQL 使用 `route_snapshot` 版本行和 `project_routes` 表保存项目、资源、域名、路径与上游。发布事务先锁定版本行并检查域名归属，同一域名仅允许一个项目使用。移除该域名的全部路由后，其他项目可以使用。事务按 READ COMMITTED 执行，删除项目旧路由、写入新路由并递增快照版本。提交后读取一致快照并整体替换 Gateway 动态路由。启动时从数据库恢复。提交成功但应用失败时返回 `SyncError`，调用方可以再次执行 `Sync`。启动配置声明的域名不能用于动态路由。
 
 `internal/sitehttp` 可通过 HTTP 提供已验证的只读站点文件系统，支持 GET、HEAD 和目录首页。缺少首页的目录返回 404。已发布站点与 HTTP 上游使用同一份 Gateway 快照，站点文件在进程内由该处理器提供。
+
+上传静态站点 ZIP 时可通过 `X-Cloudlet-Site-Headers` 请求头提交 JSON 对象。配置与该版本一起保存，适用于该版本提供的文件，包括缓存验证响应。发布站点的 ETag 同时考虑文件内容和响应头配置。发布路由使用 ETag 进行缓存验证，文件时间在不同版本间可以相同。省略字段时继续使用平台默认缓存行为。配置示例为 `{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}`。
+
+| 支持的响应头 | 允许的值 |
+| --- | --- |
+| Cache-Control | `no-cache`、`no-store`、`public, max-age=N`、`public, max-age=N, immutable` 或 `private, max-age=N`，N 为一到七位非负十进制数字 |
+| Content-Security-Policy | 非空、最长 2048 字节的可打印 ASCII 策略 |
+| Referrer-Policy | `no-referrer`、`same-origin`、`origin`、`strict-origin` 或 `strict-origin-when-cross-origin` |
+| X-Content-Type-Options | `nosniff` |
+| X-Frame-Options | `DENY` 或 `SAMEORIGIN` |
+
+字段名采用表中的写法，JSON 对象最多 4096 字节。未知字段、重复字段和无效值使上传返回 400。被拒绝的请求不登记站点版本，也不改变当前发布。
 
 创建单个站点处理器时可通过 `Options.SPAFallback` 启用导航回退，默认关闭。启用后，接受 `text/html` 的页面导航访问不存在且末段无扩展名的路径时，返回站点根目录的 `index.html`。静态文件请求和已有但缺少首页的目录仍返回 404。回退候选路径通过 `Vary` 声明导航相关请求头。
 
@@ -176,7 +192,7 @@ API 与 Gateway 使用 HTTP 头读取超时和空闲连接超时。收到 SIGTER
 
 控制器启动时按活动执行、容量预留归属和 Docker 标签接管运行中的容器。运行中的容器按镜像、资源上限、文件摘要和数据卷核对后保持原执行标识；实际回环端点变化时更新执行目标、路由目标与快照。容器被外部停止时启动一次并完成就绪检查后恢复路由；就绪失败时撤销路由、释放容量并记录失败；容器不存在时撤销路由、释放容量并记录失败，不创建副本。启动命令失败、观测失败或配置不一致时终止启动并保留容量。
 
-当前支持容器的创建、停止、再次启动、删除、一个声明式可写数据卷、有上限的日志读取和控制器重启接管。只读卷挂载由 #119 交付，项目级卷隔离和跨项目访问限制由 #48 继续验证，异常退出恢复、Docker 事件和缺少元数据的遗留容器清理由 #120、#121 等后续任务接入；修改镜像或配置产生新执行、活动版本切换和旧执行排空尚未接入。
+当前支持容器的创建、停止、再次启动、删除、一个声明式可写数据卷、有上限的日志读取和控制器重启接管。只读卷挂载由 #119 交付，项目级执行网络、卷、对象和凭据隔离通过实际依赖验证，异常退出恢复、Docker 事件和缺少元数据的遗留容器清理由 #120、#121 等后续任务接入；修改镜像或配置产生新执行、活动版本切换和旧执行排空尚未接入。
 
 ## 执行环境
 
@@ -187,5 +203,7 @@ API 与 Gateway 使用 HTTP 头读取超时和空闲连接超时。收到 SIGTER
 Workers 集成 workerd，支持原生 Durable Object SQLite 绑定。真实运行时测试验证对象隔离和重启后的持久化。workers.Preflight 使用固定 workerd 在发布前验证模块载入和初始化阶段。容器管理使用 Docker Engine API。internal/containers 按不可变摘要准备镜像，核对本地镜像报告的摘要后才用于创建容器，已缓存且摘要一致的镜像直接复用。适配器提供创建、启动、观测、停止和删除受管理容器的操作，按环境、项目、资源和执行序号写入归属标签与确定性名称，在启动、观测、停止和删除前核对名称和标签，并可按确定性名称查找已有容器。published 模式在启动后读取实际发布的回环端口，并可按实际发布的回环端点、接受状态码与截止时间等待 HTTP 就绪。network 模式加入该项目的平台管理 bridge 网络，为执行注册稳定的网络别名，并读取容器在该网络中的实际地址与端口。超时、容器退出或端点未发布时返回失败观测。`containers.ProbeHostLimits` 读取 Docker Engine 报告的主机信息，按 CPU CFS 配额与周期、内存、PIDs 和 nofile 报告宿主支持范围；真实 Docker 验收在受限容器中运行有限负载，核对各项触发结果与清理。internal/executions 在该适配器之上完成容量准入、失败清理与确认释放。容器管理 API 与 Gateway 注册由 internal/containerpublish 接入，Worker 由 internal/workerpublish 接入。Browser Run 复用容器生命周期，并通过 Playwright 实现浏览器操作。
 
 项目网络由 `internal/containers` 按环境和项目生成确定性名称，写入环境、项目、component=runtime 和 resource=network 归属标签。`EnsureNetwork` 返回已有网络或在不存在时创建，同一项目已存在其他名称的管理网络时返回冲突而不是创建第二个网络。`FindNetwork` 和 `RemoveNetwork` 只接受规范名称与全部归属标签均匹配的网络，未管理网络或其他项目的网络返回 `ErrNetworkNotOwned`。容器 `Create` 在创建前后、`Start` 在启动前核对网络存在、bridge 形状、规范名称与项目标签；网络缺失返回 `ErrNetworkNotFound`，归属不符返回 `ErrNetworkNotOwned`。`RemoveNetwork` 在删除前列出包括已停止容器在内的全部引用，仍有容器时返回 `ErrNetworkInUse`，删除后再次核对网络已不存在。
+
+新建应用容器和 Worker 执行共享所属项目的受管理网桥。Gateway 继续使用宿主回环端口提供公开路由。项目成员会话只授权其所属项目的管理操作。私有运行时地址、网络别名和持久化卷绑定按项目分隔。控制器在恢复公开路由前核对旧执行的项目网桥归属，清理未隔离的执行、释放容量并撤销其路由，同时保留应用数据卷和 Durable Object 数据。项目所有者可重新启动应用，或使用新的幂等键重新发布 Worker，在项目网桥上恢复服务。执行服务自动回收无运行或已停止容器引用的自动分配网桥。
 
 执行单元、配额、隔离、状态恢复与独占交接遵循执行环境设计。对应模块完成时，同步提供 [真实业务验收](testing.md)。

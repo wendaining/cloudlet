@@ -16,17 +16,18 @@ import (
 var ErrRouteConflict = errors.New("route conflict")
 
 type ProjectRoute struct {
-	ID                  string
-	ProjectID           string
-	Resource            string
-	Host                string
-	PathPrefix          string
-	Target              string
-	StaticSiteVersionID *uuid.UUID
-	StaticSitePrimary   bool
-	StaticSiteDirectory string `gorm:"->"`
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
+	ID                        string
+	ProjectID                 string
+	Resource                  string
+	Host                      string
+	PathPrefix                string
+	Target                    string
+	StaticSiteVersionID       *uuid.UUID
+	StaticSitePrimary         bool
+	StaticSiteDirectory       string `gorm:"->"`
+	StaticSiteResponseHeaders string `gorm:"->"`
+	CreatedAt                 time.Time
+	UpdatedAt                 time.Time
 }
 
 // ReplaceProjectRoutes atomically replaces one project's complete route set
@@ -92,7 +93,7 @@ func (s *Store) RouteSnapshot(ctx context.Context) (int64, []ProjectRoute, error
 			return fmt.Errorf("read route snapshot version: %w", err)
 		}
 		if err := tx.Table("project_routes AS routes").
-			Select("routes.*, COALESCE(versions.directory, '') AS static_site_directory").
+			Select("routes.*, COALESCE(versions.directory, '') AS static_site_directory, COALESCE(versions.response_headers::text, '{}') AS static_site_response_headers").
 			Joins("LEFT JOIN static_site_versions AS versions ON versions.id = routes.static_site_version_id").
 			Order("routes.host, routes.path_prefix, routes.project_id").
 			Find(&routes).Error; err != nil {

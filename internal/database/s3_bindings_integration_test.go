@@ -32,11 +32,18 @@ func TestS3BindingHTTP(t *testing.T) {
 	const deniedBucket = "private-media"
 	const region = "us-east-1"
 	const adminKey, adminSecret = "fixture-admin-key", "fixture-admin-secret"
+	const newKey, newSecret = "fixture-replacement-key", "fixture-replacement-secret"
+	const readKey, readSecret = "fixture-readonly-key", "fixture-readonly-secret"
 	const writeKey, writeSecret = "fixture-write-key", "fixture-write-secret"
-	const image = "chrislusf/seaweedfs:3.97@sha256:bb05d66d2963b1cc48073190781c3dd29e2c4c88a2ae2986bf58e38c86d89c6e"
+	// SeaweedFS 3.97 checks write permission during signed HeadBucket requests.
+	const image = "chrislusf/seaweedfs:4.20@sha256:cea8339d21dad1b200adce581dd7434d254b8f5975f142c3b4c930ba78647eef"
 	identities, err := json.Marshal(map[string]any{"identities": []map[string]any{
 		{"name": "admin", "credentials": []map[string]string{{"accessKey": adminKey, "secretKey": adminSecret}},
 			"actions": []string{"Admin", "List", "Read", "Write"}},
+		{"name": "replacement", "credentials": []map[string]string{{"accessKey": newKey, "secretKey": newSecret}},
+			"actions": []string{"List:" + allowedBucket, "Read:" + allowedBucket, "Write:" + allowedBucket}},
+		{"name": "readonly", "credentials": []map[string]string{{"accessKey": readKey, "secretKey": readSecret}},
+			"actions": []string{"Read", "List"}},
 		{"name": "write-only", "credentials": []map[string]string{{"accessKey": writeKey, "secretKey": writeSecret}},
 			"actions": []string{"Write"}},
 	}})
@@ -86,6 +93,8 @@ func TestS3BindingHTTP(t *testing.T) {
 		return uuid.MustParse(version.ID)
 	}
 	valid := createSecret(owner.ID, "storage", adminKey, adminSecret)
+	replacement := createSecret(owner.ID, "storage", newKey, newSecret)
+	readonly := createSecret(owner.ID, "storage", readKey, readSecret)
 	denied := createSecret(owner.ID, "write_only", writeKey, writeSecret)
 	foreign := createSecret(other.ID, "storage", adminKey, adminSecret)
 
@@ -106,7 +115,7 @@ func TestS3BindingHTTP(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, secret := range []string{adminKey, adminSecret, writeKey, writeSecret} {
+		for _, secret := range []string{adminKey, adminSecret, newKey, newSecret, readKey, readSecret, writeKey, writeSecret} {
 			if strings.Contains(string(data), secret) {
 				t.Fatal("response contains a secret")
 			}
@@ -131,6 +140,54 @@ func TestS3BindingHTTP(t *testing.T) {
 	}
 	body(memberRequest(t, ownerHTTP, http.MethodPost, root, input, http.StatusConflict))
 	body(memberRequest(t, otherHTTP, http.MethodGet, root+"/media", nil, http.StatusNotFound))
+
+	bindingURL := root + "/media"
+	rotation := apigen.BindingCredentialRotation{ExpectedSecretVersionId: valid, SecretVersionId: replacement}
+	body(memberRequest(t, otherHTTP, http.MethodPatch, bindingURL, rotation, http.StatusNotFound))
+	otherUser, err := store.UserByEmail(ctx, emails[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertProjectMember(ctx, owner.ID, otherUser.ID, "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	body(memberRequest(t, otherHTTP, http.MethodPatch, bindingURL, rotation, http.StatusForbidden))
+	body(memberRequest(t, ownerHTTP, http.MethodPatch, root+"/missing", rotation, http.StatusNotFound))
+	rotation.SecretVersionId = foreign
+	body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusNotFound))
+	// Registration performs HeadBucket alone. The same credential must be
+	// rejected when rotation also requires writing a temporary object.
+	readOnlyBinding := input
+	readOnlyBinding.Name, readOnlyBinding.SecretVersionId = "readonly-fixture", readonly
+	body(memberRequest(t, ownerHTTP, http.MethodPost, root, readOnlyBinding, http.StatusCreated))
+	rotation.SecretVersionId = readonly
+	if failed := body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusUnprocessableEntity)); !strings.Contains(failed, "临时对象") {
+		t.Fatalf("write denial did not fail the object probe: %s", failed)
+	}
+
+	rotation.SecretVersionId = denied
+	body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusUnprocessableEntity))
+	if err := json.Unmarshal([]byte(body(memberRequest(t, ownerHTTP, http.MethodGet, bindingURL, nil, http.StatusOK))), &read); err != nil || read != created {
+		t.Fatalf("failed rotation changed binding: %+v (%v)", read, err)
+	}
+	rotation.SecretVersionId = replacement
+	var rotated apigen.S3Binding
+	if err := json.Unmarshal([]byte(body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusOK))), &rotated); err != nil {
+		t.Fatal(err)
+	}
+	if rotated.SecretVersionId != replacement || rotated.VerifiedAt.IsZero() ||
+		!(rotated.Name == created.Name && rotated.Endpoint == created.Endpoint && rotated.Region == created.Region && rotated.Bucket == created.Bucket) {
+		t.Fatalf("unexpected rotated binding: %+v, original: %+v, want version: %s", rotated, created, replacement)
+	}
+	probes, err := admin.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(allowedBucket), Prefix: aws.String(".cloudlet/credential-probes/")})
+	if err != nil || len(probes.Contents) != 0 {
+		t.Fatalf("S3 verification left temporary objects: %v", err)
+	}
+	body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusConflict))
+	rotation.ExpectedSecretVersionId = replacement
+	if err := json.Unmarshal([]byte(body(memberRequest(t, ownerHTTP, http.MethodPatch, bindingURL, rotation, http.StatusOK))), &read); err != nil || read != rotated {
+		t.Fatalf("already active version changed binding: %+v (%v)", read, err)
+	}
 
 	input.Name, input.Bucket, input.SecretVersionId = "denied", deniedBucket, denied
 	failed := body(memberRequest(t, ownerHTTP, http.MethodPost, root, input, http.StatusUnprocessableEntity))

@@ -352,7 +352,7 @@ func (s *Service) Stop(ctx context.Context, request StopRequest) error {
 			return fmt.Errorf("查找执行 %s 的容器: %w", request.ExecutionID, err)
 		}
 		if !found {
-			return s.releaseAfterCleanup(ctx, request.ProjectID, request.ExecutionID)
+			return s.releaseAfterCleanup(ctx, request)
 		}
 		if err := checkBoundContainer(reservation, observation); err != nil {
 			return err
@@ -392,7 +392,7 @@ func (s *Service) Stop(ctx context.Context, request StopRequest) error {
 			return fmt.Errorf("执行 %s 的容器仍然存在: %w", request.ExecutionID, fs.ErrInvalid)
 		}
 	}
-	return s.releaseAfterCleanup(ctx, request.ProjectID, request.ExecutionID)
+	return s.releaseAfterCleanup(ctx, request)
 }
 
 func bindingFor(spec containers.Spec) capacity.Binding {
@@ -425,6 +425,9 @@ func checkBoundContainer(reservation capacity.Reservation, existing containers.O
 }
 
 func checkAdoptedContainer(executionID uuid.UUID, existing containers.Observation, spec containers.Spec) error {
+	if expected := spec.ProjectNetwork(); expected != "" && existing.ProjectNetwork != expected {
+		return fmt.Errorf("%w: execution %s uses Docker network %q, expected %q", ErrExecutionConflict, executionID, existing.ProjectNetwork, expected)
+	}
 	digest, err := spec.FilesDigest()
 	if err != nil {
 		return err
@@ -474,17 +477,23 @@ func (s *Service) cleanupAfterStartFailure(ctx context.Context, request StartReq
 	if found {
 		return errors.Join(cause, fmt.Errorf("保留执行 %s 的容量预留: 容器 %s 仍然存在", request.ExecutionID, observation.ID))
 	}
+	if err := s.containers.ReclaimProjectNetwork(cleanupCtx, request.Spec.Ownership); err != nil {
+		return errors.Join(cause, fmt.Errorf("回收执行 %s 的空闲项目网络: %w", request.ExecutionID, err))
+	}
 	if _, err := s.reservations.Release(cleanupCtx, request.ProjectID, request.ExecutionID); err != nil {
 		return errors.Join(cause, fmt.Errorf("清理容器 %s 后释放执行 %s 的容量预留失败: %w", created.ID, request.ExecutionID, err))
 	}
 	return cause
 }
 
-func (s *Service) releaseAfterCleanup(ctx context.Context, projectID, executionID uuid.UUID) error {
+func (s *Service) releaseAfterCleanup(ctx context.Context, request StopRequest) error {
 	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
-	if _, err := s.reservations.Release(releaseCtx, projectID, executionID); err != nil {
-		return fmt.Errorf("释放执行 %s 的容量预留: %w", executionID, err)
+	if err := s.containers.ReclaimProjectNetwork(releaseCtx, request.Ownership); err != nil {
+		return fmt.Errorf("回收执行 %s 的空闲项目网络: %w", request.ExecutionID, err)
+	}
+	if _, err := s.reservations.Release(releaseCtx, request.ProjectID, request.ExecutionID); err != nil {
+		return fmt.Errorf("释放执行 %s 的容量预留: %w", request.ExecutionID, err)
 	}
 	return nil
 }
