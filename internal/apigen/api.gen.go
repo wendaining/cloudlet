@@ -359,9 +359,16 @@ type Container struct {
 
 // ContainerDataVolume defines model for ContainerDataVolume.
 type ContainerDataVolume struct {
+	// Directory 卷内目录。可写卷为平台初始化并交给运行用户的目录；只读卷为源容器声明的目录。
 	Directory string `json:"directory"`
 	MountPath string `json:"mount_path"`
 	Name      string `json:"name"`
+
+	// ReadOnly 为 true 时该执行只读挂载源容器的卷，不占用独占写入。
+	ReadOnly bool `json:"read_only"`
+
+	// SourceContainer 只读卷的源容器名称；可写卷省略。
+	SourceContainer *string `json:"source_container,omitempty"`
 }
 
 // ContainerLogEntry defines model for ContainerLogEntry.
@@ -448,11 +455,17 @@ type CreateContainerRequest struct {
 
 // CreateDataVolumeRequest defines model for CreateDataVolumeRequest.
 type CreateDataVolumeRequest struct {
-	// Directory 平台在卷内初始化并交给运行用户所有的单段目录名。实际可写路径为 mount_path/directory。
-	Directory string `json:"directory"`
+	// Directory 可写卷必填。平台在卷内初始化并交给运行用户所有的单段目录名，实际可写路径为 mount_path/directory。只读卷不接受该字段，源目录由源容器声明。
+	Directory *string `json:"directory,omitempty"`
 
 	// MountPath 数据卷在容器内的绝对挂载路径，不能是根路径。
 	MountPath string `json:"mount_path"`
+
+	// ReadOnly 为 true 时以只读方式挂载同项目源容器已有的可写数据卷。
+	ReadOnly *bool `json:"read_only,omitempty"`
+
+	// SourceContainer 只读卷必填，指定同项目内拥有可写数据卷的源容器名称。源容器目录会以只读子路径挂载到 mount_path，客户端不能指定卷名或目录。
+	SourceContainer *string `json:"source_container,omitempty"`
 }
 
 // CreateProjectRequest defines model for CreateProjectRequest.

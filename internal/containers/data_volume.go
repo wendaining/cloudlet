@@ -17,11 +17,16 @@ import (
 	"github.com/moby/moby/client"
 )
 
-// DataVolume is a controller-owned Docker volume with one writable directory.
+// DataVolume is a Docker volume mounted at one directory in a container. A
+// writable volume is created and initialized by the controller. A read-only
+// volume references the existing writable volume of another container in the
+// same project and mounts Directory as a read-only subpath, so the source
+// container remains the only writer.
 type DataVolume struct {
 	Name      string
 	MountPath string
 	Directory string
+	ReadOnly  bool
 }
 
 // DataVolumeName derives the stable Docker volume name for one logical
@@ -31,8 +36,8 @@ func DataVolumeName(environment, projectID, containerName string) string {
 	return "cloudlet-vol-" + hex.EncodeToString(sum[:16])
 }
 
-// ValidateDataVolume checks a declared writable volume and the numeric
-// non-root identity that will own its directory.
+// ValidateDataVolume checks a declared volume and, for a writable volume, the
+// numeric non-root identity that will own its directory.
 func ValidateDataVolume(volume DataVolume, user string) error {
 	return volume.validate(user)
 }
@@ -44,10 +49,10 @@ func (v DataVolume) validateLayout() error {
 	if !path.IsAbs(v.MountPath) || v.MountPath == "/" || path.Clean(v.MountPath) != v.MountPath ||
 		!fs.ValidPath(strings.TrimPrefix(v.MountPath, "/")) || strings.ContainsAny(v.MountPath, "\\:\x00") ||
 		v.Directory == "." || !fs.ValidPath(v.Directory) || path.Base(v.Directory) != v.Directory || strings.ContainsAny(v.Directory, "\\:\x00") {
-		return fmt.Errorf("invalid writable volume directory %q/%q: %w", v.MountPath, v.Directory, fs.ErrInvalid)
+		return fmt.Errorf("invalid data volume directory %q/%q: %w", v.MountPath, v.Directory, fs.ErrInvalid)
 	}
 	if len(v.MountPath) > 4096 || len(v.Directory) > 255 {
-		return fmt.Errorf("writable volume path or directory exceeds its size limit: %w", fs.ErrInvalid)
+		return fmt.Errorf("data volume path or directory exceeds its size limit: %w", fs.ErrInvalid)
 	}
 	return nil
 }
@@ -55,6 +60,9 @@ func (v DataVolume) validateLayout() error {
 func (v DataVolume) validate(user string) error {
 	if err := v.validateLayout(); err != nil {
 		return err
+	}
+	if v.ReadOnly {
+		return nil
 	}
 	_, _, err := volumeUser(user)
 	return err
@@ -65,12 +73,15 @@ func volumeUser(user string) (int, int, error) {
 	uid, uidErr := strconv.ParseUint(userID, 10, 31)
 	gid, gidErr := strconv.ParseUint(groupID, 10, 31)
 	if !ok || uidErr != nil || gidErr != nil || uid == 0 || gid == 0 {
-		return 0, 0, fmt.Errorf("writable volume requires numeric non-root user and group IDs: %w", fs.ErrInvalid)
+		return 0, 0, fmt.Errorf("writable data volume requires numeric non-root user and group IDs: %w", fs.ErrInvalid)
 	}
 	return int(uid), int(gid), nil
 }
 
 func (a *Adapter) initializeVolumeDirectory(ctx context.Context, id string, volume DataVolume, user string) error {
+	if volume.ReadOnly {
+		return fmt.Errorf("initialize data volume %s: read-only volumes are initialized by their source container: %w", volume.Name, fs.ErrInvalid)
+	}
 	uid, gid, err := volumeUser(user)
 	if err != nil {
 		return err
@@ -94,6 +105,9 @@ func (a *Adapter) initializeVolumeDirectory(ctx context.Context, id string, volu
 // EnsureDataVolume creates the managed volume when absent and verifies its
 // ownership labels. created is true only when this call created the volume.
 func (a *Adapter) EnsureDataVolume(ctx context.Context, ownership Ownership, volume DataVolume) (bool, error) {
+	if volume.ReadOnly {
+		return false, fmt.Errorf("ensure data volume %s: read-only volumes are created by their source container: %w", volume.Name, fs.ErrInvalid)
+	}
 	if err := ownership.validate(); err != nil {
 		return false, err
 	}
@@ -144,6 +158,9 @@ func (a *Adapter) FindDataVolume(ctx context.Context, ownership Ownership, volum
 // RemoveDataVolume removes the managed volume after verifying its ownership
 // labels. A missing volume is treated as already removed.
 func (a *Adapter) RemoveDataVolume(ctx context.Context, ownership Ownership, volume DataVolume) error {
+	if volume.ReadOnly {
+		return fmt.Errorf("remove data volume %s: read-only volumes are owned by their source container: %w", volume.Name, fs.ErrInvalid)
+	}
 	found, err := a.FindDataVolume(ctx, ownership, volume)
 	if err != nil {
 		return err

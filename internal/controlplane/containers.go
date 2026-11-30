@@ -92,11 +92,16 @@ func (h *handler) CreateContainer(c *gin.Context, projectID string, params apige
 				return
 			}
 			c.JSON(http.StatusTooManyRequests, containerResponse(result))
+		case errors.Is(err, containerpublish.ErrDataVolumeMissing):
+			if result.Container.ID == uuid.Nil {
+				c.JSON(http.StatusUnprocessableEntity, apigen.Error{Message: err.Error()})
+				return
+			}
+			c.JSON(http.StatusUnprocessableEntity, containerResponse(result))
 		case errors.Is(err, containers.ErrImagePull),
 			errors.Is(err, containers.ErrImageDigestMismatch),
 			errors.Is(err, containers.ErrNotReady),
 			errors.Is(err, containerpublish.ErrRuntimeNotReady),
-			errors.Is(err, containerpublish.ErrDataVolumeMissing),
 			errors.Is(err, containers.ErrDataVolume),
 			errors.Is(err, containers.ErrConflict),
 			errors.Is(err, containers.ErrNetworkNotFound):
@@ -252,7 +257,12 @@ func containerResponse(result containerpublish.Result) apigen.Container {
 	}
 	if execution.VolumeName != "" {
 		response.DataVolume = &apigen.ContainerDataVolume{
-			Name: execution.VolumeName, MountPath: execution.VolumeMountPath, Directory: execution.VolumeDirectory,
+			Name: execution.VolumeName, MountPath: execution.VolumeMountPath,
+			Directory: execution.VolumeDirectory, ReadOnly: execution.VolumeReadOnly,
+		}
+		if execution.VolumeSourceContainer != "" {
+			source := execution.VolumeSourceContainer
+			response.DataVolume.SourceContainer = &source
 		}
 	}
 	return response

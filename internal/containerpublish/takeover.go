@@ -142,7 +142,8 @@ func (s *Service) executionSpec(execution database.ContainerExecution, binding, 
 	var dataVolume *containers.DataVolume
 	if execution.VolumeName != "" {
 		dataVolume = &containers.DataVolume{
-			Name: execution.VolumeName, MountPath: execution.VolumeMountPath, Directory: execution.VolumeDirectory,
+			Name: execution.VolumeName, MountPath: execution.VolumeMountPath,
+			Directory: execution.VolumeDirectory, ReadOnly: execution.VolumeReadOnly,
 		}
 	}
 	return containers.Spec{

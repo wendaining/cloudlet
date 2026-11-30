@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -197,6 +198,101 @@ func TestAdapterLifecycle(t *testing.T) {
 		t.Fatalf("observe removed container = %v, want ErrNotFound", err)
 	}
 	waitForPortRelease(t, ctx, port.HostAddress())
+}
+
+func TestAdapterReadOnlyVolume(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	docker, err := client.New(client.FromEnv, client.WithAPIVersionNegotiation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = docker.Close() })
+	image := httpImage(t)
+	ensureImage(ctx, t, docker, image)
+	adapter, err := containers.New(ctx, docker)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	project := "project-" + rand.Text()
+	writerOwnership := containers.Ownership{Environment: "integration", Project: project, Resource: "writer-" + rand.Text(), Generation: 1}
+	volume := containers.DataVolume{
+		Name:      containers.DataVolumeName(writerOwnership.Environment, writerOwnership.Project, "writer"),
+		MountPath: "/data",
+		Directory: "state",
+	}
+	if _, err := adapter.EnsureDataVolume(ctx, writerOwnership, volume); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cleanupCancel()
+		if err := adapter.RemoveDataVolume(cleanupCtx, writerOwnership, volume); err != nil && !errors.Is(err, containers.ErrNotFound) {
+			t.Errorf("cleanup volume: %v", err)
+		}
+	})
+
+	limits := containers.Limits{CPUMillis: 500, MemoryBytes: 128 << 20, PIDs: 64, OpenFiles: 1024}
+	writerSpec := containers.Spec{
+		Ownership: writerOwnership, Image: image, User: "101:101", Port: 8080,
+		Access: containers.AccessPublished, Limits: limits, DataVolume: &volume,
+	}
+	writer, err := adapter.Create(ctx, writerSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cleanupCancel()
+		_ = adapter.Stop(cleanupCtx, writerOwnership, writer.ID)
+		_ = adapter.Remove(cleanupCtx, writerOwnership, writer.ID)
+	})
+	if _, err := adapter.Start(ctx, writerOwnership, writer.ID); err != nil {
+		t.Fatal(err)
+	}
+	execIn := func(id, command string) (string, error) {
+		output, err := exec.CommandContext(ctx, "docker", "exec", id, "sh", "-c", command).CombinedOutput()
+		return strings.TrimSpace(string(output)), err
+	}
+	if output, err := execIn(writer.ID, "printf cloudlet-readonly > /data/state/note.txt"); err != nil {
+		t.Fatalf("write source volume: %v\n%s", err, output)
+	}
+
+	readerOwnership := containers.Ownership{Environment: "integration", Project: project, Resource: "reader-" + rand.Text(), Generation: 1}
+	readOnly := volume
+	readOnly.MountPath, readOnly.ReadOnly = "/read", true
+	readerSpec := containers.Spec{
+		Ownership: readerOwnership, Image: image, User: "101:101", Port: 8080,
+		Access: containers.AccessPublished, Limits: limits, DataVolume: &readOnly,
+	}
+	reader, err := adapter.Create(ctx, readerSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cleanupCancel()
+		_ = adapter.Stop(cleanupCtx, readerOwnership, reader.ID)
+		_ = adapter.Remove(cleanupCtx, readerOwnership, reader.ID)
+	})
+	observation, err := adapter.Start(ctx, readerOwnership, reader.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := observation.ReadOnlyVolumes["/read"]; got != volume.Name {
+		t.Fatalf("read-only volumes = %+v, want %s at /read", observation.ReadOnlyVolumes, volume.Name)
+	}
+	if got, err := execIn(reader.ID, "cat /read/note.txt"); err != nil || got != "cloudlet-readonly" {
+		t.Fatalf("read source volume through read-only mount: %q (%v)", got, err)
+	}
+	if output, err := execIn(reader.ID, "printf changed > /read/note.txt"); err == nil {
+		t.Fatalf("write through read-only mount succeeded: %s", output)
+	}
+	if got, err := execIn(writer.ID, "cat /data/state/note.txt"); err != nil || got != "cloudlet-readonly" {
+		t.Fatalf("source volume changed: %q (%v)", got, err)
+	}
 }
 
 func TestAdapterNetworkAccess(t *testing.T) {

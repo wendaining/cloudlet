@@ -100,10 +100,15 @@ func (e *RecordedLifecycleFailure) Error() string { return e.Failure }
 
 func (e *RecordedLifecycleFailure) Unwrap() error { return ErrLifecycleFailed }
 
-// DataVolumeRequest declares one writable data volume for the container.
+// DataVolumeRequest declares one data volume for the container. A writable
+// volume requires Directory. A read-only volume requires SourceContainer and
+// mounts that container's declared directory read-only; Directory is not
+// accepted because the source container owns it.
 type DataVolumeRequest struct {
-	MountPath string `json:"mount_path"`
-	Directory string `json:"directory"`
+	MountPath       string `json:"mount_path"`
+	Directory       string `json:"directory,omitempty"`
+	ReadOnly        bool   `json:"read_only,omitempty"`
+	SourceContainer string `json:"source_container,omitempty"`
 }
 
 // Request is one container creation request. Image must be an immutable
@@ -126,8 +131,9 @@ type Request struct {
 	PostgresBinding *string `json:"postgres_binding,omitempty"`
 	S3Binding       *string `json:"s3_binding,omitempty"`
 
-	imageDigest string
-	volumeName  string
+	imageDigest     string
+	volumeName      string
+	volumeDirectory string
 }
 
 // ValidateRequest validates and normalizes one request without contacting
@@ -196,7 +202,29 @@ func ValidateRequest(request Request) (Request, error) {
 		request.User = DefaultUser
 	}
 	if request.DataVolume != nil {
-		volume := containers.DataVolume{Name: "validation", MountPath: request.DataVolume.MountPath, Directory: request.DataVolume.Directory}
+		volume := containers.DataVolume{
+			Name: "validation", MountPath: request.DataVolume.MountPath,
+			Directory: request.DataVolume.Directory, ReadOnly: request.DataVolume.ReadOnly,
+		}
+		if request.DataVolume.ReadOnly {
+			if request.DataVolume.Directory != "" {
+				return Request{}, fmt.Errorf("read-only container data volume must not declare a directory: %w", fs.ErrInvalid)
+			}
+			if len(request.DataVolume.SourceContainer) > 63 || !namePattern.MatchString(request.DataVolume.SourceContainer) {
+				return Request{}, fmt.Errorf("read-only container data volume requires a source container name: %w", fs.ErrInvalid)
+			}
+			if request.DataVolume.SourceContainer == request.Name {
+				return Request{}, fmt.Errorf("read-only container data volume cannot use the container itself as source: %w", fs.ErrInvalid)
+			}
+			volume.Directory = "source"
+		} else {
+			if request.DataVolume.SourceContainer != "" {
+				return Request{}, fmt.Errorf("writable container data volume must not declare a source container: %w", fs.ErrInvalid)
+			}
+			if request.DataVolume.Directory == "" {
+				return Request{}, fmt.Errorf("writable container data volume requires a directory: %w", fs.ErrInvalid)
+			}
+		}
 		if err := containers.ValidateDataVolume(volume, request.User); err != nil {
 			return Request{}, fmt.Errorf("validate container data volume: %w: %w", fs.ErrInvalid, err)
 		}
@@ -544,13 +572,24 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 		}
 	}()
 	if prepared.DataVolume != nil {
-		prepared.volumeName = containers.DataVolumeName(s.instance, projectID.String(), prepared.Name)
+		source := prepared.Name
+		if prepared.DataVolume.ReadOnly {
+			source = prepared.DataVolume.SourceContainer
+		}
+		prepared.volumeName = containers.DataVolumeName(s.instance, projectID.String(), source)
 	}
 	if err = s.store.CheckContainerPublication(ctx, projectID, prepared.Name); err != nil {
 		return result, true, err
 	}
+	dataVolume, err = s.dataVolumeForCreate(ctx, projectID, &prepared)
+	if err != nil {
+		return result, true, err
+	}
 	if _, latest, lookupErr := s.store.ContainerByName(ctx, projectID, prepared.Name); lookupErr == nil {
-		if latest.VolumeName != prepared.volumeName || latest.VolumeMountPath != dataVolumeMountPath(prepared) || latest.VolumeDirectory != dataVolumeDirectory(prepared) {
+		if latest.VolumeName != prepared.volumeName || latest.VolumeMountPath != dataVolumeMountPath(prepared) ||
+			latest.VolumeDirectory != dataVolumeDirectory(prepared) ||
+			latest.VolumeReadOnly != dataVolumeReadOnly(prepared) ||
+			latest.VolumeSourceContainer != dataVolumeSourceContainer(prepared) {
 			return result, true, database.ErrContainerVolumeConflict
 		}
 	} else if !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
@@ -571,9 +610,11 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 		PostgresBindingName: binding.name, PostgresSecretVersionID: binding.secretVersionID,
 		S3BindingName: s3.name, S3SecretVersionID: s3.secretVersionID,
 		HealthPath: prepared.HealthCheckPath, HealthTimeoutMS: prepared.HealthCheckTimeoutMS,
-		VolumeName:      prepared.volumeName,
-		VolumeMountPath: dataVolumeMountPath(prepared),
-		VolumeDirectory: dataVolumeDirectory(prepared),
+		VolumeName:            prepared.volumeName,
+		VolumeMountPath:       dataVolumeMountPath(prepared),
+		VolumeDirectory:       dataVolumeDirectory(prepared),
+		VolumeReadOnly:        dataVolumeReadOnly(prepared),
+		VolumeSourceContainer: dataVolumeSourceContainer(prepared),
 	})
 	if err != nil {
 		return result, true, err
@@ -591,10 +632,7 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 		return result, true, fmt.Errorf("prepared image digest %s does not match requested digest %s: %w", image.Digest, prepared.imageDigest, containers.ErrImageDigestMismatch)
 	}
 	ownership := s.ownership(result)
-	if prepared.DataVolume != nil {
-		dataVolume = &containers.DataVolume{
-			Name: prepared.volumeName, MountPath: prepared.DataVolume.MountPath, Directory: prepared.DataVolume.Directory,
-		}
+	if dataVolume != nil && !dataVolume.ReadOnly {
 		volumeCreated, err = s.containers.EnsureDataVolume(ctx, ownership, *dataVolume)
 		if err != nil {
 			return result, true, err
@@ -628,7 +666,7 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 	if err != nil {
 		return result, true, fmt.Errorf("%w: %w", ErrRuntimeNotReady, err)
 	}
-	if dataVolume != nil && executionResult.Observation.WritableVolumes[dataVolume.MountPath] != dataVolume.Name {
+	if dataVolume != nil && !executionResult.Observation.VolumeMounted(*dataVolume) {
 		return result, true, fmt.Errorf("container data volume %s is not mounted at %s: %w", dataVolume.Name, dataVolume.MountPath, fs.ErrInvalid)
 	}
 	readiness, err := s.containers.WaitReady(ctx, ownership, executionResult.Container.ID, containers.ReadinessProbe{
@@ -878,6 +916,7 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 		S3BindingName: s3.name, S3SecretVersionID: s3.secretVersionID,
 		HealthPath: execution.HealthPath, HealthTimeoutMS: execution.HealthTimeoutMS,
 		VolumeName: execution.VolumeName, VolumeMountPath: execution.VolumeMountPath, VolumeDirectory: execution.VolumeDirectory,
+		VolumeReadOnly: execution.VolumeReadOnly, VolumeSourceContainer: execution.VolumeSourceContainer,
 	}
 	container, execution, err = s.store.CreateContainerExecution(ctx, container.Name, next)
 	if err != nil {
@@ -926,13 +965,24 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 	ownership := s.ownership(result)
 	var dataVolume *containers.DataVolume
 	if execution.VolumeName != "" {
-		dataVolume = &containers.DataVolume{Name: execution.VolumeName, MountPath: execution.VolumeMountPath, Directory: execution.VolumeDirectory}
-		found, findErr := s.containers.FindDataVolume(ctx, ownership, *dataVolume)
-		if findErr != nil {
-			return result, findErr
+		dataVolume = &containers.DataVolume{
+			Name: execution.VolumeName, MountPath: execution.VolumeMountPath,
+			Directory: execution.VolumeDirectory, ReadOnly: execution.VolumeReadOnly,
 		}
-		if !found {
-			return result, fmt.Errorf("%w: %s", ErrDataVolumeMissing, execution.VolumeName)
+		if dataVolume.ReadOnly {
+			resolved, resolveErr := s.resolveReadOnlyVolume(ctx, projectID, execution.VolumeName, execution.VolumeSourceContainer, execution.VolumeMountPath)
+			if resolveErr != nil {
+				return result, resolveErr
+			}
+			dataVolume = resolved
+		} else {
+			found, findErr := s.containers.FindDataVolume(ctx, ownership, *dataVolume)
+			if findErr != nil {
+				return result, findErr
+			}
+			if !found {
+				return result, fmt.Errorf("%w: %s", ErrDataVolumeMissing, execution.VolumeName)
+			}
 		}
 	}
 	_, _, err = s.reservations.Reserve(ctx, capacity.Request{
@@ -960,7 +1010,7 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 	if err != nil {
 		return result, fmt.Errorf("%w: %w", ErrRuntimeNotReady, err)
 	}
-	if dataVolume != nil && executionResult.Observation.WritableVolumes[dataVolume.MountPath] != dataVolume.Name {
+	if dataVolume != nil && !executionResult.Observation.VolumeMounted(*dataVolume) {
 		return result, fmt.Errorf("container data volume %s is not mounted at %s: %w", dataVolume.Name, dataVolume.MountPath, fs.ErrInvalid)
 	}
 	readiness, err := s.containers.WaitReady(ctx, ownership, executionResult.Container.ID, containers.ReadinessProbe{
@@ -1064,7 +1114,7 @@ func (s *Service) Delete(ctx context.Context, projectID, containerID uuid.UUID, 
 	} else if _, err = s.publisher.RemoveResource(ctx, projectID.String(), containerID.String()); err != nil {
 		return fmt.Errorf("remove container route: %w", err)
 	}
-	if result.Execution.VolumeName != "" {
+	if result.Execution.VolumeName != "" && !result.Execution.VolumeReadOnly {
 		dataVolume := containers.DataVolume{
 			Name: result.Execution.VolumeName, MountPath: result.Execution.VolumeMountPath, Directory: result.Execution.VolumeDirectory,
 		}
@@ -1172,7 +1222,78 @@ func dataVolumeDirectory(request Request) string {
 	if request.DataVolume == nil {
 		return ""
 	}
+	if request.DataVolume.ReadOnly {
+		return request.volumeDirectory
+	}
 	return request.DataVolume.Directory
+}
+
+func dataVolumeReadOnly(request Request) bool {
+	return request.DataVolume != nil && request.DataVolume.ReadOnly
+}
+
+func dataVolumeSourceContainer(request Request) string {
+	if request.DataVolume == nil || !request.DataVolume.ReadOnly {
+		return ""
+	}
+	return request.DataVolume.SourceContainer
+}
+
+// dataVolumeForCreate resolves the declaration against the current project. A
+// writable volume is created later by the caller; a read-only volume must
+// already belong to the writable source container of the same project.
+func (s *Service) dataVolumeForCreate(ctx context.Context, projectID uuid.UUID, request *Request) (*containers.DataVolume, error) {
+	if request.DataVolume == nil {
+		return nil, nil
+	}
+	volume := &containers.DataVolume{
+		Name: request.volumeName, MountPath: request.DataVolume.MountPath,
+		Directory: request.DataVolume.Directory, ReadOnly: request.DataVolume.ReadOnly,
+	}
+	if !volume.ReadOnly {
+		return volume, nil
+	}
+	resolved, err := s.resolveReadOnlyVolume(ctx, projectID, request.volumeName, request.DataVolume.SourceContainer, request.DataVolume.MountPath)
+	if err != nil {
+		return nil, err
+	}
+	request.volumeDirectory = resolved.Directory
+	return resolved, nil
+}
+
+// resolveReadOnlyVolume verifies that the source container is a writable volume
+// owner in the same project and that its Docker volume still carries the
+// project ownership labels. The returned volume mounts the source directory as
+// a read-only subpath, so the reader cannot create a second writer.
+func (s *Service) resolveReadOnlyVolume(ctx context.Context, projectID uuid.UUID, volumeName, sourceName, mountPath string) (*containers.DataVolume, error) {
+	source, execution, err := s.store.ContainerByName(ctx, projectID, sourceName)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, fmt.Errorf("%w: source container %s does not exist in the project", ErrDataVolumeMissing, sourceName)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if execution.State == "pending" {
+		return nil, fmt.Errorf("%w: source container %s is still being created", ErrDataVolumeMissing, sourceName)
+	}
+	if execution.VolumeName == "" || execution.VolumeReadOnly || execution.VolumeDirectory == "" {
+		return nil, fmt.Errorf("%w: source container %s has no writable data volume", ErrDataVolumeMissing, sourceName)
+	}
+	if execution.VolumeName != volumeName {
+		return nil, fmt.Errorf("source container %s declares volume %s, expected %s: %w", sourceName, execution.VolumeName, volumeName, fs.ErrInvalid)
+	}
+	volume := &containers.DataVolume{Name: volumeName, MountPath: mountPath, Directory: execution.VolumeDirectory, ReadOnly: true}
+	ownership := containers.Ownership{
+		Environment: s.instance, Project: projectID.String(), Resource: source.ID.String(), Generation: execution.Generation,
+	}
+	found, err := s.containers.FindDataVolume(ctx, ownership, *volume)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("%w: %s", ErrDataVolumeMissing, volumeName)
+	}
+	return volume, nil
 }
 
 func publishedTarget(observation containers.Observation, port uint16) (string, error) {

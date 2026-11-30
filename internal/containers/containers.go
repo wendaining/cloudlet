@@ -219,6 +219,16 @@ type Observation struct {
 	Endpoints       []NetworkEndpoint
 	ProjectNetwork  string
 	WritableVolumes map[string]string
+	ReadOnlyVolumes map[string]string
+}
+
+// VolumeMounted reports whether the observation contains the declared data
+// volume at its mount path with the requested read-only mode.
+func (o Observation) VolumeMounted(volume DataVolume) bool {
+	if volume.ReadOnly {
+		return o.ReadOnlyVolumes[volume.MountPath] == volume.Name
+	}
+	return o.WritableVolumes[volume.MountPath] == volume.Name
 }
 
 // Validate reports whether the ownership can identify a managed container.
@@ -564,12 +574,20 @@ func observe(info container.InspectResponse) (Observation, error) {
 		}
 	}
 	for _, mount := range info.Mounts {
-		if mount.Type == "volume" && mount.RW {
+		if mount.Type != "volume" {
+			continue
+		}
+		if mount.RW {
 			if observation.WritableVolumes == nil {
 				observation.WritableVolumes = make(map[string]string)
 			}
 			observation.WritableVolumes[mount.Destination] = mount.Name
+			continue
 		}
+		if observation.ReadOnlyVolumes == nil {
+			observation.ReadOnlyVolumes = make(map[string]string)
+		}
+		observation.ReadOnlyVolumes[mount.Destination] = mount.Name
 	}
 	ports, err := publishedPorts(info.NetworkSettings)
 	if err != nil {

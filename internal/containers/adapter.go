@@ -116,7 +116,7 @@ func (a *Adapter) Create(ctx context.Context, spec Spec) (created Container, err
 			return created, errors.Join(err, a.Remove(cleanupCtx, spec.Ownership, created.ID))
 		}
 	}
-	if spec.DataVolume != nil {
+	if spec.DataVolume != nil && !spec.DataVolume.ReadOnly {
 		if err := a.initializeVolumeDirectory(ctx, created.ID, *spec.DataVolume, spec.User); err != nil {
 			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 			defer cancel()
@@ -430,8 +430,13 @@ func (s Spec) createOptions() (client.ContainerCreateOptions, error) {
 		},
 	}
 	if s.DataVolume != nil {
+		volumeOptions := &mount.VolumeOptions{NoCopy: true}
+		if s.DataVolume.ReadOnly {
+			volumeOptions.Subpath = s.DataVolume.Directory
+		}
 		options.HostConfig.Mounts = []mount.Mount{{
-			Type: mount.TypeVolume, Source: s.DataVolume.Name, Target: s.DataVolume.MountPath, VolumeOptions: &mount.VolumeOptions{NoCopy: true},
+			Type: mount.TypeVolume, Source: s.DataVolume.Name, Target: s.DataVolume.MountPath,
+			ReadOnly: s.DataVolume.ReadOnly, VolumeOptions: volumeOptions,
 		}}
 	}
 	if s.ChromiumSeccompProfile != "" {
