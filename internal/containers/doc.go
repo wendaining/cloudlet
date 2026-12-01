@@ -28,6 +28,12 @@
 // format preserves the stdout and stderr identity, and the returned payload
 // never exceeds the requested byte and time range limits.
 //
+// ListManaged lists every managed container of one environment, including
+// stopped containers, and ObserveManaged observes one of them by Docker ID
+// after checking only the managed and environment labels. The pair supports
+// reporting containers whose project or resource metadata is missing without
+// weakening the ownership checks used for lifecycle operations.
+//
 // WatchEvents subscribes to the lifecycle events of the managed containers of
 // one environment. The stream is filtered by the managed and environment
 // labels, so another instance's containers never reach the caller. Callers

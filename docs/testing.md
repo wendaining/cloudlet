@@ -112,6 +112,19 @@ go test -race -count=1 -tags=integration -run TestContainerTakeoverAfterControll
 
 用例创建普通容器和绑定 PostgreSQL 的容器，记录 Docker 容器标识、执行标识、卷中数据和公开响应。关闭控制器并用新的 Gateway 重新启动后，核对两个容器均被接管：Docker 容器标识与启动时间、执行标识和容量占用不变，Docker 中每个资源只有一个容器，公开域名继续返回原内容，卷中数据仍可读取。用例先删除已记录的路由，再在容器停止期间改错执行目标和路由目标，确认接管从 Docker 实际发布的回环端点恢复路由与目标。使用另一个实例启动控制器，确认不会接管或修改本实例的容器。外部停止容器后重启控制器，确认平台启动同一容器并恢复路由；删除 Docker 容器后重启控制器，确认不创建副本、公开域名返回 404、容量释放、容器记录为 `failed` 且数据卷保留，随后再次启动可以从原卷创建新执行。
 
+## 遗留容器报告验收
+
+使用真实 PostgreSQL、Docker 与 Gateway 验证启动核对报告缺少资源记录的受管理容器并隔离其路由。
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+go test -race -count=1 -tags=integration -run '^TestContainerOrphanReportAndRouteIsolation$' -v ./internal/containerpublish
+go test -race -count=1 -tags=integration -run '^TestAdapterListsAndObservesManagedContainers$' -v ./internal/containers
+```
+
+用例创建带本实例标签的已记录容器，以及运行、已停止、项目标签无效和另一实例的受管理容器。为运行中的遗留容器写入项目路由后调用报告，确认报告只包含本实例的三个遗留容器，状态分别为 `running`、`exited` 和标签错误；确认运行中遗留容器的项目路由被删除、已记录容器的路由保留且公开域名继续响应、遗留容器与另一实例容器仍在运行。重新写入遗留路由并重启控制器，确认启动核对在新 Gateway 接受请求前完成报告和路由隔离，日志包含项目、资源与 Docker 容器标识。适配器用例核对列表包含已停止容器、排除另一实例容器，并按环境标签观测运行和退出状态。
+
 ## 容器日志验收
 
 使用真实 Docker、PostgreSQL、管理 HTTP API 与 Gateway 验证容器日志读取、时间与字节上限以及项目隔离。
