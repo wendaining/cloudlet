@@ -80,6 +80,7 @@ func TestContainerOrphanReportAndRouteIsolation(t *testing.T) {
 		cleanupCtx, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
 		cleanContainers(t, cleanupCtx, docker, instance)
+		cleanContainers(t, cleanupCtx, docker, instance+"-other")
 	})
 
 	const email = "orphan-report-owner@cloudlet.local"
