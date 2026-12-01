@@ -297,6 +297,13 @@ type Service struct {
 	monitorDone    chan struct{}
 	eventsDone     chan struct{}
 	mu             sync.Mutex
+
+	// pendingMu guards the set of containers whose user-initiated lifecycle
+	// operation has been accepted but has not yet taken the service lock.
+	// Automatic recovery checks it so a stop, restart or delete that is waiting
+	// for the lock never races with a recovery of the same container.
+	pendingMu sync.Mutex
+	pending   map[uuid.UUID]int
 }
 
 // NewService verifies every configured dependency before enabling container
@@ -327,7 +334,7 @@ func NewService(ctx context.Context, store *database.Store, docker *client.Clien
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{store: store, containers: runtime, events: runtime, logger: logger, configuration: configuration, instance: instance, publisher: publisher, secretKey: bytes.Clone(secretKey)}
+	s := &Service{store: store, containers: runtime, events: runtime, logger: logger, configuration: configuration, instance: instance, publisher: publisher, secretKey: bytes.Clone(secretKey), pending: make(map[uuid.UUID]int)}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, s.Close())
@@ -785,6 +792,8 @@ func (s *Service) Stop(ctx context.Context, projectID, containerID uuid.UUID, ke
 	if err := validateLifecycleRequest(projectID, containerID, key); err != nil {
 		return result, err
 	}
+	endPending := s.beginUserLifecycle(containerID)
+	defer endPending()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -838,6 +847,8 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 	if err := validateLifecycleRequest(projectID, containerID, key); err != nil {
 		return result, err
 	}
+	endPending := s.beginUserLifecycle(containerID)
+	defer endPending()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
@@ -894,11 +905,23 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 			return result, priorErr
 		}
 	}
-	binding, err := s.resolvePostgresBinding(ctx, projectID, execution.PostgresBindingName, execution.PostgresSecretVersionID)
+	if err := s.store.ResetContainerRecoveryBudget(ctx, projectID, containerID, "用户再次启动容器，自动恢复预算已重置"); err != nil {
+		return result, fmt.Errorf("reset container recovery budget: %w", err)
+	}
+	return s.launchContainerExecution(ctx, projectID, container, execution, op)
+}
+
+// launchContainerExecution creates and activates the next execution of one
+// container from its latest stored configuration. A manual restart and an
+// automatic recovery share it: the caller registers the operation, holds the
+// service lock and leaves no active execution on the container.
+func (s *Service) launchContainerExecution(ctx context.Context, projectID uuid.UUID, container database.Container, previous database.ContainerExecution, op operations.Operation) (result Result, err error) {
+	result = Result{Container: container, Execution: previous, Operation: op}
+	binding, err := s.resolvePostgresBinding(ctx, projectID, previous.PostgresBindingName, previous.PostgresSecretVersionID)
 	if err != nil {
 		return result, err
 	}
-	s3, err := s.resolveS3Binding(ctx, projectID, execution.S3BindingName, execution.S3SecretVersionID)
+	s3, err := s.resolveS3Binding(ctx, projectID, previous.S3BindingName, previous.S3SecretVersionID)
 	if err != nil {
 		return result, err
 	}
@@ -909,25 +932,25 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 	}
 	next := database.ContainerExecution{
 		ID: uuid.New(), ProjectID: projectID, OperationID: op.ID,
-		Image: execution.Image, ImageDigest: execution.ImageDigest, Port: execution.Port,
-		Hostname: execution.Hostname, PathPrefix: execution.PathPrefix,
-		CPUMillis: execution.CPUMillis, MemoryBytes: execution.MemoryBytes,
-		PIDs: execution.PIDs, OpenFiles: execution.OpenFiles, UserName: execution.UserName,
-		Command: append([]string(nil), execution.Command...), Env: append([]string(nil), execution.Env...),
+		Image: previous.Image, ImageDigest: previous.ImageDigest, Port: previous.Port,
+		Hostname: previous.Hostname, PathPrefix: previous.PathPrefix,
+		CPUMillis: previous.CPUMillis, MemoryBytes: previous.MemoryBytes,
+		PIDs: previous.PIDs, OpenFiles: previous.OpenFiles, UserName: previous.UserName,
+		Command: append([]string(nil), previous.Command...), Env: append([]string(nil), previous.Env...),
 		PostgresBindingName: binding.name, PostgresSecretVersionID: binding.secretVersionID,
 		S3BindingName: s3.name, S3SecretVersionID: s3.secretVersionID,
-		HealthPath: execution.HealthPath, HealthTimeoutMS: execution.HealthTimeoutMS,
-		VolumeName: execution.VolumeName, VolumeMountPath: execution.VolumeMountPath, VolumeDirectory: execution.VolumeDirectory,
-		VolumeReadOnly: execution.VolumeReadOnly, VolumeSourceContainer: execution.VolumeSourceContainer,
+		HealthPath: previous.HealthPath, HealthTimeoutMS: previous.HealthTimeoutMS,
+		VolumeName: previous.VolumeName, VolumeMountPath: previous.VolumeMountPath, VolumeDirectory: previous.VolumeDirectory,
+		VolumeReadOnly: previous.VolumeReadOnly, VolumeSourceContainer: previous.VolumeSourceContainer,
 	}
-	container, execution, err = s.store.CreateContainerExecution(ctx, container.Name, next)
+	createdContainer, execution, err := s.store.CreateContainerExecution(ctx, container.Name, next)
 	if err != nil {
 		return result, err
 	}
-	result.Container, result.Execution = container, execution
+	result.Container, result.Execution = createdContainer, execution
 	reserved, activated, recorded := false, false, true
 	defer func() {
-		if err != nil && context.Cause(s.controlContext) != nil {
+		if err != nil && s.controlContext != nil && context.Cause(s.controlContext) != nil {
 			err = errors.Join(err, context.Cause(s.controlContext))
 		}
 		if err == nil || activated {
@@ -946,7 +969,7 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 			err = errors.Join(err, cleanupErr)
 		}
 		if recorded && cleaned {
-			err = errors.Join(err, s.store.MarkContainerRestartFailed(cleanupCtx, projectID, container.ID, execution.ID, cause))
+			err = errors.Join(err, s.store.MarkContainerRestartFailed(cleanupCtx, projectID, result.Container.ID, result.Execution.ID, cause))
 			result.Container.State, result.Container.Failure = "stopped", cause.Error()
 			result.Execution.State, result.Execution.Failure = "failed", cause.Error()
 		}
@@ -954,25 +977,25 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 			err = errors.Join(err, s.advance(cleanupCtx, &result, operations.Progress{Phase: result.Operation.Phase, Outcome: operations.Failed}))
 		}
 	}()
-	image, err := s.containers.PrepareImage(ctx, execution.Image)
+	image, err := s.containers.PrepareImage(ctx, previous.Image)
 	if err != nil {
 		return result, err
 	}
-	if image.Digest != execution.ImageDigest {
-		return result, fmt.Errorf("prepared image digest %s does not match stored digest %s: %w", image.Digest, execution.ImageDigest, containers.ErrImageDigestMismatch)
+	if image.Digest != previous.ImageDigest {
+		return result, fmt.Errorf("prepared image digest %s does not match stored digest %s: %w", image.Digest, previous.ImageDigest, containers.ErrImageDigestMismatch)
 	}
 	if err = s.reservations.EnsureProjectQuota(ctx, projectID, resources(s.configuration.ProjectQuota)); err != nil {
 		return result, err
 	}
 	ownership := s.ownership(result)
 	var dataVolume *containers.DataVolume
-	if execution.VolumeName != "" {
+	if previous.VolumeName != "" {
 		dataVolume = &containers.DataVolume{
-			Name: execution.VolumeName, MountPath: execution.VolumeMountPath,
-			Directory: execution.VolumeDirectory, ReadOnly: execution.VolumeReadOnly,
+			Name: previous.VolumeName, MountPath: previous.VolumeMountPath,
+			Directory: previous.VolumeDirectory, ReadOnly: previous.VolumeReadOnly,
 		}
 		if dataVolume.ReadOnly {
-			resolved, resolveErr := s.resolveReadOnlyVolume(ctx, projectID, execution.VolumeName, execution.VolumeSourceContainer, execution.VolumeMountPath)
+			resolved, resolveErr := s.resolveReadOnlyVolume(ctx, projectID, previous.VolumeName, previous.VolumeSourceContainer, previous.VolumeMountPath)
 			if resolveErr != nil {
 				return result, resolveErr
 			}
@@ -983,13 +1006,13 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 				return result, findErr
 			}
 			if !found {
-				return result, fmt.Errorf("%w: %s", ErrDataVolumeMissing, execution.VolumeName)
+				return result, fmt.Errorf("%w: %s", ErrDataVolumeMissing, previous.VolumeName)
 			}
 		}
 	}
 	_, _, err = s.reservations.Reserve(ctx, capacity.Request{
 		ExecutionID: result.Execution.ID, HostID: s.configuration.HostID, ProjectID: projectID,
-		Resources: capacity.Resources{CPUMillis: execution.CPUMillis, MemoryBytes: execution.MemoryBytes, Instances: 1},
+		Resources: capacity.Resources{CPUMillis: previous.CPUMillis, MemoryBytes: previous.MemoryBytes, Instances: 1},
 		Binding: capacity.Binding{
 			Environment: ownership.Environment, Project: ownership.Project, Resource: ownership.Resource,
 			Generation: ownership.Generation, Image: image.Reference,
@@ -1000,10 +1023,10 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 	}
 	reserved = true
 	executionResult, err := s.executions.Start(ctx, executions.StartRequest{ExecutionID: result.Execution.ID, ProjectID: projectID, Spec: containers.Spec{
-		Ownership: ownership, Image: image.Reference, User: execution.UserName,
-		Command: execution.Command, Env: s3.environment(binding.environment(execution.Env)), Files: append(binding.files, s3.files...), Port: execution.Port,
+		Ownership: ownership, Image: image.Reference, User: previous.UserName,
+		Command: previous.Command, Env: s3.environment(binding.environment(previous.Env)), Files: append(binding.files, s3.files...), Port: previous.Port,
 		Access: containers.AccessProjectPublished, DataVolume: dataVolume,
-		Limits: containers.Limits{CPUMillis: execution.CPUMillis, MemoryBytes: execution.MemoryBytes, PIDs: execution.PIDs, OpenFiles: execution.OpenFiles},
+		Limits: containers.Limits{CPUMillis: previous.CPUMillis, MemoryBytes: previous.MemoryBytes, PIDs: previous.PIDs, OpenFiles: previous.OpenFiles},
 	}})
 	result.Execution.DockerContainerID = executionResult.Container.ID
 	if result.Execution.DockerContainerID != "" {
@@ -1016,17 +1039,17 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 		return result, fmt.Errorf("container data volume %s is not mounted at %s: %w", dataVolume.Name, dataVolume.MountPath, fs.ErrInvalid)
 	}
 	readiness, err := s.containers.WaitReady(ctx, ownership, executionResult.Container.ID, containers.ReadinessProbe{
-		Port: execution.Port, Path: execution.HealthPath, Timeout: time.Duration(execution.HealthTimeoutMS) * time.Millisecond,
+		Port: previous.Port, Path: previous.HealthPath, Timeout: time.Duration(previous.HealthTimeoutMS) * time.Millisecond,
 		Interval: healthInterval, Statuses: acceptedStatuses(),
 	})
 	if err != nil {
 		return result, fmt.Errorf("%w: %w", ErrRuntimeNotReady, err)
 	}
-	target, err := publishedTarget(readiness.Observation, execution.Port)
+	target, err := publishedTarget(readiness.Observation, previous.Port)
 	if err != nil {
 		return result, err
 	}
-	if err := config.ValidateRoutes([]config.Route{{Host: execution.Hostname, Target: target}}); err != nil {
+	if err := config.ValidateRoutes([]config.Route{{Host: previous.Hostname, Target: target}}); err != nil {
 		return result, fmt.Errorf("validate container route target: %w: %w", fs.ErrInvalid, err)
 	}
 	if result.Operation.Phase != operations.Activating {
@@ -1058,6 +1081,8 @@ func (s *Service) Delete(ctx context.Context, projectID, containerID uuid.UUID, 
 	if err := validateLifecycleRequest(projectID, containerID, key); err != nil {
 		return err
 	}
+	endPending := s.beginUserLifecycle(containerID)
+	defer endPending()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)

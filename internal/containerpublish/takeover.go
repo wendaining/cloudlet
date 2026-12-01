@@ -49,6 +49,18 @@ func (s *Service) restoreContainer(ctx context.Context, takeover database.Contai
 	if !found {
 		return s.failTakeover(ctx, takeover, execution.DockerContainerID, errors.New("managed Docker container no longer exists"))
 	}
+	// An abnormal exit is handled by the same restart budget as a Docker event.
+	// The exited container is not started in place; the recovery creates a new
+	// execution and consumes a persisted budget slot. A normal exit (for example
+	// a graceful external stop with exit code zero) keeps the documented
+	// takeover behavior of starting the original container once.
+	if s.configuration.RestartBudget.MaxRestarts > 0 && abnormalContainerExit(existing) {
+		if err := s.recoverExitedContainer(ctx, takeover.Container, execution, existing); err != nil {
+			s.logger.Error("recover exited container after controller restart",
+				"container", takeover.Container.ID, "execution", execution.ID, "error", err)
+		}
+		return nil
+	}
 	expected := (containers.Spec{Ownership: ownership, Access: containers.AccessProjectPublished}).ProjectNetwork()
 	if existing.ProjectNetwork != expected {
 		return s.failTakeover(ctx, takeover, existing.ID,
