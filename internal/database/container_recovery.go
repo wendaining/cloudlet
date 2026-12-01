@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/wendaining/cloudlet/internal/operations"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -212,25 +213,80 @@ func resetContainerRecoveryBudget(tx *gorm.DB, projectID, containerID uuid.UUID,
 	return nil
 }
 
-// ContainerLifecycleInProgress reports whether a user-initiated stop, restart or
-// delete operation of the container is still running. Automatic recovery must
-// not start while one of those operations owns the container.
-func (s *Store) ContainerLifecycleInProgress(ctx context.Context, projectID, containerID uuid.UUID) (bool, error) {
+// ContainerLifecycleOperation is one user-initiated stop, restart or delete
+// operation of a container that is still in progress.
+type ContainerLifecycleOperation struct {
+	ID        uuid.UUID        `gorm:"column:id"`
+	Action    string           `gorm:"column:action"`
+	Phase     operations.Phase `gorm:"column:phase"`
+	CreatedAt time.Time        `gorm:"column:created_at"`
+	UpdatedAt time.Time        `gorm:"column:updated_at"`
+}
+
+// InProgressContainerLifecycle lists the user-initiated lifecycle operations of
+// one container that have not reached a terminal outcome. A live operation
+// holds the service lock or has a pending marker, so an entry without one is a
+// leftover from a controller that exited while the operation was running.
+func (s *Store) InProgressContainerLifecycle(ctx context.Context, projectID, containerID uuid.UUID) ([]ContainerLifecycleOperation, error) {
 	if projectID == uuid.Nil || containerID == uuid.Nil {
-		return false, fmt.Errorf("check container lifecycle operation: project and container IDs are required: %w", fs.ErrInvalid)
+		return nil, fmt.Errorf("list container lifecycle operations: project and container IDs are required: %w", fs.ErrInvalid)
 	}
-	var inProgress bool
+	var rows []ContainerLifecycleOperation
 	err := s.DB.WithContext(ctx).Raw(`
-		SELECT EXISTS (
-			SELECT 1 FROM operations
-			WHERE project_id = ? AND outcome = 'in_progress'
-			  AND split_part(action, ':', 1) IN ('container.stop', 'container.restart', 'container.delete')
-			  AND split_part(action, ':', 2) = ?
-		)`, projectID, containerID.String()).Row().Scan(&inProgress)
+		SELECT id, action, phase, created_at, updated_at FROM operations
+		WHERE project_id = ? AND outcome = 'in_progress'
+		  AND split_part(action, ':', 1) IN ('container.stop', 'container.restart', 'container.delete')
+		  AND split_part(action, ':', 2) = ?
+		ORDER BY created_at, id`, projectID, containerID.String()).Scan(&rows).Error
 	if err != nil {
-		return false, fmt.Errorf("check container %s lifecycle operation: %w", containerID, err)
+		return nil, fmt.Errorf("list container %s lifecycle operations: %w", containerID, err)
 	}
-	return inProgress, nil
+	return rows, nil
+}
+
+// FailStaleContainerLifecycleOperation finalizes one leftover lifecycle
+// operation. The compare-and-swap on the expected phase and the in-progress
+// outcome keeps a concurrent completion from being overwritten. The first
+// recorded failure cause is kept when another writer already stored one.
+func (s *Store) FailStaleContainerLifecycleOperation(ctx context.Context, projectID, operationID uuid.UUID, phase operations.Phase, cause error) (bool, error) {
+	if projectID == uuid.Nil || operationID == uuid.Nil {
+		return false, fmt.Errorf("fail stale container lifecycle operation: project and operation IDs are required: %w", fs.ErrInvalid)
+	}
+	if phase == "" {
+		return false, fmt.Errorf("fail stale container lifecycle operation: phase is required: %w", fs.ErrInvalid)
+	}
+	if cause == nil {
+		return false, fmt.Errorf("fail stale container lifecycle operation: cause is required: %w", fs.ErrInvalid)
+	}
+	message := cause.Error()
+	if message == "" {
+		message = "container lifecycle operation was interrupted"
+	}
+	changed := false
+	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Exec(`
+			UPDATE operations SET outcome = 'failed', updated_at = CURRENT_TIMESTAMP
+			WHERE project_id = ? AND id = ? AND outcome = 'in_progress' AND phase = ?`,
+			projectID, operationID, string(phase))
+		if result.Error != nil {
+			return fmt.Errorf("fail stale container lifecycle operation %s: %w", operationID, result.Error)
+		}
+		if result.RowsAffected == 0 {
+			return nil
+		}
+		if err := tx.Exec(`
+			INSERT INTO container_operation_failures (operation_id, project_id, failure)
+			VALUES (?, ?, ?) ON CONFLICT (operation_id) DO NOTHING`,
+			operationID, projectID, message).Error; err != nil {
+			return fmt.Errorf("record stale container lifecycle operation %s failure: %w", operationID, err)
+		}
+		changed = true
+		return nil
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return false, err
+	}
+	return changed, nil
 }
 
 // FailContainerRecoveredExecution records the old execution of a recovered

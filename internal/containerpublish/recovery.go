@@ -148,6 +148,11 @@ func (s *Service) recoverExitedContainer(ctx context.Context, container database
 	defer s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, recoveryTimeout)
 	defer cancel()
+	if s.controlContext != nil {
+		if err := s.Ready(ctx); err != nil {
+			return fmt.Errorf("verify container controller ownership before recovery: %w", err)
+		}
+	}
 
 	current, currentExecution, err := s.store.ContainerResult(ctx, container.ProjectID, container.ID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -170,11 +175,33 @@ func (s *Service) recoverExitedContainer(ctx context.Context, container database
 	if budget.MaxRestarts == 0 {
 		return nil
 	}
-	inProgress, err := s.store.ContainerLifecycleInProgress(ctx, current.ProjectID, current.ID)
+	// A live user operation either holds the service lock or has a pending
+	// marker, so an in-progress stop/restart/delete without one is a leftover
+	// from a controller that exited while the operation was running. Finalize it
+	// with a failure cause instead of blocking automatic recovery forever.
+	stale, err := s.store.InProgressContainerLifecycle(ctx, current.ProjectID, current.ID)
 	if err != nil {
 		return err
 	}
-	if inProgress {
+	for _, operation := range stale {
+		age := time.Since(operation.UpdatedAt)
+		if age < 0 {
+			age = 0
+		}
+		s.logger.Warn("finalizing stale container lifecycle operation before recovery",
+			"container", current.ID, "operation", operation.ID, "action", operation.Action, "age", age)
+		cause := fmt.Errorf("自动恢复前清理陈旧的容器生命周期操作 %s（已进行 %s）",
+			operation.Action, age.Truncate(time.Second))
+		finalized, err := s.store.FailStaleContainerLifecycleOperation(ctx, current.ProjectID, operation.ID, operation.Phase, cause)
+		if err != nil {
+			return fmt.Errorf("finalize stale container lifecycle operation %s: %w", operation.ID, err)
+		}
+		if !finalized {
+			s.logger.Warn("stale container lifecycle operation changed before finalization",
+				"container", current.ID, "operation", operation.ID, "action", operation.Action)
+		}
+	}
+	if s.userLifecyclePending(current.ID) {
 		return nil
 	}
 	previous, found, err := s.store.ContainerRecoveryBudget(ctx, current.ProjectID, current.ID)
