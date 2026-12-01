@@ -54,7 +54,14 @@ func (s *Service) restoreContainer(ctx context.Context, takeover database.Contai
 	// execution and consumes a persisted budget slot. A normal exit (for example
 	// a graceful external stop with exit code zero) keeps the documented
 	// takeover behavior of starting the original container once.
-	if s.configuration.RestartBudget.MaxRestarts > 0 && existing.ID == execution.DockerContainerID && abnormalContainerExit(existing) {
+	if existing.ID == execution.DockerContainerID && abnormalContainerExit(existing) {
+		if s.configuration.RestartBudget.MaxRestarts == 0 {
+			// Automatic recovery is disabled, but an exited container is not a
+			// valid active execution. Record the terminal failure instead of
+			// starting the crashed container in place.
+			return s.failTakeover(ctx, takeover, existing.ID, fmt.Errorf(
+				"容器异常退出（退出码 %d，OOM=%t），自动恢复已关闭", existing.ExitCode, existing.OOMKilled))
+		}
 		if err := s.recoverExitedContainer(ctx, takeover.Container, execution, existing); err != nil {
 			s.logger.Error("recover exited container after controller restart",
 				"container", takeover.Container.ID, "execution", execution.ID, "error", err)
