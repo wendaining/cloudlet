@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { validateTask } from './issue-task.mjs';
+import { validatePullRequestPolicy } from './pull-request-policy.mjs';
 
 const token = process.env.GITHUB_TOKEN;
 const repository = process.env.GITHUB_REPOSITORY;
@@ -27,6 +27,9 @@ const response = await fetch('https://api.github.com/graphql', {
           pullRequest(number: $number) {
             title
             baseRefName
+            author {
+              login
+            }
             assignees(first: 20) {
               nodes { login }
             }
@@ -69,29 +72,6 @@ if (payload.errors?.length) {
 const pullRequest = payload.data?.repository?.pullRequest;
 assert(pullRequest, `PR #${pullRequestNumber} 不存在`);
 
-const pullRequestLabels = pullRequest.labels.nodes.map(label => label.name);
-const linkedIssues = pullRequest.closingIssuesReferences.nodes;
-const pullRequestAssignees = pullRequest.assignees.nodes.map(assignee => assignee.login).sort();
-
-assert.equal(pullRequest.baseRefName, 'master', 'PR 必须指向 master');
-assert.match(
-  pullRequest.title,
-  /^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9./-]+\))?: .+$/u,
-  'PR 标题必须使用 Conventional Commits',
-);
-assert.equal(linkedIssues.length, 1, 'PR 必须关联一个会关闭的任务 Issue');
-
-function labelsWithPrefix(labels, prefix) {
-  return labels.filter(label => label.startsWith(prefix));
-}
-
-assert.equal(labelsWithPrefix(pullRequestLabels, 'type:').length, 1, 'PR 必须有一个 type 标签');
-assert(labelsWithPrefix(pullRequestLabels, 'area:').length > 0, 'PR 至少需要一个 area 标签');
-
-const issue = linkedIssues[0];
-const issueAssignees = issue.assignees.nodes.map(assignee => assignee.login).sort();
-
-validateTask({ state: issue.state.toLowerCase(), labels: issue.labels.nodes });
-assert.deepEqual(pullRequestAssignees, issueAssignees, 'PR 与关联任务的负责人必须一致');
+validatePullRequestPolicy(pullRequest);
 
 console.log(`PR #${pullRequestNumber} 策略检查通过`);
