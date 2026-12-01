@@ -1219,8 +1219,6 @@ func (s *Service) rejectLifecycle(ctx context.Context, result *Result, cause err
 	return cause
 }
 
-// lifecycleFailure replays the recorded rejection or runtime failure of one
-// lifecycle operation. A rejection keeps its original message.
 // failLifecycleOperation records a definite lifecycle failure and moves the
 // registered operation to its failed terminal state. The bookkeeping uses a
 // context that survives the request timeout so a reset or cleanup error does
@@ -1237,6 +1235,8 @@ func (s *Service) failLifecycleOperation(ctx context.Context, result *Result, ca
 	return cause
 }
 
+// lifecycleFailure replays the recorded rejection or runtime failure of one
+// lifecycle operation. A rejection keeps its original message.
 func (s *Service) lifecycleFailure(ctx context.Context, op operations.Operation, fallback string) error {
 	failure, found, err := s.store.ContainerOperationFailure(ctx, op.ProjectID, op.ID)
 	if err != nil {
