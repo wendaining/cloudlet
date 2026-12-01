@@ -25,6 +25,7 @@ import (
 	"github.com/wendaining/cloudlet/internal/containerpublish"
 	"github.com/wendaining/cloudlet/internal/database"
 	"github.com/wendaining/cloudlet/internal/gateway"
+	"github.com/wendaining/cloudlet/internal/operations"
 	"github.com/wendaining/cloudlet/internal/routes"
 )
 
@@ -576,5 +577,135 @@ func TestContainerRecoveryFailureCleanup(t *testing.T) {
 	}
 	if volumeExists(t, ctx, platform.docker, created.Execution.VolumeName) {
 		t.Fatalf("container deletion kept data volume %s", created.Execution.VolumeName)
+	}
+}
+
+// TestContainerRecoveryBudgetResetOnRecreate verifies that creating a container
+// again with the same name after its budget was exhausted starts a fresh
+// recovery window, so the first crash of the new execution is attempt one.
+func TestContainerRecoveryBudgetResetOnRecreate(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	platform := newRecoveryPlatform(t, ctx, 1, 120)
+	service, publicURL, stop := platform.startService(t)
+	defer stop()
+
+	const hostname = "recovery-recreate.localhost"
+	created := platform.createCrashingContainer(t, service, "recreate", hostname, 4, false)
+	first := waitRecoveryAttempts(t, ctx, platform.store, platform.projectID, created.Container.ID, 1, 60*time.Second)
+	if first[0].Outcome != database.ContainerRecoverySucceeded {
+		t.Fatalf("first recovery = %+v", first[0])
+	}
+	waitContainerState(t, ctx, platform.store, platform.projectID, created.Container.ID, "failed", 60*time.Second)
+	if status := publicStatus(t, ctx, publicURL, hostname); status != http.StatusNotFound {
+		t.Fatalf("public status after exhaustion = %d", status)
+	}
+
+	// The same request with a new idempotency key recreates the failed container
+	// and must reset the consumed budget.
+	recreated, _, err := service.Create(ctx, platform.projectID, "recovery-recreate-again", containerpublish.Request{
+		Name: "recreate", Image: platform.images.ContainerHTTP, Port: 8080, Hostname: hostname,
+		CPUMillis: 500, MemoryBytes: 128 << 20, User: "101:101",
+		Command: []string{"/bin/sh", "-c", "nginx -g 'daemon off;' & sleep 4; kill -TERM $!; exit 1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recreated.Container.ID != created.Container.ID || recreated.Execution.Generation != 3 {
+		t.Fatalf("recreated container = %s generation %d", recreated.Container.ID, recreated.Execution.Generation)
+	}
+	assertNoRecoveryBudget(t, ctx, platform.store, platform.projectID, created.Container.ID)
+	attempts := waitRecoveryAttempts(t, ctx, platform.store, platform.projectID, created.Container.ID, 2, 60*time.Second)
+	if attempts[1].Attempt != 1 || !attempts[1].WindowStartedAt.After(attempts[0].WindowStartedAt) {
+		t.Fatalf("same-name create did not start a fresh window: %+v", attempts[1])
+	}
+	if attempts[1].Outcome != database.ContainerRecoverySucceeded {
+		t.Fatalf("fresh-window recovery outcome = %q", attempts[1].Outcome)
+	}
+	if _, err := service.Stop(ctx, platform.projectID, created.Container.ID, "recreate-stop"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestContainerRecoveryFinalizesStaleLifecycleOperation verifies that an
+// in-progress stop operation left by a controller crash does not block
+// automatic recovery. It is finalized with a failure cause and the recovery
+// still creates a new execution.
+func TestContainerRecoveryFinalizesStaleLifecycleOperation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	platform := newRecoveryPlatform(t, ctx, 1, 120)
+	service, _, stop := platform.startService(t)
+	defer stop()
+
+	created := platform.createCrashingContainer(t, service, "stale", "recovery-stale.localhost", 4, false)
+	operationStore, err := operations.NewStore(platform.store.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, _, err := operationStore.Register(ctx, operations.Registration{
+		ProjectID: platform.projectID, Action: "container.stop:" + created.Container.ID.String(),
+		IdempotencyKey: "stale-stop", RequestFingerprint: created.Container.ID.String(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempts := waitRecoveryAttempts(t, ctx, platform.store, platform.projectID, created.Container.ID, 1, 60*time.Second)
+	if attempts[0].Outcome != database.ContainerRecoverySucceeded {
+		t.Fatalf("recovery with a stale lifecycle operation = %+v", attempts[0])
+	}
+	var outcome, failure string
+	if err := platform.store.DB.WithContext(ctx).Raw(`
+		SELECT o.outcome, COALESCE(f.failure, '') FROM operations o
+		LEFT JOIN container_operation_failures f ON f.operation_id = o.id
+		WHERE o.project_id = ? AND o.id = ?`, platform.projectID, stale.ID).Row().Scan(&outcome, &failure); err != nil {
+		t.Fatal(err)
+	}
+	if outcome != string(operations.Failed) || !strings.Contains(failure, "陈旧") {
+		t.Fatalf("stale lifecycle operation = %q %q", outcome, failure)
+	}
+	container := waitContainerState(t, ctx, platform.store, platform.projectID, created.Container.ID, "active", 10*time.Second)
+	if container.ActiveExecutionID == nil || *container.ActiveExecutionID == created.Execution.ID {
+		t.Fatalf("recovery did not activate a new execution: %+v", container)
+	}
+	if _, err := service.Stop(ctx, platform.projectID, created.Container.ID, "stale-stop-cleanup"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestContainerTakeoverFailsAbnormalExitWithoutBudget verifies that with
+// automatic recovery disabled a controller restart records an abnormally exited
+// container as failed instead of starting the crashed container in place.
+func TestContainerTakeoverFailsAbnormalExitWithoutBudget(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	platform := newRecoveryPlatform(t, ctx, 0, 0)
+	service, publicURL, stop := platform.startService(t)
+
+	const hostname = "recovery-disabled.localhost"
+	created := platform.createCrashingContainer(t, service, "disabled", hostname, 4, true)
+	waitDockerExited(t, ctx, platform.docker, created.Execution.DockerContainerID, 30*time.Second)
+	if status := publicStatus(t, ctx, publicURL, hostname); status != http.StatusOK {
+		// The route is still published until the controller restarts; the
+		// container is exited, so the gateway may return 502. Do not depend on
+		// the exact upstream failure.
+		t.Logf("public status before takeover = %d", status)
+	}
+	stop()
+	service, publicURL, stop = platform.startService(t)
+	defer stop()
+	container := waitContainerState(t, ctx, platform.store, platform.projectID, created.Container.ID, "failed", 30*time.Second)
+	if container.ActiveExecutionID != nil || !strings.Contains(container.Failure, "自动恢复已关闭") {
+		t.Fatalf("container after disabled takeover = %+v", container)
+	}
+	if status := publicStatus(t, ctx, publicURL, hostname); status != http.StatusNotFound {
+		t.Fatalf("public status after failed takeover = %d", status)
+	}
+	if used := projectUsage(t, ctx, platform.store, platform.projectID); used != (capacity.Resources{}) {
+		t.Fatalf("project capacity after failed takeover = %+v", used)
+	}
+	assertContainerCount(t, ctx, platform.docker, created.Container.ID, 0)
+	if !volumeExists(t, ctx, platform.docker, created.Execution.VolumeName) {
+		t.Fatalf("data volume %s was removed", created.Execution.VolumeName)
 	}
 }
