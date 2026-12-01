@@ -154,6 +154,9 @@ func TestWaitRecoveryInterval(t *testing.T) {
 	if err := waitRecoveryInterval(context.Background(), now.Add(-time.Minute), now); err != nil {
 		t.Fatalf("elapsed interval returned %v", err)
 	}
+	if err := waitRecoveryInterval(context.Background(), now.Add(time.Hour), now); err != nil {
+		t.Fatalf("future interval returned %v", err)
+	}
 	start := time.Now()
 	if err := waitRecoveryInterval(context.Background(), now, now); err != nil {
 		t.Fatalf("wait returned %v", err)

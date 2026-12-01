@@ -208,10 +208,13 @@ func waitRecoveryInterval(ctx context.Context, previous, now time.Time) error {
 	if previous.IsZero() {
 		return nil
 	}
-	delay := recoveryMinInterval - now.Sub(previous)
-	if delay <= 0 {
+	elapsed := now.Sub(previous)
+	if elapsed < 0 || elapsed >= recoveryMinInterval {
+		// A clock that moved backwards must not block the service lock for the
+		// difference; treat the interval as already elapsed.
 		return nil
 	}
+	delay := recoveryMinInterval - elapsed
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
