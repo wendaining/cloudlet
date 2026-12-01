@@ -130,6 +130,7 @@ func (s *Service) logOrphans(orphans []Orphan) {
 			"resource", orphan.ResourceID,
 			"docker_container", orphan.DockerContainerID,
 			"name", orphan.Name,
+			"image", orphan.Image,
 			"state", orphan.State,
 			"error", orphan.Error)
 	}
