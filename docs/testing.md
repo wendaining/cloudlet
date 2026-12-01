@@ -8,7 +8,7 @@
 | npm run lint:config | JSON、YAML、Issue 表单与 Actions 约定 |
 | npm run lint:tooling | 脚本语法、ShellCheck、配置文件与真实端口检查 |
 | make test | Go race 测试、真实 HTTP、Gateway 转发与服务停止 |
-| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行、管理 API 容器创建、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、只读卷共享、Docker 事件观测与断线对账以及容器日志读取与跟随，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除 |
+| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行、管理 API 容器创建、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、只读卷共享、Docker 事件观测与断线对账、异常退出恢复预算以及容器日志读取与跟随，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除 |
 | make web-check | TypeScript、ESLint、Prettier、Vite 构建与接口生成一致性 |
 | make dev-check | 真实本机进程、数据库、热重载、完整停止、多实例与失败清理 |
 | make test-e2e | 真实 Chromium 在桌面和手机尺寸下完成登录、刷新和退出 |
@@ -99,6 +99,20 @@ go test -count=1 -tags=integration -run '^TestContainerEventObservation$' ./inte
 ```
 
 用例在真实 PostgreSQL 与 Docker 中创建容器，平台外停止后等待执行观测记录变为 `exited`；再模拟断线期间漏掉事件并重新对账，确认观测记录仍为 `exited` 且生命周期状态保持 `running`。详情查询的 `actual_state` 仍由实时 Docker 观测返回。
+
+## 容器异常退出恢复预算验收
+
+使用真实 PostgreSQL、Docker 与 Gateway 验证异常退出后的有限自动恢复。
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+go test -race -count=1 -tags=integration -run 'TestContainerRecovery(BudgetExhaustion|SurvivesControllerRestart|FailureCleanup)' -v ./internal/containerpublish
+```
+
+用例使用固定 nginx 镜像和会先通过就绪检查再以非零状态退出的命令，真实 Docker 容器按 `containers.restart_budget` 恢复。预算耗尽用例核对每次恢复创建新的执行序号与 Docker 容器、尝试次数与窗口起点稳定、达到上限后容器为 `failed`、公开域名返回 404、容量释放、数据卷保留且不再创建容器；随后手动再次启动确认预算重置，再手动停止确认平台停止不会触发恢复。控制器重启用例在恢复一次后关闭控制器，等待容器退出后重新启动，确认重启接管按同一预算创建新执行、窗口没有重置并最终耗尽。恢复失败用例让新执行在就绪检查前退出，确认新容器被删除、容量释放、数据卷保留，尝试、执行、容器与 Operation 都记录失败原因，并且停止后的容器不会被自动重试。
+
+单元测试覆盖预算窗口边界（恰好第 N 次、窗口到期、时钟边界）、退出判定（非零退出码、OOM、正常退出）、状态守卫（用户操作、非活动执行、其他 Docker 容器）和配置校验。
 
 ## 容器重启接管验收
 
