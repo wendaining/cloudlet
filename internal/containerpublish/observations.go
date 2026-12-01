@@ -129,7 +129,8 @@ func (l eventLoop) consume(ctx context.Context, stream containers.EventStream) e
 // handleEvent records the Docker state of the execution that owns the event's
 // container. Events for unmanaged containers and for executions that already
 // reached a terminal lifecycle state are ignored; a missing execution belongs
-// to the orphan report of a later task, not to this one.
+// to the orphan report of a later task, not to this one. An event that confirms
+// an abnormal exit of the active execution starts a budgeted recovery.
 func (s *Service) handleEvent(ctx context.Context, event containers.Event) error {
 	if event.ContainerID == "" {
 		return nil
@@ -144,14 +145,25 @@ func (s *Service) handleEvent(ctx context.Context, event containers.Event) error
 	if execution.State == "stopped" || execution.State == "failed" {
 		return nil
 	}
-	return s.observeRecord(ctx, container, execution)
+	observation, state, err := s.observeExecution(ctx, container, execution)
+	if err != nil {
+		return err
+	}
+	if state != ActualStateExited && state != ActualStateDead {
+		return nil
+	}
+	if !abnormalContainerExit(observation) {
+		return nil
+	}
+	s.scheduleRecovery(container, execution, observation)
+	return nil
 }
 
 // ReconcileObservations observes every active container execution of this
-// controller and records its Docker state. It is called after the event stream
-// is established, so a disconnect cannot leave a missed exit unobserved. A
-// failure for one execution is returned together with the others instead of
-// stopping the reconciliation.
+// controller, records its Docker state and applies the recovery budget to an
+// abnormal exit. It is called after the event stream is established, so a
+// disconnect cannot leave a missed exit unobserved. A failure for one execution
+// is returned together with the others instead of stopping the reconciliation.
 func (s *Service) ReconcileObservations(ctx context.Context) error {
 	takeovers, err := s.store.ActiveContainerExecutions(ctx, s.configuration.HostID, s.instance)
 	if err != nil {
@@ -159,7 +171,7 @@ func (s *Service) ReconcileObservations(ctx context.Context) error {
 	}
 	var errs []error
 	for _, takeover := range takeovers {
-		if err := s.observeRecord(ctx, takeover.Container, takeover.Execution); err != nil {
+		if err := s.observeAndRecover(ctx, takeover.Container, takeover.Execution); err != nil {
 			errs = append(errs, fmt.Errorf("container %s execution %s: %w",
 				takeover.Container.ID, takeover.Execution.ID, err))
 		}
@@ -167,27 +179,41 @@ func (s *Service) ReconcileObservations(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (s *Service) observeRecord(ctx context.Context, container database.Container, execution database.ContainerExecution) error {
-	if execution.DockerContainerID == "" {
-		return nil
-	}
-	state, err := s.observeDocker(ctx, container, execution)
+func (s *Service) observeAndRecover(ctx context.Context, container database.Container, execution database.ContainerExecution) error {
+	observation, state, err := s.observeExecution(ctx, container, execution)
 	if err != nil {
 		return err
 	}
-	_, err = s.store.RecordContainerObservation(ctx, execution, state, time.Now().UTC())
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		// The container was deleted while its event was being observed.
+	if state != ActualStateExited && state != ActualStateDead {
 		return nil
 	}
-	return err
+	if !abnormalContainerExit(observation) {
+		return nil
+	}
+	s.scheduleRecovery(container, execution, observation)
+	return nil
 }
 
-func (s *Service) observeDocker(ctx context.Context, container database.Container, execution database.ContainerExecution) (string, error) {
+// observeExecution inspects the Docker container of one execution and records
+// the observed state. The full observation is returned so the caller can
+// distinguish an abnormal exit from a normal completion.
+func (s *Service) observeExecution(ctx context.Context, container database.Container, execution database.ContainerExecution) (containers.Observation, string, error) {
+	if execution.DockerContainerID == "" {
+		return containers.Observation{}, ActualStateAbsent, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, observeTimeout)
 	defer cancel()
 	observation, err := s.containers.Observe(ctx, s.executionOwnership(container, execution), execution.DockerContainerID)
-	return observationState(observation, err)
+	state, stateErr := observationState(observation, err)
+	if stateErr != nil {
+		return observation, "", stateErr
+	}
+	_, recordErr := s.store.RecordContainerObservation(ctx, execution, state, time.Now().UTC())
+	if errors.Is(recordErr, gorm.ErrRecordNotFound) {
+		// The container was deleted while its event was being observed.
+		return observation, state, nil
+	}
+	return observation, state, recordErr
 }
 
 func (s *Service) executionOwnership(container database.Container, execution database.ContainerExecution) containers.Ownership {

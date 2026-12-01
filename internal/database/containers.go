@@ -471,7 +471,8 @@ func (s *Store) ContainerOperationFailure(ctx context.Context, projectID, operat
 
 // MarkContainerStopped records a confirmed stop after the Docker container is
 // removed and its capacity is released. The execution and container keep their
-// terminal records for queries.
+// terminal records for queries. A user stop resets the automatic recovery
+// budget of the container; a later manual restart starts a fresh window.
 func (s *Store) MarkContainerStopped(ctx context.Context, projectID, containerID, executionID uuid.UUID) error {
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&ContainerExecution{}).
@@ -491,7 +492,7 @@ func (s *Store) MarkContainerStopped(ctx context.Context, projectID, containerID
 			Updates(map[string]any{"active_execution_id": nil, "state": "stopped", "failure": ""}).Error; err != nil {
 			return fmt.Errorf("stop container %s: %w", containerID, err)
 		}
-		return nil
+		return resetContainerRecoveryBudget(tx, projectID, containerID, "用户停止容器，自动恢复预算已重置")
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
