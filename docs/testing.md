@@ -107,12 +107,14 @@ go test -count=1 -tags=integration -run '^TestContainerEventObservation$' ./inte
 ```sh
 export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
 export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
-go test -race -count=1 -tags=integration -run 'TestContainerRecovery(BudgetExhaustion|SurvivesControllerRestart|FailureCleanup)' -v ./internal/containerpublish
+go test -race -count=1 -tags=integration -run 'TestContainerRecovery(BudgetExhaustion|SurvivesControllerRestart|FailureCleanup|BudgetResetOnRecreate|FinalizesStaleLifecycleOperation)' -v ./internal/containerpublish
+go test -race -count=1 -tags=integration -run '^TestContainerTakeoverFailsAbnormalExitWithoutBudget$' -v ./internal/containerpublish
+go test -race -count=1 -tags=integration -run '^TestStaleContainerLifecycleOperations$' -v ./internal/database
 ```
 
-用例使用固定 nginx 镜像和会先通过就绪检查再以非零状态退出的命令，真实 Docker 容器按 `containers.restart_budget` 恢复。预算耗尽用例核对每次恢复创建新的执行序号与 Docker 容器、尝试次数与窗口起点稳定、达到上限后容器为 `failed`、公开域名返回 404、容量释放、数据卷保留且不再创建容器；随后手动再次启动确认预算重置，再手动停止确认平台停止不会触发恢复。控制器重启用例在恢复一次后关闭控制器，等待容器退出后重新启动，确认重启接管按同一预算创建新执行、窗口没有重置并最终耗尽。恢复失败用例让新执行在就绪检查前退出，确认新容器被删除、容量释放、数据卷保留，尝试、执行、容器与 Operation 都记录失败原因，并且停止后的容器不会被自动重试。
+用例使用固定 nginx 镜像和会先通过就绪检查再以非零状态退出的命令，真实 Docker 容器按 `containers.restart_budget` 恢复。预算耗尽用例核对每次恢复创建新的执行序号与 Docker 容器、尝试次数与窗口起点稳定、达到上限后容器为 `failed`、公开域名返回 404、容量释放、数据卷保留且不再创建容器；随后手动再次启动确认预算重置，再手动停止确认平台停止不会触发恢复。同名创建用例在预算耗尽后用新的幂等键重新创建同名容器，确认第一次崩溃从尝试 1 开始。控制器重启用例在恢复一次后关闭控制器，等待容器退出后重新启动，确认重启接管按同一预算创建新执行、窗口没有重置并最终耗尽。恢复失败用例让新执行在就绪检查前退出，确认新容器被删除、容量释放、数据卷保留，尝试、执行、容器与 Operation 都记录失败原因，并且停止后的容器不会被自动重试。陈旧操作用例在容器内直接登记一条进行中的停止 Operation，确认恢复记录警告、把该 Operation 置为失败后仍创建新执行。关闭预算用例确认 `max_restarts=0` 时重启接管把异常退出容器标记为失败、撤销路由、释放容量并保留卷，不原地启动。数据库用例验证陈旧生命周期操作的列举、按阶段 CAS 置失败、保留首个失败原因以及不覆盖已完成操作。
 
-单元测试覆盖预算窗口边界（恰好第 N 次、窗口到期、时钟边界）、退出判定（非零退出码、OOM、正常退出）、状态守卫（用户操作、非活动执行、其他 Docker 容器）和配置校验。
+单元测试覆盖预算窗口边界（恰好第 N 次、窗口到期、时钟回退）、退出判定（非零退出码、OOM、正常退出）、状态守卫（用户操作、非活动执行、其他 Docker 容器）、不可取消的收尾上下文、恢复最小间隔和配置校验。
 
 ## 容器重启接管验收
 
