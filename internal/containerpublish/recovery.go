@@ -297,6 +297,7 @@ func recoveryFinalizeContext(ctx context.Context) (context.Context, context.Canc
 	return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 }
 
+// startRecovery consumes one budget slot, removes the exited execution and
 // launches a new one. The attempt row is written before any Docker operation so
 // a controller restart cannot refund the slot.
 func (s *Service) startRecovery(ctx context.Context, container database.Container, execution database.ContainerExecution, observation containers.Observation, decision recoveryDecision) error {
