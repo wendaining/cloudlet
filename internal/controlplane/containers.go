@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -176,22 +178,7 @@ func (h *handler) GetContainerLogs(c *gin.Context, projectID, containerID string
 		Tail:  params.Tail,
 	})
 	if err != nil {
-		switch {
-		case errors.Is(err, containerpublish.ErrLogRead):
-			h.logger.Error("container log read failed", "project", normalizedID, "container", id, "error", err)
-			h.failure(c, err)
-		case errors.Is(err, fs.ErrInvalid):
-			c.JSON(http.StatusBadRequest, apigen.Error{Message: err.Error()})
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			c.JSON(http.StatusNotFound, apigen.Error{Message: "容器不存在"})
-		case errors.Is(err, containerpublish.ErrLogsUnavailable):
-			c.JSON(http.StatusConflict, apigen.Error{Message: err.Error()})
-		case errors.Is(err, containers.ErrNotOwned):
-			c.JSON(http.StatusConflict, apigen.Error{Message: "容器归属不一致"})
-		default:
-			h.logger.Error("container log read failed", "project", normalizedID, "container", id, "error", err)
-			h.failure(c, err)
-		}
+		h.containerLogFailure(c, normalizedID, id, err)
 		return
 	}
 	entries := make([]apigen.ContainerLogEntry, 0, len(result.Entries))
@@ -212,8 +199,191 @@ func (h *handler) GetContainerLogs(c *gin.Context, projectID, containerID string
 	})
 }
 
+// containerLogFailure maps a snapshot or followed log failure to the same HTTP
+// response, so both endpoints keep identical error semantics.
+func (h *handler) containerLogFailure(c *gin.Context, projectID string, id uuid.UUID, err error) {
+	switch {
+	case errors.Is(err, containerpublish.ErrLogRead):
+		h.logger.Error("container log read failed", "project", projectID, "container", id, "error", err)
+		h.failure(c, err)
+	case errors.Is(err, fs.ErrInvalid):
+		c.JSON(http.StatusBadRequest, apigen.Error{Message: err.Error()})
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, apigen.Error{Message: "容器不存在"})
+	case errors.Is(err, containerpublish.ErrLogsUnavailable):
+		c.JSON(http.StatusConflict, apigen.Error{Message: err.Error()})
+	case errors.Is(err, containers.ErrNotOwned):
+		c.JSON(http.StatusConflict, apigen.Error{Message: "容器归属不一致"})
+	default:
+		h.logger.Error("container log read failed", "project", projectID, "container", id, "error", err)
+		h.failure(c, err)
+	}
+}
+
 func containerLocation(projectID string, id uuid.UUID) string {
 	return fmt.Sprintf("/api/v1/projects/%s/containers/%s", projectID, id)
+}
+
+const (
+	// sseHeartbeatInterval keeps an idle followed log connection alive through
+	// proxies and detects a client that closed the connection.
+	sseHeartbeatInterval = 15 * time.Second
+	// sseWriteTimeout bounds one blocked write to a slow client, so the handler
+	// notices a stalled connection and releases the Docker log stream.
+	sseWriteTimeout = 30 * time.Second
+)
+
+type containerLogEvent struct {
+	Stream    string `json:"stream"`
+	Message   string `json:"message"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
+type containerLogEnd struct {
+	Reason string `json:"reason"`
+}
+
+type containerLogStreamError struct {
+	Message string `json:"message"`
+}
+
+// FollowContainerLogs streams container logs as Server-Sent Events. It opens
+// the Docker log stream before writing the response, so failures before the
+// first byte keep the same status codes as the snapshot endpoint. Once the
+// stream starts, Docker failures are reported as an error event and a stopped
+// container ends the stream with an end event. The handler cancels the Docker
+// stream and waits for its reader goroutine when the client disconnects.
+func (h *handler) FollowContainerLogs(c *gin.Context, projectID, containerID string, params apigen.FollowContainerLogsParams) {
+	_, normalizedID, _, ok := h.projectAccess(c, projectID)
+	if !ok {
+		return
+	}
+	if h.containers == nil {
+		c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: "容器执行环境未配置"})
+		return
+	}
+	id, ok := containerIDFromPath(c, containerID)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithCancel(c.Request.Context())
+	defer cancel()
+	stream, err := h.containers.FollowLogs(ctx, uuid.MustParse(normalizedID), id, containerpublish.FollowLogRequest{
+		Since: params.Since,
+		Tail:  params.Tail,
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			// The client disconnected before the Docker stream opened.
+			return
+		}
+		h.containerLogFailure(c, normalizedID, id, err)
+		return
+	}
+
+	records := make(chan containers.LogRecord, 1)
+	readErr := make(chan error, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			record, err := stream.Next()
+			if err != nil {
+				select {
+				case readErr <- err:
+				case <-ctx.Done():
+				}
+				return
+			}
+			select {
+			case records <- record:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	defer func() {
+		cancel()
+		if err := stream.Close(); err != nil {
+			h.logger.Error("close container log stream failed", "project", normalizedID, "container", id, "error", err)
+		}
+		<-done
+		_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Time{})
+	}()
+
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-store")
+	c.Header("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+	if err := h.writeSSE(c, func(w io.Writer) error {
+		_, err := io.WriteString(w, ": connected\n\n")
+		return err
+	}); err != nil {
+		return
+	}
+
+	heartbeat := time.NewTicker(sseHeartbeatInterval)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case record := <-records:
+			event := containerLogEvent{Stream: record.Entry.Stream, Message: record.Entry.Message, Truncated: record.Truncated}
+			if err := h.writeSSE(c, func(w io.Writer) error { return writeSSEEvent(w, "log", event) }); err != nil {
+				return
+			}
+		case err := <-readErr:
+			if ctx.Err() != nil {
+				return
+			}
+			reason := stream.EndReason(ctx)
+			if errors.Is(err, io.EOF) || reason == containers.LogEndStopped {
+				_ = h.writeSSE(c, func(w io.Writer) error { return writeSSEEvent(w, "end", containerLogEnd{Reason: reason}) })
+				return
+			}
+			h.logger.Error("container log stream failed", "project", normalizedID, "container", id, "error", err)
+			message := err.Error()
+			_ = h.writeSSE(c, func(w io.Writer) error {
+				return writeSSEEvent(w, "error", containerLogStreamError{Message: message})
+			})
+			return
+		case <-heartbeat.C:
+			if err := h.writeSSE(c, func(w io.Writer) error {
+				_, err := io.WriteString(w, ": keep-alive\n\n")
+				return err
+			}); err != nil {
+				return
+			}
+		}
+	}
+}
+
+// writeSSE writes one Server-Sent Events frame and flushes it. A write deadline
+// bounds a blocked write to a slow client, so the handler can release the
+// Docker stream instead of waiting for the connection forever.
+func (h *handler) writeSSE(c *gin.Context, write func(io.Writer) error) error {
+	controller := http.NewResponseController(c.Writer)
+	if err := controller.SetWriteDeadline(time.Now().Add(sseWriteTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return fmt.Errorf("set container log stream write deadline: %w", err)
+	}
+	if err := write(c.Writer); err != nil {
+		return fmt.Errorf("write container log stream: %w", err)
+	}
+	c.Writer.Flush()
+	return nil
+}
+
+func writeSSEEvent(w io.Writer, event string, payload any) error {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("encode container log event: %w", err)
+	}
+	// json.Marshal escapes newlines, so every frame keeps its own data lines.
+	if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data); err != nil {
+		return err
+	}
+	return nil
 }
 
 func containerResponse(result containerpublish.Result) apigen.Container {

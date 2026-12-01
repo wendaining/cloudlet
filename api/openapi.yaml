@@ -1754,6 +1754,78 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/containers/{containerID}/logs/stream:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: containerID
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: followContainerLogs
+      description: 项目成员以 Server-Sent Events 跟随容器的标准输出与错误输出。先按项目读取容器与活动执行，再通过 Docker 归属标签核对执行，之后回放 since 与 tail 限定的历史并持续推送新记录，直到客户端断开或容器停止。响应设置 Cache-Control no-store，每 15 秒发送一次注释行 keep-alive。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: 回放起始时间，省略时取当前时间之前 15 分钟。不能晚于当前时间；回放条数由 tail 限定，因此可以早于快照日志的 1 小时窗口。
+        - name: tail
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 200
+          description: 跟随前最多回放的末尾日志条数。
+      responses:
+        "200":
+          description: 按 Docker 写入顺序推送的事件流。log 事件的 data 是包含 stream、message 与可选 truncated 的 JSON 对象；end 事件的 data 是包含 reason 的 JSON 对象，reason 为 container_stopped（容器已停止、退出或被删除）或 stream_closed（Docker 在容器仍运行时结束流）；error 事件的 data 是包含 message 的 JSON 对象，表示流开始后的 Docker 错误。每个事件以空行结束，客户端断开时服务立即关闭 Docker 日志连接。
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Server-Sent Events 文本流，data 行是 JSON。
+        "400":
+          description: 日志起始时间或行数无效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: 容器执行尚未启动、Docker 容器已不存在或归属不一致
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: 打开 Docker 日志流失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/projects/{projectID}/postgres-bindings:
     parameters:
       - name: projectID
