@@ -304,6 +304,15 @@ type Service struct {
 	// for the lock never races with a recovery of the same container.
 	pendingMu sync.Mutex
 	pending   map[uuid.UUID]int
+
+	// recoveryMu guards recoveryInFlight, which deduplicates background
+	// recoveries by container. recoveryWG lets Close wait for them.
+	recoveryMu       sync.Mutex
+	recoveryInFlight map[uuid.UUID]bool
+	recoveryWG       sync.WaitGroup
+	// backgroundStarted reports whether the monitor and event goroutines were
+	// launched. Close only waits for their channels when they were.
+	backgroundStarted bool
 }
 
 // NewService verifies every configured dependency before enabling container
@@ -334,7 +343,7 @@ func NewService(ctx context.Context, store *database.Store, docker *client.Clien
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{store: store, containers: runtime, events: runtime, logger: logger, configuration: configuration, instance: instance, publisher: publisher, secretKey: bytes.Clone(secretKey), pending: make(map[uuid.UUID]int)}
+	s := &Service{store: store, containers: runtime, events: runtime, logger: logger, configuration: configuration, instance: instance, publisher: publisher, secretKey: bytes.Clone(secretKey), pending: make(map[uuid.UUID]int), recoveryInFlight: make(map[uuid.UUID]bool)}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, s.Close())
@@ -369,14 +378,22 @@ func NewService(ctx context.Context, store *database.Store, docker *client.Clien
 	if _, err = s.publisher.Sync(ctx); err != nil {
 		return nil, err
 	}
-	if err = s.Restore(ctx); err != nil {
-		return nil, err
-	}
+	// The control context exists before Restore so recovery can verify the
+	// controller connection and background work can be cancelled during
+	// shutdown. The monitor and event goroutines start only after takeover, and
+	// Close checks backgroundStarted before waiting for their channels.
 	s.controlContext, s.stopController = context.WithCancelCause(context.Background())
 	s.monitorDone = make(chan struct{})
 	s.eventsDone = make(chan struct{})
+	if err = s.Restore(ctx); err != nil {
+		return nil, err
+	}
+	if cause := context.Cause(s.controlContext); cause != nil {
+		return nil, cause
+	}
 	go s.monitorController()
 	go s.watchEvents()
+	s.backgroundStarted = true
 	return s, nil
 }
 
@@ -388,8 +405,11 @@ func (s *Service) Close() error {
 	var err error
 	if s.stopController != nil {
 		s.stopController(context.Canceled)
-		<-s.monitorDone
-		<-s.eventsDone
+		s.recoveryWG.Wait()
+		if s.backgroundStarted {
+			<-s.monitorDone
+			<-s.eventsDone
+		}
 	}
 	if s.controller != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -411,11 +431,17 @@ func (s *Service) Ready(ctx context.Context) error {
 	if cause := context.Cause(s.controlContext); cause != nil {
 		return cause
 	}
-	if err := s.controller.PingContext(ctx); err != nil {
+	// Ping with a context independent of the caller's cancellation. Cancelling
+	// a pgx query can close the underlying session, and a shutdown or request
+	// timeout must not poison the shared controller connection. The caller's
+	// cancellation is checked again after the bounded ping.
+	pingCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := s.controller.PingContext(pingCtx); err != nil {
 		s.stopController(fmt.Errorf("container controller connection failed: %w", err))
 		return context.Cause(s.controlContext)
 	}
-	return nil
+	return ctx.Err()
 }
 
 func (s *Service) monitorController() {

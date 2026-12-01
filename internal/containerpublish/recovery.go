@@ -133,6 +133,44 @@ func (s *Service) userLifecyclePending(containerID uuid.UUID) bool {
 	return s.pending[containerID] > 0
 }
 
+// scheduleRecovery starts one background recovery for a container. Events and
+// reconciliation only observe and decide; the recovery itself runs outside the
+// event loop so a slow image pull or readiness wait cannot block event
+// consumption. At most one recovery per container runs at a time. The context
+// derives from the controller context, so Close cancels in-flight work and
+// waits for it before releasing the controller lock.
+func (s *Service) scheduleRecovery(container database.Container, execution database.ContainerExecution, observation containers.Observation) {
+	s.recoveryMu.Lock()
+	if s.recoveryInFlight == nil {
+		s.recoveryInFlight = make(map[uuid.UUID]bool)
+	}
+	if s.recoveryInFlight[container.ID] {
+		s.recoveryMu.Unlock()
+		return
+	}
+	if s.controlContext == nil || s.controlContext.Err() != nil {
+		s.recoveryMu.Unlock()
+		return
+	}
+	s.recoveryInFlight[container.ID] = true
+	s.recoveryWG.Add(1)
+	s.recoveryMu.Unlock()
+	go func() {
+		defer s.recoveryWG.Done()
+		defer func() {
+			s.recoveryMu.Lock()
+			delete(s.recoveryInFlight, container.ID)
+			s.recoveryMu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(s.controlContext, recoveryTimeout)
+		defer cancel()
+		if err := s.recoverExitedContainer(ctx, container, execution, observation); err != nil && s.controlContext.Err() == nil {
+			s.logger.Error("recover exited container",
+				"container", container.ID, "execution", execution.ID, "error", err)
+		}
+	}()
+}
+
 // recoverExitedContainer applies the configured restart budget to one abnormal
 // exit of an active container. It serializes with every lifecycle operation,
 // re-reads the container and execution state and re-observes Docker before
@@ -252,7 +290,13 @@ func waitRecoveryInterval(ctx context.Context, previous, now time.Time) error {
 	}
 }
 
-// startRecovery consumes one budget slot, removes the exited execution and
+// recoveryFinalizeContext is used for the final bookkeeping of a recovery. The
+// caller's context may already be cancelled by a shutdown or timeout, but the
+// attempt and operation rows must not stay in progress forever.
+func recoveryFinalizeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+}
+
 // launches a new one. The attempt row is written before any Docker operation so
 // a controller restart cannot refund the slot.
 func (s *Service) startRecovery(ctx context.Context, container database.Container, execution database.ContainerExecution, observation containers.Observation, decision recoveryDecision) error {
@@ -329,14 +373,18 @@ func (s *Service) startRecovery(ctx context.Context, container database.Containe
 		newExecutionID = &id
 	}
 	if launchErr != nil {
-		finishErr := s.store.FinishContainerRecoveryAttempt(ctx, projectID, attempt.ID, database.ContainerRecoveryFailed, newExecutionID, launchErr.Error())
+		finishCtx, finishCancel := recoveryFinalizeContext(ctx)
+		defer finishCancel()
+		finishErr := s.store.FinishContainerRecoveryAttempt(finishCtx, projectID, attempt.ID, database.ContainerRecoveryFailed, newExecutionID, launchErr.Error())
 		operationErr := s.failRecoveryOperation(ctx, &result, launchErr)
 		s.logger.Error("recover exited container",
 			"container", containerID, "old_execution", execution.ID,
 			"new_execution", newExecutionID, "attempt", decision.Attempt, "error", launchErr)
 		return errors.Join(launchErr, finishErr, operationErr)
 	}
-	if err := s.store.FinishContainerRecoveryAttempt(ctx, projectID, attempt.ID, database.ContainerRecoverySucceeded, newExecutionID, ""); err != nil {
+	finishCtx, finishCancel := recoveryFinalizeContext(ctx)
+	defer finishCancel()
+	if err := s.store.FinishContainerRecoveryAttempt(finishCtx, projectID, attempt.ID, database.ContainerRecoverySucceeded, newExecutionID, ""); err != nil {
 		return fmt.Errorf("finish container %s recovery attempt %d: %w", containerID, decision.Attempt, err)
 	}
 	s.logger.Info("recovered exited container",
@@ -349,7 +397,9 @@ func (s *Service) startRecovery(ctx context.Context, container database.Containe
 // execution. Capacity and the old execution records stay in place so the next
 // reconciliation can retry; the consumed budget slot is kept.
 func (s *Service) failRecoveryAttempt(ctx context.Context, result *Result, attempt database.ContainerRecoveryAttempt, newExecutionID *uuid.UUID, cause error) error {
-	finishErr := s.store.FinishContainerRecoveryAttempt(ctx, attempt.ProjectID, attempt.ID, database.ContainerRecoveryFailed, newExecutionID, cause.Error())
+	finishCtx, finishCancel := recoveryFinalizeContext(ctx)
+	defer finishCancel()
+	finishErr := s.store.FinishContainerRecoveryAttempt(finishCtx, attempt.ProjectID, attempt.ID, database.ContainerRecoveryFailed, newExecutionID, cause.Error())
 	operationErr := s.failRecoveryOperation(ctx, result, cause)
 	s.logger.Error("recover exited container",
 		"container", attempt.ContainerID, "old_execution", attempt.OldExecutionID,
@@ -361,7 +411,7 @@ func (s *Service) failRecoveryAttempt(ctx context.Context, result *Result, attem
 // is still in progress. A launch failure already advanced the operation, so an
 // already failed operation is left unchanged.
 func (s *Service) failRecoveryOperation(ctx context.Context, result *Result, cause error) error {
-	failureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	failureCtx, cancel := recoveryFinalizeContext(ctx)
 	defer cancel()
 	current, err := s.operations.Get(failureCtx, result.Operation.ProjectID, result.Operation.ID)
 	if err != nil {
@@ -413,16 +463,29 @@ func (s *Service) exhaustRecoveryBudget(ctx context.Context, container database.
 	}); err != nil {
 		return errors.Join(cause, fmt.Errorf("stop exited container execution %s: %w", execution.ID, err))
 	}
-	if err := s.store.FailContainerRecoveredExecution(cleanupCtx, projectID, containerID, execution.ID, cause); err != nil {
-		return errors.Join(cause, err)
-	}
+	// Finalize the operation before the container row. If this bookkeeping
+	// fails, the container stays active so the next reconciliation retries the
+	// same exhaustion path; if only marking the container failed afterwards
+	// fails, the failed operation is still retried because exhaustion accepts
+	// an already failed operation.
 	if op.Outcome != operations.Failed {
-		if err := s.store.RecordContainerOperationFailure(cleanupCtx, projectID, op.ID, cause); err != nil {
+		finalizeCtx, finalizeCancel := recoveryFinalizeContext(ctx)
+		defer finalizeCancel()
+		if err := s.store.RecordContainerOperationFailure(finalizeCtx, projectID, op.ID, cause); err != nil {
+			s.logger.Error("finalize exhausted container recovery operation",
+				"container", containerID, "execution", execution.ID, "operation", op.ID, "error", err)
 			return errors.Join(cause, err)
 		}
-		if err := s.advance(cleanupCtx, &result, operations.Progress{Phase: result.Operation.Phase, Outcome: operations.Failed}); err != nil {
+		if err := s.advance(finalizeCtx, &result, operations.Progress{Phase: result.Operation.Phase, Outcome: operations.Failed}); err != nil {
+			s.logger.Error("finalize exhausted container recovery operation",
+				"container", containerID, "execution", execution.ID, "operation", op.ID, "error", err)
 			return errors.Join(cause, err)
 		}
+	}
+	if err := s.store.FailContainerRecoveredExecution(cleanupCtx, projectID, containerID, execution.ID, cause); err != nil {
+		s.logger.Error("mark exhausted container execution failed",
+			"container", containerID, "execution", execution.ID, "error", err)
+		return errors.Join(cause, err)
 	}
 	s.logger.Warn("container recovery budget exhausted",
 		"container", containerID, "execution", execution.ID,

@@ -51,6 +51,12 @@ func TestDecideRecoveryBudget(t *testing.T) {
 			exhausted: true, used: 3, windowAt: start,
 		},
 		{
+			name: "future window from a clock rollback keeps its attempts", max: 3, window: window,
+			previous: &recoveryBudgetState{WindowStart: start.Add(time.Minute), Attempts: 1},
+			now:      start,
+			allowed:  true, used: 1, attempt: 2, windowAt: start.Add(time.Minute),
+		},
+		{
 			name: "exact window boundary starts a new window", max: 3, window: window,
 			previous: &recoveryBudgetState{WindowStart: start, Attempts: 3},
 			now:      start.Add(window),
@@ -146,6 +152,16 @@ func TestRecoveryEligible(t *testing.T) {
 				t.Fatalf("recoveryEligible = %t, want %t", got, test.eligible)
 			}
 		})
+	}
+}
+
+func TestRecoveryFinalizeContextSurvivesCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	finalize, done := recoveryFinalizeContext(ctx)
+	defer done()
+	if err := finalize.Err(); err != nil {
+		t.Fatalf("finalize context is already cancelled: %v", err)
 	}
 }
 

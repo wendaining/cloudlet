@@ -155,7 +155,8 @@ func (s *Service) handleEvent(ctx context.Context, event containers.Event) error
 	if !abnormalContainerExit(observation) {
 		return nil
 	}
-	return s.recoverExitedContainer(ctx, container, execution, observation)
+	s.scheduleRecovery(container, execution, observation)
+	return nil
 }
 
 // ReconcileObservations observes every active container execution of this
@@ -189,7 +190,8 @@ func (s *Service) observeAndRecover(ctx context.Context, container database.Cont
 	if !abnormalContainerExit(observation) {
 		return nil
 	}
-	return s.recoverExitedContainer(ctx, container, execution, observation)
+	s.scheduleRecovery(container, execution, observation)
+	return nil
 }
 
 // observeExecution inspects the Docker container of one execution and records
