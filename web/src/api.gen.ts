@@ -875,6 +875,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/containers/{containerID}/logs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                containerID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 项目成员以 Server-Sent Events 跟随容器的标准输出与错误输出。先按项目读取容器与活动执行，再通过 Docker 归属标签核对执行，之后回放 since 与 tail 限定的历史并持续推送新记录，直到客户端断开或容器停止。响应设置 Cache-Control no-store，每 15 秒发送一次注释行 keep-alive。 */
+        get: operations["followContainerLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/postgres-bindings": {
         parameters: {
             query?: never;
@@ -3478,6 +3498,66 @@ export interface operations {
                 };
             };
             /** @description 读取 Docker 日志失败 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    followContainerLogs: {
+        parameters: {
+            query?: {
+                /** @description 回放起始时间，省略时取当前时间之前 15 分钟。不能晚于当前时间；回放条数由 tail 限定，因此可以早于快照日志的 1 小时窗口。 */
+                since?: string;
+                /** @description 跟随前最多回放的末尾日志条数。 */
+                tail?: number;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+                containerID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按 Docker 写入顺序推送的事件流。log 事件的 data 是包含 stream、message 与可选 truncated 的 JSON 对象；end 事件的 data 是包含 reason 的 JSON 对象，reason 为 container_stopped（容器已停止、退出或被删除）或 stream_closed（Docker 在容器仍运行时结束流）；error 事件的 data 是包含 message 的 JSON 对象，表示流开始后的 Docker 错误。每个事件以空行结束，客户端断开时服务立即关闭 Docker 日志连接。 */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description 日志起始时间或行数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description 容器执行尚未启动、Docker 容器已不存在或归属不一致 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 打开 Docker 日志流失败 */
             500: {
                 headers: {
                     [name: string]: unknown;

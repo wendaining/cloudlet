@@ -8,7 +8,7 @@
 | npm run lint:config | JSON、YAML、Issue 表单与 Actions 约定 |
 | npm run lint:tooling | 脚本语法、ShellCheck、配置文件与真实端口检查 |
 | make test | Go race 测试、真实 HTTP、Gateway 转发与服务停止 |
-| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行、管理 API 容器创建、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、只读卷共享、Docker 事件观测与断线对账以及容器日志读取，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除 |
+| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行、管理 API 容器创建、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、只读卷共享、Docker 事件观测与断线对账以及容器日志读取与跟随，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除 |
 | make web-check | TypeScript、ESLint、Prettier、Vite 构建与接口生成一致性 |
 | make dev-check | 真实本机进程、数据库、热重载、完整停止、多实例与失败清理 |
 | make test-e2e | 真实 Chromium 在桌面和手机尺寸下完成登录、刷新和退出 |
@@ -137,6 +137,24 @@ go test -race -count=1 -tags=integration -run '^TestContainerPublicationHTTP$' -
 ```
 
 适配器用例启动同时写入 stdout 和 stderr 的真实容器，核对两个流、末尾行数、未来时间窗口和缺失容器的错误，并用超过 64 KiB 的输出验证字节上限与截断标记。管理 API 用例在真实 PostgreSQL 与 Docker 中创建容器，使用可区分的多行日志验证 `tail=2` 只返回最后两行，并用收窄的 `since`/`until` 窗口验证过滤结果；同时验证查看者和开发者可以读取、非成员和其他项目的容器返回 404、未登录返回 401、非法时间范围与行数返回 400、停止后返回 409、再次启动后恢复读取，以及响应设置 `Cache-Control: no-store`。测试结束清理所属容器。
+
+### 跟随日志验收
+
+跟随日志使用真实 PostgreSQL、Docker 与管理 HTTP API 创建每秒写入 stdout 和 stderr 的容器，再由 SSE 客户端读取事件流。
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+go test -race -count=1 -tags=integration -run '^TestContainerFollowLogsHTTP$' -v ./internal/containerpublish
+```
+
+用例核对 `Content-Type` 为 `text/event-stream`、`Cache-Control` 为 `no-store`，事件中同时出现 `stdout` 与 `stderr`，且同一流的写入序号连续。测试通过包装 Docker 客户端传输层统计跟随日志连接：取消客户端请求后连接计数回到零，确认断开立即释放 Docker 连接。再次跟随并停止容器后，核对 `end` 事件的原因为 `container_stopped`、流随后结束，并确认停止后的新请求返回 409。用例同时验证查看者可以跟随、非成员与跨项目 404、未登录 401、非法 `since` 与 `tail` 返回 400。
+
+适配器级跟随用例直接读取真实 Docker 流，核对回放内容与快照日志逐条一致、`tail=1` 只回放最后一条、上下文取消后 `Next` 及时返回，以及容器停止后 `EndReason` 报告 `container_stopped`。
+
+```sh
+go test -race -count=1 -tags=integration -run '^TestAdapterFollowLogs$' -v ./internal/containers
+```
 
 ## 项目容量查询验收
 

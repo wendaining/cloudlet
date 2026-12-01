@@ -900,6 +900,15 @@ type GetContainerLogsParams struct {
 	Tail *int `form:"tail,omitempty" json:"tail,omitempty"`
 }
 
+// FollowContainerLogsParams defines parameters for FollowContainerLogs.
+type FollowContainerLogsParams struct {
+	// Since 回放起始时间，省略时取当前时间之前 15 分钟。不能晚于当前时间；回放条数由 tail 限定，因此可以早于快照日志的 1 小时窗口。
+	Since *time.Time `form:"since,omitempty" json:"since,omitempty"`
+
+	// Tail 跟随前最多回放的末尾日志条数。
+	Tail *int `form:"tail,omitempty" json:"tail,omitempty"`
+}
+
 // RestartContainerParams defines parameters for RestartContainer.
 type RestartContainerParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
@@ -1254,6 +1263,11 @@ type ClientInterface interface {
 	//
 	// 项目成员读取容器最近的标准输出与错误输出。先校验容器属于该项目及其执行归属，再通过 Docker Engine 读取有字节与时间范围上限的日志。.
 	GetContainerLogs(ctx context.Context, projectID string, containerID string, params *GetContainerLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FollowContainerLogs performs a GET /api/v1/projects/{projectID}/containers/{containerID}/logs/stream (the `FollowContainerLogs` operationId) request.
+	//
+	// 项目成员以 Server-Sent Events 跟随容器的标准输出与错误输出。先按项目读取容器与活动执行，再通过 Docker 归属标签核对执行，之后回放 since 与 tail 限定的历史并持续推送新记录，直到客户端断开或容器停止。响应设置 Cache-Control no-store，每 15 秒发送一次注释行 keep-alive。.
+	FollowContainerLogs(ctx context.Context, projectID string, containerID string, params *FollowContainerLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RestartContainer performs a POST /api/v1/projects/{projectID}/containers/{containerID}/restart (the `RestartContainer` operationId) request.
 	//
@@ -2084,6 +2098,21 @@ func (c *Client) GetContainer(ctx context.Context, projectID string, containerID
 // 项目成员读取容器最近的标准输出与错误输出。先校验容器属于该项目及其执行归属，再通过 Docker Engine 读取有字节与时间范围上限的日志。.
 func (c *Client) GetContainerLogs(ctx context.Context, projectID string, containerID string, params *GetContainerLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetContainerLogsRequest(c.Server, projectID, containerID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FollowContainerLogs performs a GET /api/v1/projects/{projectID}/containers/{containerID}/logs/stream (the `FollowContainerLogs` operationId) request.
+//
+// 项目成员以 Server-Sent Events 跟随容器的标准输出与错误输出。先按项目读取容器与活动执行，再通过 Docker 归属标签核对执行，之后回放 since 与 tail 限定的历史并持续推送新记录，直到客户端断开或容器停止。响应设置 Cache-Control no-store，每 15 秒发送一次注释行 keep-alive。.
+func (c *Client) FollowContainerLogs(ctx context.Context, projectID string, containerID string, params *FollowContainerLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFollowContainerLogsRequest(c.Server, projectID, containerID, params)
 	if err != nil {
 		return nil, err
 	}
@@ -4261,6 +4290,86 @@ func NewGetContainerLogsRequest(server string, projectID string, containerID str
 	return req, nil
 }
 
+// NewFollowContainerLogsRequest constructs an http.Request for the FollowContainerLogs method
+func NewFollowContainerLogsRequest(server string, projectID string, containerID string, params *FollowContainerLogsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "containerID", containerID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/containers/%s/logs/stream", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Since != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "since", *params.Since, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Tail != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "tail", *params.Tail, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewRestartContainerRequest constructs an http.Request for the RestartContainer method
 func NewRestartContainerRequest(server string, projectID string, containerID string, params *RestartContainerParams) (*http.Request, error) {
 	var err error
@@ -6097,6 +6206,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetContainerLogsWithResponse(ctx context.Context, projectID string, containerID string, params *GetContainerLogsParams, reqEditors ...RequestEditorFn) (*GetContainerLogsResponse, error)
+
+	// FollowContainerLogsWithResponse performs a GET /api/v1/projects/{projectID}/containers/{containerID}/logs/stream (the `FollowContainerLogs` operationId) request.
+	//
+	// 项目成员以 Server-Sent Events 跟随容器的标准输出与错误输出。先按项目读取容器与活动执行，再通过 Docker 归属标签核对执行，之后回放 since 与 tail 限定的历史并持续推送新记录，直到客户端断开或容器停止。响应设置 Cache-Control no-store，每 15 秒发送一次注释行 keep-alive。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	FollowContainerLogsWithResponse(ctx context.Context, projectID string, containerID string, params *FollowContainerLogsParams, reqEditors ...RequestEditorFn) (*FollowContainerLogsResponse, error)
 
 	// RestartContainerWithResponse performs a POST /api/v1/projects/{projectID}/containers/{containerID}/restart (the `RestartContainer` operationId) request.
 	//
@@ -8270,6 +8386,96 @@ func (r GetContainerLogsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetContainerLogsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// FollowContainerLogsResponse200Headers the declared response headers of an HTTP 200 response for FollowContainerLogs
+type FollowContainerLogsResponse200Headers struct {
+	CacheControl *string
+}
+
+type FollowContainerLogsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *FollowContainerLogsResponse200Headers
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r FollowContainerLogsResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r FollowContainerLogsResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r FollowContainerLogsResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r FollowContainerLogsResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r FollowContainerLogsResponse) GetJSON500() *Error {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r FollowContainerLogsResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r FollowContainerLogsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r FollowContainerLogsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r FollowContainerLogsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r FollowContainerLogsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r FollowContainerLogsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -11367,6 +11573,19 @@ func (c *ClientWithResponses) GetContainerLogsWithResponse(ctx context.Context, 
 	return ParseGetContainerLogsResponse(rsp)
 }
 
+// FollowContainerLogsWithResponse performs a GET /api/v1/projects/{projectID}/containers/{containerID}/logs/stream (the `FollowContainerLogs` operationId) request.
+//
+// 项目成员以 Server-Sent Events 跟随容器的标准输出与错误输出。先按项目读取容器与活动执行，再通过 Docker 归属标签核对执行，之后回放 since 与 tail 限定的历史并持续推送新记录，直到客户端断开或容器停止。响应设置 Cache-Control no-store，每 15 秒发送一次注释行 keep-alive。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) FollowContainerLogsWithResponse(ctx context.Context, projectID string, containerID string, params *FollowContainerLogsParams, reqEditors ...RequestEditorFn) (*FollowContainerLogsResponse, error) {
+	rsp, err := c.FollowContainerLogs(ctx, projectID, containerID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFollowContainerLogsResponse(rsp)
+}
+
 // RestartContainerWithResponse performs a POST /api/v1/projects/{projectID}/containers/{containerID}/restart (the `RestartContainer` operationId) request.
 //
 // 所有者或开发者使用最近保存的配置再次启动容器，就绪后重新注册公开路由。同一幂等键重试返回当前状态。.
@@ -13368,6 +13587,87 @@ func ParseGetContainerLogsResponse(rsp *http.Response) (*GetContainerLogsRespons
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseFollowContainerLogsResponse parses an HTTP response from a FollowContainerLogsWithResponse call
+func ParseFollowContainerLogsResponse(rsp *http.Response) (*FollowContainerLogsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &FollowContainerLogsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers FollowContainerLogsResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil
@@ -15637,6 +15937,9 @@ type ServerInterface interface {
 	// (GET /api/v1/projects/{projectID}/containers/{containerID}/logs)
 	GetContainerLogs(c *gin.Context, projectID string, containerID string, params GetContainerLogsParams)
 
+	// (GET /api/v1/projects/{projectID}/containers/{containerID}/logs/stream)
+	FollowContainerLogs(c *gin.Context, projectID string, containerID string, params FollowContainerLogsParams)
+
 	// (POST /api/v1/projects/{projectID}/containers/{containerID}/restart)
 	RestartContainer(c *gin.Context, projectID string, containerID string, params RestartContainerParams)
 
@@ -16798,6 +17101,59 @@ func (siw *ServerInterfaceWrapper) GetContainerLogs(c *gin.Context) {
 	}
 
 	siw.Handler.GetContainerLogs(c, projectID, containerID, params)
+}
+
+// FollowContainerLogs operation middleware
+func (siw *ServerInterfaceWrapper) FollowContainerLogs(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "containerID" -------------
+	var containerID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "containerID", c.Param("containerID"), &containerID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter containerID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FollowContainerLogsParams
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", c.Request.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter since: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "tail" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "tail", c.Request.URL.Query(), &params.Tail, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter tail: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.FollowContainerLogs(c, projectID, containerID, params)
 }
 
 // RestartContainer operation middleware
@@ -18076,6 +18432,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID/stop", wrapper.StopContainer)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID/restart", wrapper.RestartContainer)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID/logs", wrapper.GetContainerLogs)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID/logs/stream", wrapper.FollowContainerLogs)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/postgres-bindings", wrapper.CreatePostgresBinding)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/postgres-bindings/:name", wrapper.GetPostgresBinding)
 	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID/postgres-bindings/:name", wrapper.RotatePostgresBindingCredential)

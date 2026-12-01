@@ -110,6 +110,28 @@ GET /api/v1/projects/{projectID}/containers/{containerID}/logs?since=<RFC3339>&u
 
 容器没有 Docker 执行、Docker 容器已被删除或归属不一致时返回 409；非项目成员或其他项目的容器按不存在返回 404；时间范围、行数或时间格式无效返回 400。停止容器会删除 Docker 容器，因此停止后查询日志返回 409；再次启动后的新执行可以重新查询。
 
+## 跟随日志
+
+项目成员（包括 viewer）可以通过管理 API 以 Server-Sent Events 跟随容器日志：
+
+```text
+GET /api/v1/projects/{projectID}/containers/{containerID}/logs/stream?since=<RFC3339>&tail=200
+```
+
+服务先按项目读取容器与活动执行，再通过 Docker 归属标签核对执行，之后才向 Docker Engine 请求跟随日志流。`since` 省略时取当前时间之前 15 分钟，`tail` 省略时为 200、允许 1 至 1000。`tail` 限定先回放多少条末尾记录，因此 `since` 可以早于快照日志的 1 小时窗口；`since` 不能晚于当前时间。跟随端点不接受 `until`，流本身没有总字节或条数上限。
+
+回放完成后流保持打开，按 Docker 写入顺序推送新记录。响应设置 `Cache-Control: no-store`，并每 15 秒发送一次 `: keep-alive` 注释，避免代理按空闲时间断开。每个事件以空行结束，`data` 行是 JSON：
+
+| 事件 | data | 含义 |
+| --- | --- | --- |
+| log | `{"stream":"stdout","message":"...","truncated":true}`，其中 `stream` 为 `stdout` 或 `stderr` | 一条日志记录。`message` 中的换行由 JSON 转义；无效 UTF-8 替换为 U+FFFD。`truncated` 仅在记录被截断时出现。 |
+| end | `{"reason":"container_stopped"}` 或 `{"reason":"stream_closed"}` | 流的终态。容器停止、退出或被删除时为 `container_stopped`；Docker 在容器仍运行时结束流时为 `stream_closed`。 |
+| error | `{"message":"..."}` | 流开始后 Docker 返回错误且容器仍在运行。 |
+
+单条 Docker 日志记录最多解码 64 KiB；更大的记录截断到该上限并带 `truncated`，其余字节丢弃，使后续记录保持边界。TTY 容器只有一个合并到 stdout 的流，按读取块产出。客户端断开时服务立即取消请求上下文、关闭 Docker 日志连接并等待读取 goroutine 退出；单次写入最多等待 30 秒，慢客户端不会让连接永久占用。
+
+打开 Docker 流之前的错误与快照日志一致：参数无效返回 400，未登录返回 401，非项目成员或其他项目返回 404，容器没有 Docker 执行、Docker 容器已不存在或归属不一致返回 409，Docker 读取失败返回 500。流开始后的 Docker 错误改为 `error` 事件。
+
 ## Docker 事件与状态对账
 
 控制器取得主机锁后订阅本实例受管理容器的 Docker 事件。订阅按 `io.cloudlet.managed=true` 和 `io.cloudlet.instance=<实例>` 过滤，只接收容器创建、启动、重启、退出、停止、杀死、OOM、暂停、恢复和销毁事件。收到事件后按 Docker 容器标识找到执行，核对归属标签并观测实际状态，把 `observed_state`、`observed_at` 和观测版本写入执行记录。
@@ -168,6 +190,15 @@ DELETE /api/v1/projects/{projectID}/containers/{containerID}
 
 日志验收使用启动命令同时写入 stdout 和 stderr 的容器，调用日志接口确认两个流、时间窗口和 `tail` 结果；使用超过 64 KiB 的输出确认 `truncated` 为 `true` 且 `bytes` 不超过上限。以另一项目成员查询同一容器，确认返回 404；停止容器后查询确认返回 409，再次启动后恢复读取。
 
+跟随日志验收使用每秒写入 stdout 和 stderr 的容器，以 curl 跟随日志：
+
+```sh
+curl --no-buffer -H 'Cookie: <会话 Cookie>' \
+  '<管理 API 地址>/api/v1/projects/<项目>/containers/<容器>/logs/stream?tail=2'
+```
+
+确认先回放末尾记录、随后持续输出两个流。按 Ctrl-C 取消后核对管理进程关闭了对应的 Docker 日志连接；再次跟随并在另一个终端停止容器，确认收到 `end` 事件且 `reason` 为 `container_stopped`，随后连接结束。以另一项目成员跟随同一容器确认返回 404。
+
 详情查询验收读取容器详情，与 `docker inspect` 比对镜像摘要、CPU 与内存上限、进程与文件数限制和 `running` 状态；停止后再查询，确认 `operation_id` 变为停止操作、`actual_state` 为 `absent`。在平台外执行 `docker stop` 后重新查询，确认 `actual_state` 为 `exited` 而 `execution_state` 仍为 `running`；再以另一项目成员查询同一容器，确认返回 404。
 
 自动验证命令与覆盖范围见 [测试说明](testing.md)。PR 审查者亲自执行创建、公开访问、停止、再次启动、删除、重启接管、Docker 核对和失败清理，并记录环境、实际操作和结果后批准。
@@ -179,4 +210,4 @@ DELETE /api/v1/projects/{projectID}/containers/{containerID}
 - 每个项目使用独立的受管理网桥和数据卷。新执行加入本项目网桥，Gateway 使用宿主回环端口转发公开请求。公开域名按其发布设置提供访问。
 - 控制器接管前检查项目网络。仍使用默认网桥的旧执行会被停止并移除，路由撤销，容量释放，数据卷保留。通过管理接口重新启动这类应用即可创建隔离执行。自动分配的项目网桥在清理最后一个执行时回收。
 - 修改镜像或配置产生新执行、活动版本切换和旧执行排空尚未接入。再次启动复用最近保存的配置。
-- 日志接口返回有大小与时间范围上限的快照；流式跟随、断开后释放连接和跨版本日志保留由 #156 等后续任务接入。
+- 日志接口同时提供有大小与时间范围上限的快照和流式跟随；跨版本日志保留由后续任务接入。

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -30,6 +31,20 @@ const (
 	// MaxLogEntries bounds the number of decoded Docker log records so a
 	// stream of tiny writes cannot inflate the JSON response.
 	MaxLogEntries = 2000
+	// MaxFollowFrameBytes is the largest payload decoded from one Docker log
+	// record of a followed stream. Docker log drivers split records at 16 KiB;
+	// the larger bound keeps a malformed stream from allocating an unbounded
+	// buffer. A larger record is truncated to this size and reported as such.
+	MaxFollowFrameBytes = 64 << 10
+)
+
+const (
+	// LogEndStopped reports that the followed Docker container stopped, exited
+	// or was removed.
+	LogEndStopped = "container_stopped"
+	// LogEndClosed reports that Docker ended the stream while the container
+	// still reported running.
+	LogEndClosed = "stream_closed"
 )
 
 const (
@@ -64,6 +79,146 @@ type LogResult struct {
 	Entries   []LogEntry
 	Truncated bool
 	Bytes     int
+}
+
+// LogRecord is one entry of a followed log stream. Truncated reports that the
+// Docker record exceeded MaxFollowFrameBytes and its payload was cut. The
+// remainder of that record is discarded so later records keep their boundaries.
+type LogRecord struct {
+	Entry     LogEntry
+	Truncated bool
+}
+
+// FollowLogOptions selects the historical part of a followed log stream. Since
+// is required and Tail must be between 1 and MaxLogTail. Docker replays at most
+// Tail trailing records written at or after Since and then continues with new
+// output until the stream ends or the context is canceled.
+type FollowLogOptions struct {
+	Since time.Time
+	Tail  int
+}
+
+// LogStream is one open followed Docker log stream. Next returns records in
+// Docker write order. io.EOF reports that Docker ended the stream, which
+// happens when the container exits or is removed. Close releases the Docker
+// connection and must be called by the owner. Close may be called concurrently
+// with Next to unblock a waiting read.
+type LogStream struct {
+	adapter   *Adapter
+	ownership Ownership
+	id        string
+	body      io.ReadCloser
+	cancel    context.CancelFunc
+	reader    *logFrameReader
+	closeOnce sync.Once
+	closeErr  error
+}
+
+// FollowLogs opens a followed log stream for a container that belongs to the
+// requested ownership. It inspects the container ownership before reading any
+// log content, then asks Docker for the last Tail records written at or after
+// Since and keeps the response open for new output. Containers created without
+// a TTY keep stdout and stderr identity; a TTY container produces a single
+// stdout stream. A container that no longer exists returns ErrNotFound, and a
+// container with different ownership labels returns ErrNotOwned.
+//
+// The stream owns a Docker connection. The caller must call Close, which also
+// cancels the stream when the context is canceled. Docker closes the response
+// when the context is canceled, so a blocked Next returns and the connection is
+// released without leaving a goroutine behind.
+func (a *Adapter) FollowLogs(ctx context.Context, ownership Ownership, id string, options FollowLogOptions) (*LogStream, error) {
+	if err := options.validate(); err != nil {
+		return nil, err
+	}
+	info, err := a.inspectOwned(ctx, ownership, id)
+	if err != nil {
+		return nil, err
+	}
+	streamCtx, cancel := context.WithCancel(ctx)
+	logs, err := a.docker.ContainerLogs(streamCtx, id, client.ContainerLogsOptions{
+		ShowStdout: true,
+		ShowStderr: true,
+		Since:      options.Since.UTC().Format(time.RFC3339Nano),
+		Tail:       strconv.Itoa(options.Tail),
+		Follow:     true,
+	})
+	if err != nil {
+		cancel()
+		return nil, dockerOperationError("follow logs from", id, err)
+	}
+	tty := info.Config != nil && info.Config.Tty
+	return &LogStream{
+		adapter:   a,
+		ownership: ownership,
+		id:        id,
+		body:      logs,
+		cancel:    cancel,
+		reader:    newLogFrameReader(logs, tty, MaxFollowFrameBytes),
+	}, nil
+}
+
+func (o FollowLogOptions) validate() error {
+	if o.Since.IsZero() {
+		return fmt.Errorf("validate container follow log options: since is required: %w", fs.ErrInvalid)
+	}
+	if o.Tail < 1 || o.Tail > MaxLogTail {
+		return fmt.Errorf("validate container follow log options: tail must be between 1 and %d: %w", MaxLogTail, fs.ErrInvalid)
+	}
+	return nil
+}
+
+// Next returns the next record of the followed stream. It blocks until Docker
+// produces a record, the stream ends with io.EOF or the stream context is
+// canceled.
+func (s *LogStream) Next() (LogRecord, error) {
+	if s == nil || s.reader == nil {
+		return LogRecord{}, io.EOF
+	}
+	return s.reader.next()
+}
+
+// Close releases the Docker log connection. It is safe to call more than once
+// and from another goroutine than Next. A close error caused by an already
+// canceled stream context is not reported.
+func (s *LogStream) Close() error {
+	if s == nil {
+		return nil
+	}
+	s.closeOnce.Do(func() {
+		if s.cancel != nil {
+			s.cancel()
+		}
+		if s.body != nil {
+			if err := s.body.Close(); err != nil && !errors.Is(err, context.Canceled) {
+				s.closeErr = fmt.Errorf("close Docker log stream for container %s: %w", s.id, err)
+			}
+		}
+	})
+	return s.closeErr
+}
+
+// EndReason classifies why Next returned io.EOF or an error. It inspects the
+// Docker container with a short timeout. A container that no longer exists or
+// is not running is LogEndStopped, and a stream that ended while the container
+// still runs is LogEndClosed. The reason is LogEndClosed when Docker cannot be
+// inspected.
+func (s *LogStream) EndReason(ctx context.Context) string {
+	if s == nil || s.adapter == nil {
+		return LogEndClosed
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	info, err := s.adapter.inspectOwned(ctx, s.ownership, s.id)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return LogEndStopped
+	case err != nil:
+		return LogEndClosed
+	case info.State == nil || !info.State.Running:
+		return LogEndStopped
+	default:
+		return LogEndClosed
+	}
 }
 
 // Logs reads a bounded snapshot of the standard output and standard error of a
@@ -155,19 +310,10 @@ func readMultiplexedLogs(reader io.Reader, maxBytes int) (LogResult, error) {
 			}
 			return LogResult{}, fmt.Errorf("read Docker log record header: %w", err)
 		}
-		if header[1] != 0 || header[2] != 0 || header[3] != 0 {
-			return LogResult{}, fmt.Errorf("read Docker log record: reserved header bytes must be zero: %w", fs.ErrInvalid)
+		stream, size, err := decodeLogFrameHeader(header)
+		if err != nil {
+			return LogResult{}, err
 		}
-		var stream string
-		switch header[0] {
-		case 1:
-			stream = LogStreamStdout
-		case 2:
-			stream = LogStreamStderr
-		default:
-			return LogResult{}, fmt.Errorf("read Docker log record: stream type %d is not stdout or stderr: %w", header[0], fs.ErrInvalid)
-		}
-		size := binary.BigEndian.Uint32(header[4:8])
 		remaining := maxBytes - result.Bytes
 		if int64(size) > int64(remaining) {
 			payload := make([]byte, remaining)
@@ -263,4 +409,129 @@ func boundedLogMessage(payload []byte, maxBytes int) (string, bool) {
 		payload = payload[size:]
 	}
 	return message.String(), true
+}
+
+// decodeLogFrameHeader reads the stream identity and payload size of one
+// Docker multiplexed log record. The reserved bytes must be zero and the stream
+// type must be stdout or stderr.
+func decodeLogFrameHeader(header []byte) (string, uint32, error) {
+	if len(header) != 8 {
+		return "", 0, fmt.Errorf("read Docker log record: header must contain 8 bytes: %w", fs.ErrInvalid)
+	}
+	if header[1] != 0 || header[2] != 0 || header[3] != 0 {
+		return "", 0, fmt.Errorf("read Docker log record: reserved header bytes must be zero: %w", fs.ErrInvalid)
+	}
+	var stream string
+	switch header[0] {
+	case 1:
+		stream = LogStreamStdout
+	case 2:
+		stream = LogStreamStderr
+	default:
+		return "", 0, fmt.Errorf("read Docker log record: stream type %d is not stdout or stderr: %w", header[0], fs.ErrInvalid)
+	}
+	return stream, binary.BigEndian.Uint32(header[4:8]), nil
+}
+
+// logFrameReader decodes one followed Docker log stream record at a time. It
+// keeps a single payload buffer so a high-volume stream does not allocate for
+// every record, and it reads the full payload of an oversized record so later
+// records keep their boundaries.
+type logFrameReader struct {
+	buffered *bufio.Reader
+	tty      bool
+	maxFrame int
+	payload  []byte
+}
+
+func newLogFrameReader(reader io.Reader, tty bool, maxFrame int) *logFrameReader {
+	return &logFrameReader{buffered: bufio.NewReader(reader), tty: tty, maxFrame: maxFrame}
+}
+
+func (r *logFrameReader) next() (LogRecord, error) {
+	for {
+		record, empty, err := r.read()
+		if err != nil {
+			return LogRecord{}, err
+		}
+		if !empty {
+			return record, nil
+		}
+	}
+}
+
+func (r *logFrameReader) read() (LogRecord, bool, error) {
+	if r.tty {
+		return r.readTTY()
+	}
+	return r.readMultiplexed()
+}
+
+func (r *logFrameReader) readMultiplexed() (LogRecord, bool, error) {
+	header := make([]byte, 8)
+	if _, err := io.ReadFull(r.buffered, header); err != nil {
+		if errors.Is(err, io.EOF) {
+			return LogRecord{}, false, io.EOF
+		}
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			return LogRecord{}, false, fmt.Errorf("read Docker log record header: %w: %w", fs.ErrInvalid, err)
+		}
+		return LogRecord{}, false, fmt.Errorf("read Docker log record header: %w", err)
+	}
+	stream, size, err := decodeLogFrameHeader(header)
+	if err != nil {
+		return LogRecord{}, false, err
+	}
+	truncated := int64(size) > int64(r.maxFrame)
+	limit := int(size)
+	if truncated {
+		limit = r.maxFrame
+	}
+	payload := r.payloadBuffer(limit)
+	if _, err := io.ReadFull(r.buffered, payload); err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			return LogRecord{}, false, fmt.Errorf("read Docker log payload: %w: %w", fs.ErrInvalid, err)
+		}
+		return LogRecord{}, false, fmt.Errorf("read Docker log payload: %w", err)
+	}
+	if truncated {
+		if _, err := io.CopyN(io.Discard, r.buffered, int64(size)-int64(limit)); err != nil {
+			return LogRecord{}, false, fmt.Errorf("discard oversized Docker log payload: %w", err)
+		}
+	}
+	message, complete := boundedLogMessage(payload, r.maxFrame)
+	if !complete {
+		truncated = true
+	}
+	if message == "" {
+		return LogRecord{}, true, nil
+	}
+	return LogRecord{Entry: LogEntry{Stream: stream, Message: message}, Truncated: truncated}, false, nil
+}
+
+func (r *logFrameReader) readTTY() (LogRecord, bool, error) {
+	payload := r.payloadBuffer(r.maxFrame)
+	n, err := r.buffered.Read(payload)
+	if n == 0 {
+		if err == nil {
+			return LogRecord{}, true, nil
+		}
+		if errors.Is(err, io.EOF) {
+			return LogRecord{}, false, io.EOF
+		}
+		return LogRecord{}, false, fmt.Errorf("read Docker log stream: %w", err)
+	}
+	message, complete := boundedLogMessage(payload[:n], r.maxFrame)
+	if message == "" {
+		return LogRecord{}, true, nil
+	}
+	return LogRecord{Entry: LogEntry{Stream: LogStreamStdout, Message: message}, Truncated: !complete}, false, nil
+}
+
+// payloadBuffer returns a reusable payload slice of exactly size bytes.
+func (r *logFrameReader) payloadBuffer(size int) []byte {
+	if cap(r.payload) < size {
+		r.payload = make([]byte, size)
+	}
+	return r.payload[:size]
 }

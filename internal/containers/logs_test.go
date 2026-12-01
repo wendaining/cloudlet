@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"io/fs"
 	"strings"
 	"testing"
@@ -347,3 +348,216 @@ func TestLogsValidatesBeforeDocker(t *testing.T) {
 		t.Fatalf("Logs() with invalid container ID = %v, want fs.ErrInvalid", err)
 	}
 }
+
+func validFollowLogOptions() FollowLogOptions {
+	return FollowLogOptions{
+		Since: time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC),
+		Tail:  200,
+	}
+}
+
+func TestFollowLogOptionsValidate(t *testing.T) {
+	if err := validFollowLogOptions().validate(); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		change func(*FollowLogOptions)
+	}{
+		{"missing since", func(o *FollowLogOptions) { o.Since = time.Time{} }},
+		{"zero tail", func(o *FollowLogOptions) { o.Tail = 0 }},
+		{"negative tail", func(o *FollowLogOptions) { o.Tail = -1 }},
+		{"tail too large", func(o *FollowLogOptions) { o.Tail = MaxLogTail + 1 }},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			options := validFollowLogOptions()
+			test.change(&options)
+			if err := options.validate(); err == nil || !errors.Is(err, fs.ErrInvalid) {
+				t.Fatalf("validate() = %v, want fs.ErrInvalid", err)
+			}
+		})
+	}
+	options := validFollowLogOptions()
+	options.Tail = MaxLogTail
+	if err := options.validate(); err != nil {
+		t.Fatal(err)
+	}
+	options.Tail = 1
+	if err := options.validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFollowLogsValidatesBeforeDocker(t *testing.T) {
+	// A nil Docker client proves invalid ownership, container identity and
+	// options are rejected before any Engine call.
+	adapter := &Adapter{}
+	ctx := context.Background()
+
+	if _, err := adapter.FollowLogs(ctx, validOwnership(), "0123456789ab", FollowLogOptions{}); err == nil || !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("FollowLogs() with invalid options = %v, want fs.ErrInvalid", err)
+	}
+	if _, err := adapter.FollowLogs(ctx, Ownership{}, "0123456789ab", validFollowLogOptions()); err == nil || !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("FollowLogs() with invalid ownership = %v, want fs.ErrInvalid", err)
+	}
+	if _, err := adapter.FollowLogs(ctx, validOwnership(), "not-a-container-id", validFollowLogOptions()); err == nil || !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("FollowLogs() with invalid container ID = %v, want fs.ErrInvalid", err)
+	}
+}
+
+func TestLogFrameReaderDecodesMultiplexedRecords(t *testing.T) {
+	var stream bytes.Buffer
+	stream.Write(logFrame(1, "first\n"))
+	stream.Write(logFrame(2, "problem\n"))
+	stream.Write(logFrame(1, ""))
+	stream.Write(logFrame(1, "last\n"))
+
+	reader := newLogFrameReader(&stream, false, MaxFollowFrameBytes)
+	want := []LogEntry{
+		{Stream: LogStreamStdout, Message: "first\n"},
+		{Stream: LogStreamStderr, Message: "problem\n"},
+		{Stream: LogStreamStdout, Message: "last\n"},
+	}
+	for index, expected := range want {
+		record, err := reader.next()
+		if err != nil {
+			t.Fatalf("record %d: %v", index, err)
+		}
+		if record.Truncated || record.Entry != expected {
+			t.Fatalf("record %d = %+v, want %+v", index, record, expected)
+		}
+	}
+	if record, err := reader.next(); !errors.Is(err, io.EOF) {
+		t.Fatalf("next() after the last record = %+v, %v, want io.EOF", record, err)
+	}
+}
+
+func TestLogFrameReaderTruncatesOversizedRecord(t *testing.T) {
+	var stream bytes.Buffer
+	stream.Write(logFrame(1, strings.Repeat("a", 40)))
+	stream.Write(logFrame(2, "after\n"))
+
+	reader := newLogFrameReader(&stream, false, 16)
+	record, err := reader.next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !record.Truncated || record.Entry.Stream != LogStreamStdout || record.Entry.Message != strings.Repeat("a", 16) {
+		t.Fatalf("oversized record = %+v", record)
+	}
+	next, err := reader.next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Truncated || next.Entry.Stream != LogStreamStderr || next.Entry.Message != "after\n" {
+		t.Fatalf("record after an oversized record = %+v", next)
+	}
+}
+
+func TestLogFrameReaderBoundsInvalidUTF8(t *testing.T) {
+	var stream bytes.Buffer
+	stream.Write(logFrame(1, string([]byte{0xff, 0xfe, 'a'})))
+
+	reader := newLogFrameReader(&stream, false, 4)
+	record, err := reader.next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two invalid bytes collapse into one replacement rune, which fits with
+	// the following ASCII byte.
+	if record.Truncated || record.Entry.Message != "\uFFFD"+"a" {
+		t.Fatalf("record = %+v", record)
+	}
+
+	stream.Reset()
+	stream.Write(logFrame(1, string([]byte{0xff, 0xff, 0xff, 0xff})))
+	reader = newLogFrameReader(&stream, false, 4)
+	record, err = reader.next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.Truncated || record.Entry.Message != "\uFFFD" {
+		t.Fatalf("collapsed invalid UTF-8 record = %+v", record)
+	}
+}
+
+func TestLogFrameReaderRejectsMalformedRecords(t *testing.T) {
+	tests := []struct {
+		name   string
+		stream []byte
+	}{
+		{"short header", []byte{1, 0, 0, 0}},
+		{"unknown stream", logFrame(3, "data")},
+		{"reserved byte", func() []byte {
+			frame := logFrame(1, "data")
+			frame[1] = 1
+			return frame
+		}()},
+		{"short payload", func() []byte {
+			frame := logFrame(1, "data")
+			return frame[:len(frame)-1]
+		}()},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			reader := newLogFrameReader(bytes.NewReader(test.stream), false, MaxFollowFrameBytes)
+			if _, err := reader.next(); err == nil || !errors.Is(err, fs.ErrInvalid) {
+				t.Fatalf("next() = %v, want fs.ErrInvalid", err)
+			}
+		})
+	}
+}
+
+func TestLogFrameReaderTTYChunks(t *testing.T) {
+	reader := newLogFrameReader(strings.NewReader("abcdefgh"), true, 4)
+	var messages []string
+	for {
+		record, err := reader.next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if record.Truncated || record.Entry.Stream != LogStreamStdout {
+			t.Fatalf("TTY record = %+v", record)
+		}
+		messages = append(messages, record.Entry.Message)
+	}
+	if strings.Join(messages, "") != "abcdefgh" {
+		t.Fatalf("TTY messages = %q", messages)
+	}
+	if len(messages) < 2 {
+		t.Fatalf("TTY reader returned %d chunks, want bounded chunks", len(messages))
+	}
+}
+
+func TestLogStreamCloseIsIdempotent(t *testing.T) {
+	var closed bool
+	stream := &LogStream{
+		body:   closeFunc(func() error { closed = true; return nil }),
+		cancel: func() {},
+		reader: newLogFrameReader(strings.NewReader(""), false, 16),
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !closed {
+		t.Fatal("Close() did not close the Docker stream")
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Next(); !errors.Is(err, io.EOF) {
+		t.Fatalf("Next() after Close() = %v, want io.EOF", err)
+	}
+	if reason := stream.EndReason(context.Background()); reason != LogEndClosed {
+		t.Fatalf("EndReason() without an adapter = %q, want %q", reason, LogEndClosed)
+	}
+}
+
+type closeFunc func() error
+
+func (f closeFunc) Read([]byte) (int, error) { return 0, io.EOF }
+func (f closeFunc) Close() error             { return f() }

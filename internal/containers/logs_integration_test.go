@@ -5,6 +5,8 @@ package containers_test
 import (
 	"context"
 	"errors"
+	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -154,4 +156,161 @@ func joinLogMessages(result containers.LogResult) string {
 		messages.WriteString(entry.Message)
 	}
 	return messages.String()
+}
+
+func TestAdapterFollowLogs(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	docker, adapter := readinessAdapter(t, ctx)
+	image := httpImage(t)
+	ensureImage(ctx, t, docker, image)
+	ownership := readinessOwnership("follow-logs")
+	spec := readinessSpec(ownership, image, []string{"sh", "-c", `i=0; while [ $i -lt 3 ]; do echo "follow-stdout-$i"; echo "follow-stderr-$i" >&2; i=$((i+1)); sleep 1; done; sleep 120`})
+
+	created, err := adapter.Create(ctx, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupReadinessContainer(t, docker, adapter, ownership, created.ID)
+	if _, err := adapter.Start(ctx, ownership, created.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	since := time.Now().Add(-time.Minute)
+	options := containers.FollowLogOptions{Since: since, Tail: 100}
+	other := ownership
+	other.Project = "project-other"
+	if _, err := adapter.FollowLogs(ctx, other, created.ID, options); !errors.Is(err, containers.ErrNotOwned) {
+		t.Fatalf("FollowLogs() with mismatched ownership = %v, want ErrNotOwned", err)
+	}
+	if _, err := adapter.FollowLogs(ctx, ownership, strings.Repeat("a", 12), options); !errors.Is(err, containers.ErrNotFound) {
+		t.Fatalf("FollowLogs() for a missing container = %v, want ErrNotFound", err)
+	}
+
+	streamCtx, streamCancel := context.WithCancel(ctx)
+	defer streamCancel()
+	stream, err := adapter.FollowLogs(streamCtx, ownership, created.ID, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+
+	markers := map[string]bool{}
+	streams := map[string]bool{}
+	deadline := time.Now().Add(30 * time.Second)
+	for len(markers) < 6 {
+		if time.Now().After(deadline) {
+			t.Fatalf("followed stream produced %v before the deadline", markers)
+		}
+		record, err := nextLogRecord(t, stream, 30*time.Second)
+		if err != nil {
+			t.Fatalf("Next() = %v, want six records", err)
+		}
+		if record.Truncated {
+			t.Fatalf("followed record is truncated: %+v", record)
+		}
+		streams[record.Entry.Stream] = true
+		if strings.Contains(record.Entry.Message, "follow-") {
+			markers[strings.TrimSpace(record.Entry.Message)] = true
+		}
+	}
+	if !streams[containers.LogStreamStdout] || !streams[containers.LogStreamStderr] {
+		t.Fatalf("followed streams = %v, want stdout and stderr", streams)
+	}
+	for index := 0; index < 3; index++ {
+		for _, streamName := range []string{"stdout", "stderr"} {
+			marker := "follow-" + streamName + "-" + strconv.Itoa(index)
+			if !markers[marker] {
+				t.Fatalf("followed stream did not produce %q: %v", marker, markers)
+			}
+		}
+	}
+
+	// The replayed part of a followed stream must match the bounded snapshot
+	// of the same window, so both entry points keep Docker write order.
+	snapshot, err := adapter.Logs(ctx, ownership, created.ID, containers.LogOptions{
+		Since: since, Until: time.Now().UTC(), Tail: 100, MaxBytes: containers.MaxLogBytes,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := adapter.FollowLogs(ctx, ownership, created.ID, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replay.Close()
+	if len(snapshot.Entries) == 0 {
+		t.Fatal("snapshot of the followed window is empty")
+	}
+	for index, want := range snapshot.Entries {
+		record, err := nextLogRecord(t, replay, 15*time.Second)
+		if err != nil {
+			t.Fatalf("replay record %d: %v", index, err)
+		}
+		if record.Truncated || record.Entry != want {
+			t.Fatalf("replay record %d = %+v, want %+v", index, record, want)
+		}
+	}
+
+	// Canceling the stream context must unblock Next and release the Docker
+	// connection instead of leaving the read waiting for output.
+	streamCancel()
+	_, err = nextLogRecord(t, stream, 10*time.Second)
+	if err == nil {
+		t.Fatal("Next() after cancel returned a record, want an error")
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatalf("Close() after cancel = %v", err)
+	}
+
+	// A stream opened with tail=1 replays only the last record, then follows.
+	lastStream, err := adapter.FollowLogs(ctx, ownership, created.ID, containers.FollowLogOptions{
+		Since: since, Tail: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lastStream.Close()
+	last, err := nextLogRecord(t, lastStream, 15*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := snapshot.Entries[len(snapshot.Entries)-1]; last.Entry != want {
+		t.Fatalf("tail=1 followed record = %+v, want the last snapshot record %+v", last.Entry, want)
+	}
+
+	// Stopping the container ends the followed stream with a defined reason.
+	if err := adapter.Stop(ctx, ownership, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = nextLogRecord(t, lastStream, 15*time.Second)
+	if !errors.Is(err, io.EOF) {
+		t.Fatalf("Next() after the container stopped = %v, want io.EOF", err)
+	}
+	if reason := lastStream.EndReason(ctx); reason != containers.LogEndStopped {
+		t.Fatalf("EndReason() = %q, want %q", reason, containers.LogEndStopped)
+	}
+}
+
+// nextLogRecord reads one followed record and fails the test when it does not
+// arrive before the deadline.
+func nextLogRecord(t *testing.T, stream *containers.LogStream, timeout time.Duration) (containers.LogRecord, error) {
+	t.Helper()
+	type result struct {
+		record containers.LogRecord
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		record, err := stream.Next()
+		done <- result{record: record, err: err}
+	}()
+	select {
+	case value := <-done:
+		return value.record, value.err
+	case <-time.After(timeout):
+		t.Fatalf("followed stream did not produce a record within %s", timeout)
+		return containers.LogRecord{}, nil
+	}
 }
