@@ -67,13 +67,50 @@ func (w WorkerRuntime) Validate() error {
 	return nil
 }
 
+// RestartBudget bounds the automatic recovery of a container whose execution
+// exited abnormally. MaxRestarts counts the recoveries allowed inside one
+// WindowSeconds window; zero disables automatic recovery. The window starts at
+// the first recovery attempt and expires after WindowSeconds, so a container
+// that stays healthy for a full window gets a fresh budget.
+type RestartBudget struct {
+	MaxRestarts   int64 `json:"max_restarts"`
+	WindowSeconds int64 `json:"window_seconds"`
+}
+
+const (
+	// MaxRestartAttempts is the largest accepted automatic recovery count.
+	MaxRestartAttempts = 100
+	// MaxRestartWindowSeconds is the longest accepted recovery window.
+	MaxRestartWindowSeconds = 86400
+)
+
+func (b RestartBudget) Validate() error {
+	if b.MaxRestarts < 0 || b.MaxRestarts > MaxRestartAttempts {
+		return fmt.Errorf("containers.restart_budget.max_restarts must be between 0 and %d", MaxRestartAttempts)
+	}
+	if b.WindowSeconds < 0 || b.WindowSeconds > MaxRestartWindowSeconds {
+		return fmt.Errorf("containers.restart_budget.window_seconds must be between 0 and %d", MaxRestartWindowSeconds)
+	}
+	if b.MaxRestarts > 0 && b.WindowSeconds == 0 {
+		return errors.New("containers.restart_budget.window_seconds must be positive when max_restarts is positive")
+	}
+	return nil
+}
+
+// Window returns the configured total recovery window. A disabled budget has a
+// zero window.
+func (b RestartBudget) Window() time.Duration {
+	return time.Duration(b.WindowSeconds) * time.Second
+}
+
 // ContainerRuntime configures the host budget and initial project quota used by
 // the container controller. It shares the capacity tables with the Worker
 // runtime, so both configurations must declare the same host and budgets.
 type ContainerRuntime struct {
-	HostID       string         `json:"host_id"`
-	HostBudget   ResourceBudget `json:"host_budget"`
-	ProjectQuota ResourceBudget `json:"project_quota"`
+	HostID        string         `json:"host_id"`
+	HostBudget    ResourceBudget `json:"host_budget"`
+	ProjectQuota  ResourceBudget `json:"project_quota"`
+	RestartBudget RestartBudget  `json:"restart_budget"`
 }
 
 func (c ContainerRuntime) Validate() error {
@@ -85,7 +122,7 @@ func (c ContainerRuntime) Validate() error {
 			return errors.New("Container budgets must provide at least 1000 CPU millicores, 256 MiB memory and one instance")
 		}
 	}
-	return nil
+	return c.RestartBudget.Validate()
 }
 
 func Load(path string) (Config, error) {
