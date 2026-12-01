@@ -463,11 +463,15 @@ func (s *Service) exhaustRecoveryBudget(ctx context.Context, container database.
 	}); err != nil {
 		return errors.Join(cause, fmt.Errorf("stop exited container execution %s: %w", execution.ID, err))
 	}
-	// Finalize the operation before the container row. If this bookkeeping
-	// fails, the container stays active so the next reconciliation retries the
-	// same exhaustion path; if only marking the container failed afterwards
-	// fails, the failed operation is still retried because exhaustion accepts
-	// an already failed operation.
+	if err := s.store.FailContainerRecoveredExecution(cleanupCtx, projectID, containerID, execution.ID, cause); err != nil {
+		s.logger.Error("mark exhausted container execution failed",
+			"container", containerID, "execution", execution.ID, "error", err)
+		return errors.Join(cause, err)
+	}
+	// The container is already terminal, so a bookkeeping failure here cannot
+	// be retried by the recovery path. Record the cause on the operation with a
+	// context that survives the recovery timeout and log a finalization error;
+	// the known limitation is documented in docs/containers.md.
 	if op.Outcome != operations.Failed {
 		finalizeCtx, finalizeCancel := recoveryFinalizeContext(ctx)
 		defer finalizeCancel()
@@ -481,11 +485,6 @@ func (s *Service) exhaustRecoveryBudget(ctx context.Context, container database.
 				"container", containerID, "execution", execution.ID, "operation", op.ID, "error", err)
 			return errors.Join(cause, err)
 		}
-	}
-	if err := s.store.FailContainerRecoveredExecution(cleanupCtx, projectID, containerID, execution.ID, cause); err != nil {
-		s.logger.Error("mark exhausted container execution failed",
-			"container", containerID, "execution", execution.ID, "error", err)
-		return errors.Join(cause, err)
 	}
 	s.logger.Warn("container recovery budget exhausted",
 		"container", containerID, "execution", execution.ID,
