@@ -270,10 +270,10 @@ func TestContainerFollowLogsHTTP(t *testing.T) {
 	request(viewer, http.MethodGet, collectionPath+"/"+uuid.NewString()+"/logs/stream", "", nil, http.StatusNotFound)
 	request(outsider, http.MethodGet, "/api/v1/projects/"+otherProject.ID+"/containers/"+created.Id.String()+"/logs/stream", "", nil, http.StatusNotFound)
 
-	openFollow := func(browser *http.Client, query string) (*http.Response, context.CancelFunc) {
+	openFollow := func(browser *http.Client, path, query string) (*http.Response, context.CancelFunc) {
 		t.Helper()
 		streamCtx, streamCancel := context.WithCancel(ctx)
-		req, err := http.NewRequestWithContext(streamCtx, http.MethodGet, api.URL+followPath+query, nil)
+		req, err := http.NewRequestWithContext(streamCtx, http.MethodGet, api.URL+path+query, nil)
 		if err != nil {
 			streamCancel()
 			t.Fatal(err)
@@ -303,7 +303,7 @@ func TestContainerFollowLogsHTTP(t *testing.T) {
 		return "", 0, false
 	}
 
-	streamResponse, streamCancel := openFollow(viewer, "?tail=2")
+	streamResponse, streamCancel := openFollow(viewer, followPath, "?tail=2")
 	if got := streamResponse.Header.Get("Content-Type"); !strings.HasPrefix(got, "text/event-stream") {
 		t.Fatalf("follow logs Content-Type = %q, want text/event-stream", got)
 	}
@@ -344,7 +344,7 @@ func TestContainerFollowLogsHTTP(t *testing.T) {
 	logConnections.waitForOpenConnections(t, 0)
 
 	// Stopping the container ends a followed stream with a defined reason.
-	secondResponse, secondCancel := openFollow(viewer, "?tail=1")
+	secondResponse, secondCancel := openFollow(viewer, followPath, "?tail=1")
 	secondReader := bufio.NewReader(secondResponse.Body)
 	decodeSSELog(t, readSSEEvent(t, secondReader, 20*time.Second))
 	request(owner, http.MethodPost, collectionPath+"/"+created.Id.String()+"/stop", "stop-follow-logs", nil, http.StatusOK)
@@ -375,6 +375,66 @@ func TestContainerFollowLogsHTTP(t *testing.T) {
 
 	// A stopped container has no Docker log stream until it is started again.
 	request(owner, http.MethodGet, followPath, "", nil, http.StatusConflict)
+
+	// A container that writes its last records and exits immediately makes the
+	// final record and the end of the stream arrive back to back. Every record
+	// written before the exit must be delivered before the end event.
+	exitRequest := create
+	exitRequest.Name, exitRequest.Hostname = "exit", "exit.localhost"
+	exitRequest.Command = []string{"/bin/sh", "-c", `nginx -g "daemon off;" & sleep 3; nginx -s quit; wait; echo "final-stdout"; echo "final-stderr" >&2`}
+	_, data = request(owner, http.MethodPost, collectionPath, "exit-logs", exitRequest, http.StatusCreated)
+	var exited apigen.Container
+	if err := json.Unmarshal(data, &exited); err != nil {
+		t.Fatal(err)
+	}
+	exitPath := collectionPath + "/" + exited.Id.String() + "/logs/stream"
+	exitResponse, exitCancel := openFollow(viewer, exitPath, "?tail=100")
+	exitReader := bufio.NewReader(exitResponse.Body)
+	finalMarkers := map[string]bool{}
+	var lastExitLog sseLogPayload
+	exitDeadline := time.Now().Add(30 * time.Second)
+	for {
+		event := readSSEEvent(t, exitReader, time.Until(exitDeadline))
+		if event.Event == "log" {
+			lastExitLog = decodeSSELog(t, event)
+			switch strings.TrimSpace(lastExitLog.Message) {
+			case "final-stdout", "final-stderr":
+				finalMarkers[strings.TrimSpace(lastExitLog.Message)] = true
+			}
+			continue
+		}
+		if event.Event != "end" {
+			t.Fatalf("followed stream terminal event = %q (data %s), want end", event.Event, event.Data)
+		}
+		var end sseEndPayload
+		if err := json.Unmarshal(event.Data, &end); err != nil {
+			t.Fatal(err)
+		}
+		if end.Reason != "container_stopped" {
+			t.Fatalf("followed stream end reason = %q, want container_stopped", end.Reason)
+		}
+		break
+	}
+	if !finalMarkers["final-stdout"] || !finalMarkers["final-stderr"] {
+		t.Fatalf("followed stream dropped records written before EOF: %v (last record %+v)", finalMarkers, lastExitLog)
+	}
+	// The container has exited, so the snapshot of the same window returns the
+	// last record Docker stored. It must be the last record the followed stream
+	// delivered before the end event.
+	_, snapshotData := request(viewer, http.MethodGet, collectionPath+"/"+exited.Id.String()+"/logs?tail=1", "", nil, http.StatusOK)
+	var snapshot apigen.ContainerLogs
+	if err := json.Unmarshal(snapshotData, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Entries) != 1 {
+		t.Fatalf("snapshot after exit returned %d records, want the last one", len(snapshot.Entries))
+	}
+	if got := snapshot.Entries[0]; string(got.Stream) != lastExitLog.Stream || got.Message != lastExitLog.Message {
+		t.Fatalf("last followed record = %+v, want the last stored record %+v", lastExitLog, got)
+	}
+	exitResponse.Body.Close()
+	exitCancel()
+	logConnections.waitForOpenConnections(t, 0)
 }
 
 // logConnectionCounter counts open followed Docker log connections. A test can

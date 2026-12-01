@@ -247,6 +247,37 @@ type containerLogStreamError struct {
 	Message string `json:"message"`
 }
 
+// containerLogUpdate is one ordered read result of a followed container log
+// stream. err is set only for the terminal read.
+type containerLogUpdate struct {
+	record containers.LogRecord
+	err    error
+}
+
+// readContainerLogUpdates forwards every read result in order. The terminal
+// error is the last update and the channel is then closed. The goroutine stops
+// when the context is canceled or the stream is closed, so draining the channel
+// waits for the reader without leaving it behind.
+func readContainerLogUpdates(ctx context.Context, next func() (containers.LogRecord, error)) <-chan containerLogUpdate {
+	updates := make(chan containerLogUpdate)
+	go func() {
+		defer close(updates)
+		for {
+			record, err := next()
+			update := containerLogUpdate{record: record, err: err}
+			select {
+			case updates <- update:
+			case <-ctx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return updates
+}
+
 // FollowContainerLogs streams container logs as Server-Sent Events. It opens
 // the Docker log stream before writing the response, so failures before the
 // first byte keep the same status codes as the snapshot endpoint. Once the
@@ -281,33 +312,19 @@ func (h *handler) FollowContainerLogs(c *gin.Context, projectID, containerID str
 		return
 	}
 
-	records := make(chan containers.LogRecord, 1)
-	readErr := make(chan error, 1)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for {
-			record, err := stream.Next()
-			if err != nil {
-				select {
-				case readErr <- err:
-				case <-ctx.Done():
-				}
-				return
-			}
-			select {
-			case records <- record:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+	// updates carries records and the terminal read error on one ordered
+	// channel. A separate error channel would let a record read just before EOF
+	// be overtaken by the end event.
+	updates := readContainerLogUpdates(ctx, stream.Next)
 	defer func() {
 		cancel()
 		if err := stream.Close(); err != nil {
 			h.logger.Error("close container log stream failed", "project", normalizedID, "container", id, "error", err)
 		}
-		<-done
+		// Drain until the reader goroutine closes the channel, so the handler
+		// returns only after the Docker log connection is released.
+		for range updates {
+		}
 		_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Time{})
 	}()
 
@@ -328,26 +345,30 @@ func (h *handler) FollowContainerLogs(c *gin.Context, projectID, containerID str
 		select {
 		case <-ctx.Done():
 			return
-		case record := <-records:
-			event := containerLogEvent{Stream: record.Entry.Stream, Message: record.Entry.Message, Truncated: record.Truncated}
+		case update, ok := <-updates:
+			if !ok {
+				return
+			}
+			if update.err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				reason := stream.EndReason(ctx)
+				if errors.Is(update.err, io.EOF) || reason == containers.LogEndStopped {
+					_ = h.writeSSE(c, func(w io.Writer) error { return writeSSEEvent(w, "end", containerLogEnd{Reason: reason}) })
+					return
+				}
+				h.logger.Error("container log stream failed", "project", normalizedID, "container", id, "error", update.err)
+				message := update.err.Error()
+				_ = h.writeSSE(c, func(w io.Writer) error {
+					return writeSSEEvent(w, "error", containerLogStreamError{Message: message})
+				})
+				return
+			}
+			event := containerLogEvent{Stream: update.record.Entry.Stream, Message: update.record.Entry.Message, Truncated: update.record.Truncated}
 			if err := h.writeSSE(c, func(w io.Writer) error { return writeSSEEvent(w, "log", event) }); err != nil {
 				return
 			}
-		case err := <-readErr:
-			if ctx.Err() != nil {
-				return
-			}
-			reason := stream.EndReason(ctx)
-			if errors.Is(err, io.EOF) || reason == containers.LogEndStopped {
-				_ = h.writeSSE(c, func(w io.Writer) error { return writeSSEEvent(w, "end", containerLogEnd{Reason: reason}) })
-				return
-			}
-			h.logger.Error("container log stream failed", "project", normalizedID, "container", id, "error", err)
-			message := err.Error()
-			_ = h.writeSSE(c, func(w io.Writer) error {
-				return writeSSEEvent(w, "error", containerLogStreamError{Message: message})
-			})
-			return
 		case <-heartbeat.C:
 			if err := h.writeSSE(c, func(w io.Writer) error {
 				_, err := io.WriteString(w, ": keep-alive\n\n")

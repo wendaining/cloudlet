@@ -2,10 +2,16 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
+
+	"github.com/wendaining/cloudlet/internal/containers"
 )
 
 func TestWriteSSEEventKeepsOneDataLine(t *testing.T) {
@@ -78,5 +84,50 @@ func TestWriteSSEEventReportsEncodingFailure(t *testing.T) {
 	}
 	if frame.Len() != 0 {
 		t.Fatalf("writeSSEEvent() wrote %q before failing", frame.String())
+	}
+}
+
+func TestReadContainerLogUpdatesKeepsFinalRecordBeforeEOF(t *testing.T) {
+	reads := 0
+	next := func() (containers.LogRecord, error) {
+		reads++
+		if reads == 1 {
+			return containers.LogRecord{Entry: containers.LogEntry{Stream: "stdout", Message: "final\n"}}, nil
+		}
+		return containers.LogRecord{}, io.EOF
+	}
+	updates := readContainerLogUpdates(context.Background(), next)
+	first, ok := <-updates
+	if !ok || first.err != nil {
+		t.Fatalf("first update = %+v, %t, want a record", first, ok)
+	}
+	if first.record.Entry.Stream != "stdout" || first.record.Entry.Message != "final\n" {
+		t.Fatalf("first update = %+v, want the final record", first)
+	}
+	second, ok := <-updates
+	if !ok || !errors.Is(second.err, io.EOF) {
+		t.Fatalf("second update = %+v, %t, want io.EOF", second, ok)
+	}
+	if _, ok := <-updates; ok {
+		t.Fatal("update channel is not closed after the terminal error")
+	}
+}
+
+func TestReadContainerLogUpdatesStopsWhenCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	updates := readContainerLogUpdates(ctx, func() (containers.LogRecord, error) {
+		return containers.LogRecord{Entry: containers.LogEntry{Stream: "stdout", Message: "pending\n"}}, nil
+	})
+	cancel()
+	drained := make(chan struct{})
+	go func() {
+		for range updates {
+		}
+		close(drained)
+	}()
+	select {
+	case <-drained:
+	case <-time.After(5 * time.Second):
+		t.Fatal("draining the update channel did not finish after cancellation")
 	}
 }
