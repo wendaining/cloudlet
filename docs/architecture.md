@@ -45,8 +45,8 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | internal/workerpublish | 无状态 Worker 的产物、预检、容量准入、候选执行与路由切换 |
 | internal/durableobjects | SQLite 命名空间、类绑定和存储挂载路径 |
 | runtimes/workers | TypeScript Worker 构建命令与示例入口 |
-| internal/containers | Docker Engine 镜像摘要准备、容器生命周期、项目隔离 bridge 网络与可写数据卷管理、受管理容器列举与按环境观测、回环端口或内部网络端点观测、HTTP 就绪探测、有字节与时间范围上限的日志读取、Docker 事件订阅与宿主配额支持报告 |
-| internal/containerpublish | 容器创建、停止、再次启动与删除，数据卷声明与持久化、容量准入、真实启动、HTTP 就绪、项目域名路由激活与容器日志查询 |
+| internal/containers | Docker Engine 镜像摘要准备、容器生命周期、项目隔离 bridge 网络与可写数据卷管理、受管理容器列举与按环境观测、回环端口或内部网络端点观测、HTTP 就绪探测、有字节与时间范围上限的日志读取与流式跟随、Docker 事件订阅与宿主配额支持报告 |
+| internal/containerpublish | 容器创建、停止、再次启动与删除，数据卷声明与持久化、容量准入、真实启动、HTTP 就绪、项目域名路由激活、容器日志查询与跟随日志流 |
 | internal/browser | 复用容器管理的 Playwright 会话 |
 | pkg/client | CLI 与其他客户端共享的 API 客户端 |
 | internal/mcpserver | MCP 项目查询、Worker 发布、Browser Run 会话创建与导航及操作查询，复用管理 API 会话权限 |
@@ -76,6 +76,7 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/projects/{projectID}/containers/{containerID}/stop | POST | 所有者或开发者撤销路由、停止容器并释放容量 |
 | /api/v1/projects/{projectID}/containers/{containerID}/restart | POST | 所有者或开发者从最近配置再次启动容器并恢复路由 |
 | /api/v1/projects/{projectID}/containers/{containerID}/logs | GET | 项目成员读取有字节与时间范围上限的标准输出与错误输出 |
+| /api/v1/projects/{projectID}/containers/{containerID}/logs/stream | GET | 项目成员以 SSE 跟随标准输出与错误输出，断开后释放 Docker 连接 |
 | /api/v1/projects/{projectID}/operations | GET | 按时间升序读取项目内操作 |
 | /api/v1/projects/{projectID}/members | GET、POST | 列出项目成员；所有者添加已有账号或更新 developer/viewer 角色 |
 | /api/v1/projects/{projectID}/sites | GET | 项目成员按名称分页查询站点 |
@@ -188,6 +189,8 @@ API 与 Gateway 使用 HTTP 头读取超时和空闲连接超时。收到 SIGTER
 
 项目成员可以通过日志接口读取容器最近的标准输出与错误输出。接口先按项目读取容器与活动执行，再通过 Docker 标签核对执行归属，之后才向 Docker Engine 请求日志。查询使用默认最近 15 分钟、最多 1 小时的时间窗口和最多 1000 行的末尾日志，返回的日志内容最多 64 KiB 或 2000 条记录。stdout 与 stderr 按 Docker 写入顺序分别标识；达到任一上限时标记截断。容器没有 Docker 执行、Docker 容器已不存在或归属不一致时返回 409，其他项目或非成员按不存在返回 404。
 
+流式跟随复用同一权限与归属检查，先回放 `since` 与 `tail` 限定的末尾记录，再持续推送新记录。响应为 Server-Sent Events：`log` 事件包含流标识、消息与可选的截断标记，`end` 事件以 `container_stopped` 或 `stream_closed` 报告终态，流开始后的 Docker 错误使用 `error` 事件。单条记录最多解码 64 KiB，超出部分丢弃并标记截断。客户端断开时取消上下文并关闭 Docker 日志连接，单次写入受 30 秒期限约束，每 15 秒发送一次 keep-alive 注释。
+
 可写数据卷由 `internal/containers` 创建和校验。卷携带环境、项目、资源和 `io.cloudlet.volume=writable` 归属标签；同一卷只允许一个运行中的执行，`container_executions` 的运行时唯一索引进一步约束独占写入。停止保留卷；再次启动核对并挂载同一卷，初始化目录不会删除已有数据；删除在容器停止后删除卷并确认不存在。创建失败且卷由本次创建时清理新卷，已有卷在失败重试中保留。数据卷声明与已有容器配置不一致时返回 409。
 
 只读卷由同项目的源容器名称引用。服务在写入执行记录前读取源容器及其可写卷声明，要求源容器存在、不在创建中、声明的是可写卷，并按源容器归属核对 Docker 卷的环境、项目和资源标签。读取方执行记录保存源卷名、源目录、只读标记和源容器名称；Docker 挂载使用源目录的只读子路径，读取方不能创建、初始化或删除源卷。`container_executions_running_volume_idx` 只约束可写执行，因此读取方可以与源容器同时运行，而源容器仍是唯一写入者。读取方再次启动重新核对源容器和卷；删除读取方保留源卷，源容器在读取方仍挂载时删除会因 Docker 卷仍在使用而失败。读取方的运行身份需要能够读取源目录，通常与源容器使用相同用户。
@@ -196,7 +199,7 @@ API 与 Gateway 使用 HTTP 头读取超时和空闲连接超时。收到 SIGTER
 
 控制器订阅本实例受管理容器的 Docker 事件，把退出与停止等实际状态写入执行观测记录；事件连接恢复后重新观测全部活动执行，补齐断线期间发生的退出。详情查询的 `actual_state` 仍按请求实时观测 Docker，观测记录用于控制器内部对账和后续异常退出重启预算。
 
-当前支持容器的创建、停止、再次启动、删除、一个声明式可写数据卷、引用同项目源容器只读卷的挂载、有上限的日志读取、按 Docker 观测实际状态与最近操作的详情查询、Docker 事件观测与断线对账、控制器重启接管，以及启动核对报告缺少资源记录的遗留容器并隔离其路由。项目级执行网络、卷、对象和凭据隔离通过实际依赖验证；异常退出恢复由 #158 接入；遗留容器只报告和隔离路由，不自动清理容器、数据卷或容量；修改镜像或配置产生新执行、活动版本切换和旧执行排空尚未接入。
+当前支持容器的创建、停止、再次启动、删除、一个声明式可写数据卷、引用同项目源容器只读卷的挂载、有上限的日志读取与流式跟随、按 Docker 观测实际状态与最近操作的详情查询、Docker 事件观测与断线对账、控制器重启接管，以及启动核对报告缺少资源记录的遗留容器并隔离其路由。项目级执行网络、卷、对象和凭据隔离通过实际依赖验证；异常退出恢复由 #158 接入；遗留容器只报告和隔离路由，不自动清理容器、数据卷或容量；修改镜像或配置产生新执行、活动版本切换和旧执行排空尚未接入。
 
 ## 执行环境
 
