@@ -594,12 +594,17 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 	if err != nil {
 		return result, true, err
 	}
-	if _, latest, lookupErr := s.store.ContainerByName(ctx, projectID, prepared.Name); lookupErr == nil {
+	if existing, latest, lookupErr := s.store.ContainerByName(ctx, projectID, prepared.Name); lookupErr == nil {
 		if latest.VolumeName != prepared.volumeName || latest.VolumeMountPath != dataVolumeMountPath(prepared) ||
 			latest.VolumeDirectory != dataVolumeDirectory(prepared) ||
 			latest.VolumeReadOnly != dataVolumeReadOnly(prepared) ||
 			latest.VolumeSourceContainer != dataVolumeSourceContainer(prepared) {
 			return result, true, database.ErrContainerVolumeConflict
+		}
+		// Recreating a container with the same name is a new user intent, so it
+		// gets a fresh automatic recovery budget just like a manual restart.
+		if err := s.store.ResetContainerRecoveryBudget(ctx, projectID, existing.ID, "用户重新创建同名容器，自动恢复预算已重置"); err != nil {
+			return result, true, fmt.Errorf("reset container recovery budget: %w", err)
 		}
 	} else if !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
 		return result, true, lookupErr
@@ -906,7 +911,8 @@ func (s *Service) Restart(ctx context.Context, projectID, containerID uuid.UUID,
 		}
 	}
 	if err := s.store.ResetContainerRecoveryBudget(ctx, projectID, containerID, "用户再次启动容器，自动恢复预算已重置"); err != nil {
-		return result, fmt.Errorf("reset container recovery budget: %w", err)
+		cause := fmt.Errorf("reset container recovery budget: %w", err)
+		return result, s.failLifecycleOperation(ctx, &result, cause)
 	}
 	return s.launchContainerExecution(ctx, projectID, container, execution, op)
 }
@@ -1189,6 +1195,22 @@ func (s *Service) rejectLifecycle(ctx context.Context, result *Result, cause err
 
 // lifecycleFailure replays the recorded rejection or runtime failure of one
 // lifecycle operation. A rejection keeps its original message.
+// failLifecycleOperation records a definite lifecycle failure and moves the
+// registered operation to its failed terminal state. The bookkeeping uses a
+// context that survives the request timeout so a reset or cleanup error does
+// not leave the operation in progress forever.
+func (s *Service) failLifecycleOperation(ctx context.Context, result *Result, cause error) error {
+	failureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := s.store.RecordContainerOperationFailure(failureCtx, result.Operation.ProjectID, result.Operation.ID, cause); err != nil {
+		return errors.Join(cause, err)
+	}
+	if err := s.advance(failureCtx, result, operations.Progress{Phase: result.Operation.Phase, Outcome: operations.Failed}); err != nil {
+		return errors.Join(cause, err)
+	}
+	return cause
+}
+
 func (s *Service) lifecycleFailure(ctx context.Context, op operations.Operation, fallback string) error {
 	failure, found, err := s.store.ContainerOperationFailure(ctx, op.ProjectID, op.ID)
 	if err != nil {
