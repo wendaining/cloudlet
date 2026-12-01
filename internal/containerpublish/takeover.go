@@ -17,7 +17,9 @@ import (
 // container stopped outside the platform is started once and probed for
 // readiness before its route is restored. A recorded container that no longer
 // exists is never recreated: its route is revoked, its capacity released and
-// the container recorded as failed.
+// the container recorded as failed. Managed containers without a resource
+// record are reported and their routes are removed before the Gateway starts
+// serving requests.
 func (s *Service) Restore(ctx context.Context) error {
 	takeovers, err := s.store.ActiveContainerExecutions(ctx, s.configuration.HostID, s.instance)
 	if err != nil {
@@ -27,6 +29,9 @@ func (s *Service) Restore(ctx context.Context) error {
 		if err := s.restoreContainer(ctx, takeover); err != nil {
 			return fmt.Errorf("take over container %s execution %s: %w", takeover.Container.ID, takeover.Execution.ID, err)
 		}
+	}
+	if _, err := s.ReportOrphans(ctx); err != nil {
+		return fmt.Errorf("report managed containers without resource records: %w", err)
 	}
 	if _, err := s.publisher.Sync(ctx); err != nil {
 		return fmt.Errorf("apply container Gateway routes after takeover: %w", err)

@@ -194,6 +194,22 @@ func (s *Store) ContainerByOperation(ctx context.Context, projectID, operationID
 	return container, execution, nil
 }
 
+// ContainerExists reports whether one project resource record exists. It does
+// not require an execution and is used to tell a recorded container from a
+// managed Docker container whose metadata is missing.
+func (s *Store) ContainerExists(ctx context.Context, projectID, containerID uuid.UUID) (bool, error) {
+	if projectID == uuid.Nil || containerID == uuid.Nil {
+		return false, fmt.Errorf("check container: project and container IDs are required: %w", fs.ErrInvalid)
+	}
+	var exists bool
+	if err := s.DB.WithContext(ctx).
+		Raw("SELECT EXISTS (SELECT 1 FROM containers WHERE project_id = ? AND id = ?)", projectID, containerID).
+		Row().Scan(&exists); err != nil {
+		return false, fmt.Errorf("check container %s in project %s: %w", containerID, projectID, err)
+	}
+	return exists, nil
+}
+
 // ContainerResult reads one container with its active execution, or the latest
 // execution when no execution is active after a failure.
 func (s *Store) ContainerResult(ctx context.Context, projectID, containerID uuid.UUID) (Container, ContainerExecution, error) {
