@@ -155,8 +155,7 @@ func (s *LogStream) Next() (containers.LogRecord, error) {
 }
 
 // EndReason classifies how the followed stream ended. It inspects the Docker
-// container and reports containers.LogEndRemoved, containers.LogEndExited or
-// containers.LogEndClosed.
+// container and reports containers.LogEndStopped or containers.LogEndClosed.
 func (s *LogStream) EndReason(ctx context.Context) string {
 	if s == nil || s.stream == nil {
 		return containers.LogEndClosed
