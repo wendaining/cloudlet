@@ -433,15 +433,16 @@ func (s *Service) Ready(ctx context.Context) error {
 	}
 	// Ping with a context independent of the caller's cancellation. Cancelling
 	// a pgx query can close the underlying session, and a shutdown or request
-	// timeout must not poison the shared controller connection. The caller's
-	// cancellation is checked again after the bounded ping.
+	// timeout must not poison the shared controller connection. A successful
+	// bounded ping reports readiness even when the caller's deadline expired
+	// while it ran; a later database call still observes the caller context.
 	pingCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := s.controller.PingContext(pingCtx); err != nil {
 		s.stopController(fmt.Errorf("container controller connection failed: %w", err))
 		return context.Cause(s.controlContext)
 	}
-	return ctx.Err()
+	return nil
 }
 
 func (s *Service) monitorController() {
