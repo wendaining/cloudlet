@@ -1566,6 +1566,92 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+    put:
+      operationId: updateContainer
+      description: 所有者或开发者以新的环境变量或启动参数为活动容器准备新执行，通过容量准入与 HTTP 就绪后切换活动配置和路由，再停止并删除旧执行。旧执行记录与配置保留。可写数据卷容器暂不支持在线更新。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateContainerRequest"
+      responses:
+        "200":
+          description: 配置更新完成，活动执行已切换
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Container"
+          headers:
+            Location:
+              description: 已登记容器的项目内查询地址。容器尚未登记时省略。
+              schema:
+                type: string
+        "400":
+          description: 更新请求参数无效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: 容器状态、进行中操作、路由、幂等键或数据卷约束不允许在线更新
+          headers:
+            Location:
+              description: 已登记容器的项目内查询地址。容器尚未登记时省略。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: 镜像准备、新执行启动或 HTTP 就绪检查失败，旧执行保持活动
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Container"
+          headers:
+            Location:
+              description: 已登记容器的项目内查询地址。容器尚未登记时省略。
+              schema:
+                type: string
+        "429":
+          description: 容量不足，无法同时运行新旧执行
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Container"
+          headers:
+            Location:
+              description: 已登记容器的项目内查询地址。容器尚未登记时省略。
+              schema:
+                type: string
+        "500":
+          description: 更新步骤失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
     delete:
       operationId: deleteContainer
       description: 所有者或开发者删除容器，撤销公开路由并释放实际资源。删除确认后容器不再存在。同一幂等键重试返回相同结果。
@@ -2906,6 +2992,23 @@ components:
           description: 就绪探测的总截止时间。接受 200 至 399 的最终 HTTP 状态。
         data_volume:
           $ref: "#/components/schemas/CreateDataVolumeRequest"
+    UpdateContainerRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        env:
+          type: array
+          maxItems: 128
+          items:
+            type: string
+          description: 完整替换的环境变量数组，使用 KEY=value 形式。省略时沿用当前执行的值；空数组清空环境变量。请求体总大小最多 64 KiB。
+        command:
+          type: array
+          maxItems: 64
+          items:
+            type: string
+          description: 完整替换的启动命令参数数组。省略时沿用当前执行的值；空数组使用镜像默认命令。
     CreateDataVolumeRequest:
       type: object
       additionalProperties: false
@@ -2993,7 +3096,7 @@ components:
         operation_id:
           type: string
           format: uuid
-          description: 容器最近一次操作标识，取创建、停止或再次启动中最新的一项。
+          description: 容器最近一次操作标识，取创建、配置更新、停止、再次启动或删除中最新的一项。
         name:
           type: string
         image:
@@ -3047,7 +3150,7 @@ components:
           description: 已记录的执行状态，取值为 pending、running、stopped 或 failed。
         actual_state:
           type: string
-          description: 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。执行尚未创建 Docker 容器或容器已被删除时为 absent。查询详情时返回；创建、停止和再次启动的响应在无法确认时省略该字段。
+          description: 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。执行尚未创建 Docker 容器或容器已被删除时为 absent。查询详情时返回；创建、更新、停止和再次启动的响应在无法确认时省略该字段。
         docker_container_id:
           type: string
         target:

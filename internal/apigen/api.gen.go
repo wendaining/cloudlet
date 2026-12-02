@@ -324,7 +324,7 @@ type ClickBrowserPageRequest struct {
 
 // Container defines model for Container.
 type Container struct {
-	// ActualState 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。执行尚未创建 Docker 容器或容器已被删除时为 absent。查询详情时返回；创建、停止和再次启动的响应在无法确认时省略该字段。
+	// ActualState 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。执行尚未创建 Docker 容器或容器已被删除时为 absent。查询详情时返回；创建、更新、停止和再次启动的响应在无法确认时省略该字段。
 	ActualState       *string              `json:"actual_state,omitempty"`
 	Command           *[]string            `json:"command,omitempty"`
 	CpuMillis         int64                `json:"cpu_millis"`
@@ -348,7 +348,7 @@ type Container struct {
 	Name                 string             `json:"name"`
 	OpenFiles            int64              `json:"open_files"`
 
-	// OperationId 容器最近一次操作标识，取创建、停止或再次启动中最新的一项。
+	// OperationId 容器最近一次操作标识，取创建、配置更新、停止、再次启动或删除中最新的一项。
 	OperationId openapi_types.UUID `json:"operation_id"`
 
 	// OperationOutcome 最近一次操作的结果。
@@ -753,6 +753,15 @@ type StaticSiteVersionPage struct {
 	Versions   []StaticSiteVersion `json:"versions"`
 }
 
+// UpdateContainerRequest defines model for UpdateContainerRequest.
+type UpdateContainerRequest struct {
+	// Command 完整替换的启动命令参数数组。省略时沿用当前执行的值；空数组使用镜像默认命令。
+	Command *[]string `json:"command,omitempty"`
+
+	// Env 完整替换的环境变量数组，使用 KEY=value 形式。省略时沿用当前执行的值；空数组清空环境变量。请求体总大小最多 64 KiB。
+	Env *[]string `json:"env,omitempty"`
+}
+
 // UpdateProjectCapacityRequest 调整后的项目额度。三个字段都必须提供，单位为 CPU 毫核、内存字节与实例数，非法或非正的单位返回 400。
 type UpdateProjectCapacityRequest struct {
 	// CpuMillis CPU 毫核，必须为正整数。
@@ -900,6 +909,11 @@ type DeleteContainerParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// UpdateContainerParams defines parameters for UpdateContainer.
+type UpdateContainerParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
 // GetContainerLogsParams defines parameters for GetContainerLogs.
 type GetContainerLogsParams struct {
 	// Since 日志起始时间，省略时取截止时间之前 15 分钟。与截止时间的范围最多 1 小时。
@@ -995,6 +1009,9 @@ type UpdateProjectCapacityJSONRequestBody = UpdateProjectCapacityRequest
 
 // CreateContainerJSONRequestBody defines body for CreateContainer for application/json ContentType.
 type CreateContainerJSONRequestBody = CreateContainerRequest
+
+// UpdateContainerJSONRequestBody defines body for UpdateContainer for application/json ContentType.
+type UpdateContainerJSONRequestBody = UpdateContainerRequest
 
 // UpsertProjectMemberJSONRequestBody defines body for UpsertProjectMember for application/json ContentType.
 type UpsertProjectMemberJSONRequestBody = UpsertProjectMemberRequest
@@ -1275,6 +1292,18 @@ type ClientInterface interface {
 	//
 	// 项目成员查询容器配置、执行与操作结果。.
 	GetContainer(ctx context.Context, projectID string, containerID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateContainerWithBody performs a PUT /api/v1/projects/{projectID}/containers/{containerID} (the `UpdateContainer` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 所有者或开发者以新的环境变量或启动参数为活动容器准备新执行，通过容量准入与 HTTP 就绪后切换活动配置和路由，再停止并删除旧执行。旧执行记录与配置保留。可写数据卷容器暂不支持在线更新。.
+	UpdateContainerWithBody(ctx context.Context, projectID string, containerID string, params *UpdateContainerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateContainer performs a PUT /api/v1/projects/{projectID}/containers/{containerID} (the `UpdateContainer` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 所有者或开发者以新的环境变量或启动参数为活动容器准备新执行，通过容量准入与 HTTP 就绪后切换活动配置和路由，再停止并删除旧执行。旧执行记录与配置保留。可写数据卷容器暂不支持在线更新。.
+	UpdateContainer(ctx context.Context, projectID string, containerID string, params *UpdateContainerParams, body UpdateContainerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetContainerLogs performs a GET /api/v1/projects/{projectID}/containers/{containerID}/logs (the `GetContainerLogs` operationId) request.
 	//
@@ -2105,6 +2134,38 @@ func (c *Client) DeleteContainer(ctx context.Context, projectID string, containe
 // 项目成员查询容器配置、执行与操作结果。.
 func (c *Client) GetContainer(ctx context.Context, projectID string, containerID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetContainerRequest(c.Server, projectID, containerID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateContainerWithBody performs a PUT /api/v1/projects/{projectID}/containers/{containerID} (the `UpdateContainer` operationId) request,
+// with any type of body and a specified content type.
+//
+// 所有者或开发者以新的环境变量或启动参数为活动容器准备新执行，通过容量准入与 HTTP 就绪后切换活动配置和路由，再停止并删除旧执行。旧执行记录与配置保留。可写数据卷容器暂不支持在线更新。.
+func (c *Client) UpdateContainerWithBody(ctx context.Context, projectID string, containerID string, params *UpdateContainerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateContainerRequestWithBody(c.Server, projectID, containerID, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateContainer performs a PUT /api/v1/projects/{projectID}/containers/{containerID} (the `UpdateContainer` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 所有者或开发者以新的环境变量或启动参数为活动容器准备新执行，通过容量准入与 HTTP 就绪后切换活动配置和路由，再停止并删除旧执行。旧执行记录与配置保留。可写数据卷容器暂不支持在线更新。.
+func (c *Client) UpdateContainer(ctx context.Context, projectID string, containerID string, params *UpdateContainerParams, body UpdateContainerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateContainerRequest(c.Server, projectID, containerID, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4235,6 +4296,73 @@ func NewGetContainerRequest(server string, projectID string, containerID string)
 	return req, nil
 }
 
+// NewUpdateContainerRequest calls the generic UpdateContainer builder with application/json body
+func NewUpdateContainerRequest(server string, projectID string, containerID string, params *UpdateContainerParams, body UpdateContainerJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateContainerRequestWithBody(server, projectID, containerID, params, "application/json", bodyReader)
+}
+
+// NewUpdateContainerRequestWithBody constructs an http.Request for the UpdateContainer method, with any body, and a specified content type
+func NewUpdateContainerRequestWithBody(server string, projectID string, containerID string, params *UpdateContainerParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "containerID", containerID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/containers/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewGetContainerLogsRequest constructs an http.Request for the GetContainerLogs method
 func NewGetContainerLogsRequest(server string, projectID string, containerID string, params *GetContainerLogsParams) (*http.Request, error) {
 	var err error
@@ -6290,6 +6418,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetContainerWithResponse(ctx context.Context, projectID string, containerID string, reqEditors ...RequestEditorFn) (*GetContainerResponse, error)
+
+	// UpdateContainerWithBodyWithResponse performs a PUT /api/v1/projects/{projectID}/containers/{containerID} (the `UpdateContainer` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 所有者或开发者以新的环境变量或启动参数为活动容器准备新执行，通过容量准入与 HTTP 就绪后切换活动配置和路由，再停止并删除旧执行。旧执行记录与配置保留。可写数据卷容器暂不支持在线更新。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UpdateContainerWithBodyWithResponse(ctx context.Context, projectID string, containerID string, params *UpdateContainerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateContainerResponse, error)
+
+	// UpdateContainerWithResponse performs a PUT /api/v1/projects/{projectID}/containers/{containerID} (the `UpdateContainer` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 所有者或开发者以新的环境变量或启动参数为活动容器准备新执行，通过容量准入与 HTTP 就绪后切换活动配置和路由，再停止并删除旧执行。旧执行记录与配置保留。可写数据卷容器暂不支持在线更新。.
+	UpdateContainerWithResponse(ctx context.Context, projectID string, containerID string, params *UpdateContainerParams, body UpdateContainerJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateContainerResponse, error)
 
 	// GetContainerLogsWithResponse performs a GET /api/v1/projects/{projectID}/containers/{containerID}/logs (the `GetContainerLogs` operationId) request.
 	//
@@ -8394,6 +8536,145 @@ func (r GetContainerResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetContainerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// UpdateContainerResponse200Headers the declared response headers of an HTTP 200 response for UpdateContainer
+type UpdateContainerResponse200Headers struct {
+	Location *string
+}
+
+// UpdateContainerResponse409Headers the declared response headers of an HTTP 409 response for UpdateContainer
+type UpdateContainerResponse409Headers struct {
+	Location *string
+}
+
+// UpdateContainerResponse422Headers the declared response headers of an HTTP 422 response for UpdateContainer
+type UpdateContainerResponse422Headers struct {
+	Location *string
+}
+
+// UpdateContainerResponse429Headers the declared response headers of an HTTP 429 response for UpdateContainer
+type UpdateContainerResponse429Headers struct {
+	Location *string
+}
+
+type UpdateContainerResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Container
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *Container
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *Container
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *UpdateContainerResponse200Headers
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *UpdateContainerResponse409Headers
+	// Headers422 the parsed response headers for an HTTP 422 response
+	Headers422 *UpdateContainerResponse422Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *UpdateContainerResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateContainerResponse) GetJSON200() *Container {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateContainerResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UpdateContainerResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateContainerResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateContainerResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r UpdateContainerResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r UpdateContainerResponse) GetJSON422() *Container {
+	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r UpdateContainerResponse) GetJSON429() *Container {
+	return r.JSON429
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r UpdateContainerResponse) GetJSON500() *Error {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r UpdateContainerResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r UpdateContainerResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateContainerResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateContainerResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateContainerResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateContainerResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -11755,6 +12036,32 @@ func (c *ClientWithResponses) GetContainerWithResponse(ctx context.Context, proj
 	return ParseGetContainerResponse(rsp)
 }
 
+// UpdateContainerWithBodyWithResponse performs a PUT /api/v1/projects/{projectID}/containers/{containerID} (the `UpdateContainer` operationId) request,
+// with any type of body and a specified content type.
+//
+// 所有者或开发者以新的环境变量或启动参数为活动容器准备新执行，通过容量准入与 HTTP 就绪后切换活动配置和路由，再停止并删除旧执行。旧执行记录与配置保留。可写数据卷容器暂不支持在线更新。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateContainerWithBodyWithResponse(ctx context.Context, projectID string, containerID string, params *UpdateContainerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateContainerResponse, error) {
+	rsp, err := c.UpdateContainerWithBody(ctx, projectID, containerID, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateContainerResponse(rsp)
+}
+
+// UpdateContainerWithResponse performs a PUT /api/v1/projects/{projectID}/containers/{containerID} (the `UpdateContainer` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 所有者或开发者以新的环境变量或启动参数为活动容器准备新执行，通过容量准入与 HTTP 就绪后切换活动配置和路由，再停止并删除旧执行。旧执行记录与配置保留。可写数据卷容器暂不支持在线更新。.
+func (c *ClientWithResponses) UpdateContainerWithResponse(ctx context.Context, projectID string, containerID string, params *UpdateContainerParams, body UpdateContainerJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateContainerResponse, error) {
+	rsp, err := c.UpdateContainer(ctx, projectID, containerID, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateContainerResponse(rsp)
+}
+
 // GetContainerLogsWithResponse performs a GET /api/v1/projects/{projectID}/containers/{containerID}/logs (the `GetContainerLogs` operationId) request.
 //
 // 项目成员读取容器最近的标准输出与错误输出。先校验容器属于该项目及其执行归属，再通过 Docker Engine 读取有字节与时间范围上限的日志。.
@@ -13720,6 +14027,145 @@ func ParseGetContainerResponse(rsp *http.Response) (*GetContainerResponse, error
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseUpdateContainerResponse parses an HTTP response from a UpdateContainerWithResponse call
+func ParseUpdateContainerResponse(rsp *http.Response) (*UpdateContainerResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateContainerResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Container
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Container
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Container
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers UpdateContainerResponse200Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 409:
+		var headers UpdateContainerResponse409Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers409 = &headers
+	case rsp.StatusCode == 422:
+		var headers UpdateContainerResponse422Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers422 = &headers
+	case rsp.StatusCode == 429:
+		var headers UpdateContainerResponse429Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -16224,6 +16670,9 @@ type ServerInterface interface {
 	// (GET /api/v1/projects/{projectID}/containers/{containerID})
 	GetContainer(c *gin.Context, projectID string, containerID string)
 
+	// (PUT /api/v1/projects/{projectID}/containers/{containerID})
+	UpdateContainer(c *gin.Context, projectID string, containerID string, params UpdateContainerParams)
+
 	// (GET /api/v1/projects/{projectID}/containers/{containerID}/logs)
 	GetContainerLogs(c *gin.Context, projectID string, containerID string, params GetContainerLogsParams)
 
@@ -17333,6 +17782,67 @@ func (siw *ServerInterfaceWrapper) GetContainer(c *gin.Context) {
 	}
 
 	siw.Handler.GetContainer(c, projectID, containerID)
+}
+
+// UpdateContainer operation middleware
+func (siw *ServerInterfaceWrapper) UpdateContainer(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "containerID" -------------
+	var containerID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "containerID", c.Param("containerID"), &containerID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter containerID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateContainerParams
+
+	headers := c.Request.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandler(c, fmt.Errorf("Expected one value for Idempotency-Key, got %d", n), http.StatusBadRequest)
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter Idempotency-Key: %w", err), http.StatusBadRequest)
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		siw.ErrorHandler(c, fmt.Errorf("Header parameter Idempotency-Key is required, but not found"), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateContainer(c, projectID, containerID, params)
 }
 
 // GetContainerLogs operation middleware
@@ -18784,6 +19294,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/containers", wrapper.CreateContainer)
 	router.DELETE(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID", wrapper.DeleteContainer)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID", wrapper.GetContainer)
+	router.PUT(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID", wrapper.UpdateContainer)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID/stop", wrapper.StopContainer)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID/restart", wrapper.RestartContainer)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID/logs", wrapper.GetContainerLogs)

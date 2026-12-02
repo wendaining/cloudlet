@@ -375,13 +375,28 @@ func (s Spec) validate() error {
 	if err := s.Limits.validate(); err != nil {
 		return err
 	}
-	for _, argument := range s.Command {
+	if err := ValidateCommand(s.Command); err != nil {
+		return err
+	}
+	return ValidateEnvironment(s.Env)
+}
+
+// ValidateCommand reports whether command arguments can be passed to Docker.
+// An empty command is valid and lets the image use its default entrypoint.
+func ValidateCommand(command []string) error {
+	for _, argument := range command {
 		if strings.ContainsRune(argument, 0) {
 			return fmt.Errorf("validate container spec: command contains a NUL byte: %w", fs.ErrInvalid)
 		}
 	}
-	seen := make(map[string]struct{}, len(s.Env))
-	for _, entry := range s.Env {
+	return nil
+}
+
+// ValidateEnvironment reports whether entries are unique KEY=value variables
+// with a valid non-empty key. An empty environment is valid.
+func ValidateEnvironment(entries []string) error {
+	seen := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
 		key, value, found := strings.Cut(entry, "=")
 		if !found || key == "" {
 			return fmt.Errorf("validate container spec: environment entry %q must be KEY=value: %w", entry, fs.ErrInvalid)
