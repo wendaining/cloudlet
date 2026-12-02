@@ -227,6 +227,11 @@ func (s *Service) CancelContainerStart(ctx context.Context, projectID, operation
 		return s.operations.Get(ctx, projectID, operationID)
 	})
 	if err != nil {
+		// The wait ended before the creation installed a cancellation function
+		// or before its cleanup finished. Drop a marker that no creation will
+		// observe; a registered function stays so a later cancel can still
+		// signal the running creation.
+		s.starts.clearPending(operationID)
 		if errors.Is(err, ErrCancelTimeout) {
 			return result, s.failCancel(ctx, &result, ErrCancelTimeout)
 		}
