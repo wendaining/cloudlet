@@ -378,15 +378,18 @@ func (s *Service) resumeUpdate(ctx context.Context, projectID uuid.UUID, result 
 }
 
 // cleanupUpdatePredecessor stops and removes the Docker container of the
-// execution that preceded the newly active one, releases its capacity and
-// records it as stopped. The previous configuration stays queryable.
+// execution that was running before the newly active one, releases its capacity
+// and records it as stopped. The predecessor is located by its running state,
+// not by generation: a failed candidate created by an earlier update must not be
+// mistaken for the execution that is still serving. A missing predecessor means
+// an earlier attempt already finished the cleanup.
 func (s *Service) cleanupUpdatePredecessor(ctx context.Context, projectID, containerID uuid.UUID, next database.ContainerExecution) error {
-	if next.Generation <= 1 {
-		return fmt.Errorf("container update execution %s has no predecessor: %w", next.ID, fs.ErrInvalid)
-	}
-	previous, err := s.store.ContainerExecutionByGeneration(ctx, projectID, containerID, next.Generation-1)
+	previous, found, err := s.store.RunningContainerPredecessor(ctx, projectID, containerID, next.ID)
 	if err != nil {
 		return err
+	}
+	if !found {
+		return nil
 	}
 	container := database.Container{ID: containerID, ProjectID: projectID}
 	if err := s.executions.Stop(ctx, executions.StopRequest{

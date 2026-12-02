@@ -232,20 +232,25 @@ func (s *Store) FailContainerUpdateExecution(ctx context.Context, projectID, con
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
-// ContainerExecutionByGeneration reads one execution of a container by its
-// generation. It is used to finish the cleanup of the execution that preceded
-// a configuration update after a controller restart.
-func (s *Store) ContainerExecutionByGeneration(ctx context.Context, projectID, containerID uuid.UUID, generation uint64) (ContainerExecution, error) {
-	if projectID == uuid.Nil || containerID == uuid.Nil || generation == 0 {
-		return ContainerExecution{}, fmt.Errorf("read container execution: identifiers and generation are required: %w", fs.ErrInvalid)
+// RunningContainerPredecessor returns the running execution that still has to
+// be stopped after a configuration update activated the excluded execution.
+// Failed or stopped candidates are not predecessors. found is false when the
+// predecessor was already cleaned up, which makes a repeated cleanup safe.
+func (s *Store) RunningContainerPredecessor(ctx context.Context, projectID, containerID, excludeExecutionID uuid.UUID) (ContainerExecution, bool, error) {
+	if projectID == uuid.Nil || containerID == uuid.Nil || excludeExecutionID == uuid.Nil {
+		return ContainerExecution{}, false, fmt.Errorf("read running container predecessor: identifiers are required: %w", fs.ErrInvalid)
 	}
 	var execution ContainerExecution
-	if err := s.DB.WithContext(ctx).
-		Where("project_id = ? AND container_id = ? AND generation = ?", projectID, containerID, generation).
-		Take(&execution).Error; err != nil {
-		return ContainerExecution{}, fmt.Errorf("read container %s execution %d: %w", containerID, generation, err)
+	err := s.DB.WithContext(ctx).
+		Where("project_id = ? AND container_id = ? AND state = 'running' AND id <> ?", projectID, containerID, excludeExecutionID).
+		Order("generation DESC").Take(&execution).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ContainerExecution{}, false, nil
 	}
-	return execution, nil
+	if err != nil {
+		return ContainerExecution{}, false, fmt.Errorf("read running container %s predecessor: %w", containerID, err)
+	}
+	return execution, true, nil
 }
 
 // ContainerOperationInProgress reports whether a container still has an

@@ -433,6 +433,26 @@ func TestContainerConfigUpdateHTTP(t *testing.T) {
 		t.Fatalf("failed candidate execution state = %q", state)
 	}
 
+	// 再次成功更新必须清理真正的前驱 gen2，而不是失败候选 gen3。
+	_, data = request(owner, http.MethodPut, itemPath(created.Id), "update-to-c", map[string]any{"env": []string{"GREETING=C"}}, http.StatusOK)
+	latest := decode(data)
+	if latest.Generation != 4 || latest.State != "active" || latest.ExecutionState != "running" || latest.OperationOutcome != "succeeded" {
+		t.Fatalf("second successful update = %+v", latest)
+	}
+	waitPublic("config.localhost", "C")
+	if state, _ := executionState(failed.ExecutionId); state != "failed" {
+		t.Fatalf("failed candidate execution state after later update = %q, want failed", state)
+	}
+	if state, environment := executionState(updated.ExecutionId); state != "stopped" || !strings.Contains(environment, "GREETING=B") {
+		t.Fatalf("predecessor execution state = %q, environment = %q", state, environment)
+	}
+	if _, err := docker.ContainerInspect(ctx, updated.DockerContainerId, client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
+		t.Fatalf("predecessor Docker container still exists: %v", err)
+	}
+	if used := projectUsage(); used.Instances != 1 {
+		t.Fatalf("project instances after second update = %d, want 1", used.Instances)
+	}
+
 	// 可写数据卷容器不能同时运行两个执行。
 	volumeApp := app
 	volumeApp.Name, volumeApp.Hostname = "volume-app", "volume.localhost"
