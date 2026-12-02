@@ -132,6 +132,74 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/operations/{operationID}/cancel:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: operationID
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: cancelContainerStart
+      description: 所有者或开发者取消尚未就绪的容器启动操作。请求先登记取消操作，再向创建中的容器启动发出取消信号，并等待目标操作进入终态。目标已终态时返回当前结果；其他动作返回 409。等待超过 60 秒返回 504。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+      responses:
+        "200":
+          description: 取消请求已生效，目标操作已进入终态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelContainerStartResult"
+        "400":
+          description: 取消请求参数无效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          description: 只有项目所有者和开发者可以取消容器启动
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: 项目或操作不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: 目标操作不是容器创建，或取消请求失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+        "504":
+          description: 等待目标容器启动操作结束超时
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/projects/{projectID}:
     parameters:
       - name: projectID
@@ -2998,6 +3066,19 @@ components:
         created_at:
           type: string
           format: date-time
+    CancelContainerStartResult:
+      type: object
+      required: [ operation, target ]
+      properties:
+        operation:
+          $ref: "#/components/schemas/Operation"
+          description: 本次取消请求登记的操作。
+        target:
+          $ref: "#/components/schemas/Operation"
+          description: 被取消的容器创建操作，已处于终态。
+        container:
+          $ref: "#/components/schemas/Container"
+          description: 容器创建已登记执行时返回的容器当前状态；创建尚未写入执行记录时省略。
     ContainerLogs:
       type: object
       required:

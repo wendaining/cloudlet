@@ -118,6 +118,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/operations/{operationID}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                operationID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 所有者或开发者取消尚未就绪的容器启动操作。请求先登记取消操作，再向创建中的容器启动发出取消信号，并等待目标操作进入终态。目标已终态时返回当前结果；其他动作返回 409。等待超过 60 秒返回 504。 */
+        post: operations["cancelContainerStart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}": {
         parameters: {
             query?: never;
@@ -1460,6 +1480,14 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        CancelContainerStartResult: {
+            /** @description 本次取消请求登记的操作。 */
+            operation: components["schemas"]["Operation"];
+            /** @description 被取消的容器创建操作，已处于终态。 */
+            target: components["schemas"]["Operation"];
+            /** @description 容器创建已登记执行时返回的容器当前状态；创建尚未写入执行记录时省略。 */
+            container?: components["schemas"]["Container"];
+        };
         ContainerLogs: {
             /** @description 按 Docker 写入顺序返回的标准输出与错误输出记录。 */
             entries: components["schemas"]["ContainerLogEntry"][];
@@ -1868,6 +1896,79 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    cancelContainerStart: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                projectID: string;
+                operationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取消请求已生效，目标操作已进入终态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelContainerStartResult"];
+                };
+            };
+            /** @description 取消请求参数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Error"];
+            /** @description 只有项目所有者和开发者可以取消容器启动 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 项目或操作不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 目标操作不是容器创建，或取消请求失败 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["Error"];
+            /** @description 等待目标容器启动操作结束超时 */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

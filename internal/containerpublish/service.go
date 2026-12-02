@@ -297,6 +297,7 @@ type Service struct {
 	monitorDone    chan struct{}
 	eventsDone     chan struct{}
 	mu             sync.Mutex
+	starts         *startCancellations
 
 	// pendingMu guards the set of containers whose user-initiated lifecycle
 	// operation has been accepted but has not yet taken the service lock.
@@ -343,7 +344,7 @@ func NewService(ctx context.Context, store *database.Store, docker *client.Clien
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{store: store, containers: runtime, events: runtime, logger: logger, configuration: configuration, instance: instance, publisher: publisher, secretKey: bytes.Clone(secretKey), pending: make(map[uuid.UUID]int), recoveryInFlight: make(map[uuid.UUID]bool)}
+	s := &Service{store: store, containers: runtime, events: runtime, logger: logger, configuration: configuration, instance: instance, publisher: publisher, secretKey: bytes.Clone(secretKey), pending: make(map[uuid.UUID]int), recoveryInFlight: make(map[uuid.UUID]bool), starts: newStartCancellations()}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, s.Close())
@@ -570,6 +571,16 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 	if !fresh {
 		return s.resume(ctx, projectID, &result)
 	}
+	// A cancellation is bound to this creation operation. The derived context
+	// covers image preparation, the real start, readiness and activation; the
+	// deferred cleanup below keeps using an uncancelled context.
+	startCtx, stopStart := context.WithCancelCause(ctx)
+	defer stopStart(nil)
+	ctx = startCtx
+	if s.starts.install(op.ID, stopStart) {
+		stopStart(ErrStartCanceled)
+	}
+	defer s.starts.remove(op.ID)
 	reserved, activated, recorded := false, false, false
 	var dataVolume *containers.DataVolume
 	volumeCreated := false
@@ -580,7 +591,13 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 		if err == nil || activated {
 			return
 		}
-		cause := err
+		cause := startFailureCause(ctx, err)
+		if cause == ErrStartCanceled && !errors.Is(err, ErrStartCanceled) {
+			// The canceled Docker call reports context.Canceled. Replace it with
+			// the explicit reason so execution, container and Operation records
+			// explain why the start stopped.
+			err = cause
+		}
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cleanupCancel()
 		cleaned := !reserved
@@ -740,10 +757,16 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 		return result, true, err
 	}
 	activated = true
+	// The route is active, so a concurrent cancellation must no longer abort
+	// this creation. Finish the operation with a context that survives a
+	// cancellation that raced with activation.
+	s.starts.remove(op.ID)
 	result.Container.State, result.Execution.State = "active", "running"
 	result.Execution.Target = target
 	result.ActualState = ActualStateRunning
-	err = s.finish(ctx, &result)
+	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer finishCancel()
+	err = s.finish(finishCtx, &result)
 	return result, true, err
 }
 
