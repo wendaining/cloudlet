@@ -826,7 +826,8 @@ export interface paths {
         };
         /** @description 项目成员查询容器配置、执行与操作结果。 */
         get: operations["getContainer"];
-        put?: never;
+        /** @description 所有者或开发者以新的环境变量或启动参数为活动容器准备新执行，通过容量准入与 HTTP 就绪后切换活动配置和路由，再停止并删除旧执行。旧执行记录与配置保留。可写数据卷容器暂不支持在线更新。 */
+        put: operations["updateContainer"];
         post?: never;
         /** @description 所有者或开发者删除容器，撤销公开路由并释放实际资源。删除确认后容器不再存在。同一幂等键重试返回相同结果。 */
         delete: operations["deleteContainer"];
@@ -1404,6 +1405,12 @@ export interface components {
             health_check_timeout_ms: number;
             data_volume?: components["schemas"]["CreateDataVolumeRequest"];
         };
+        UpdateContainerRequest: {
+            /** @description 完整替换的环境变量数组，使用 KEY=value 形式。省略时沿用当前执行的值；空数组清空环境变量。请求体总大小最多 64 KiB。 */
+            env?: string[];
+            /** @description 完整替换的启动命令参数数组。省略时沿用当前执行的值；空数组使用镜像默认命令。 */
+            command?: string[];
+        };
         CreateDataVolumeRequest: {
             /** @description 数据卷在容器内的绝对挂载路径，不能是根路径。 */
             mount_path: string;
@@ -1436,7 +1443,7 @@ export interface components {
             execution_id: string;
             /**
              * Format: uuid
-             * @description 容器最近一次操作标识，取创建、停止或再次启动中最新的一项。
+             * @description 容器最近一次操作标识，取创建、配置更新、停止、再次启动或删除中最新的一项。
              */
             operation_id: string;
             name: string;
@@ -1466,7 +1473,7 @@ export interface components {
             failure: string;
             /** @description 已记录的执行状态，取值为 pending、running、stopped 或 failed。 */
             execution_state: string;
-            /** @description 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。执行尚未创建 Docker 容器或容器已被删除时为 absent。查询详情时返回；创建、停止和再次启动的响应在无法确认时省略该字段。 */
+            /** @description 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。执行尚未创建 Docker 容器或容器已被删除时为 absent。查询详情时返回；创建、更新、停止和再次启动的响应在无法确认时省略该字段。 */
             actual_state?: string;
             docker_container_id: string;
             target: string;
@@ -3350,6 +3357,93 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateContainer: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                projectID: string;
+                containerID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateContainerRequest"];
+            };
+        };
+        responses: {
+            /** @description 配置更新完成，活动执行已切换 */
+            200: {
+                headers: {
+                    /** @description 已登记容器的项目内查询地址。容器尚未登记时省略。 */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Container"];
+                };
+            };
+            /** @description 更新请求参数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description 容器状态、进行中操作、路由、幂等键或数据卷约束不允许在线更新 */
+            409: {
+                headers: {
+                    /** @description 已登记容器的项目内查询地址。容器尚未登记时省略。 */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 镜像准备、新执行启动或 HTTP 就绪检查失败，旧执行保持活动 */
+            422: {
+                headers: {
+                    /** @description 已登记容器的项目内查询地址。容器尚未登记时省略。 */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Container"];
+                };
+            };
+            /** @description 容量不足，无法同时运行新旧执行 */
+            429: {
+                headers: {
+                    /** @description 已登记容器的项目内查询地址。容器尚未登记时省略。 */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Container"];
+                };
+            };
+            /** @description 更新步骤失败 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
