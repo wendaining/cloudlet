@@ -133,11 +133,24 @@ func (s *Service) Update(ctx context.Context, projectID, containerID uuid.UUID, 
 	}
 	result.Container, result.Execution = container, execution
 	if op.Outcome == operations.Succeeded {
+		// A later update may already own the active execution. Replay the
+		// execution recorded by this operation so the idempotent result keeps
+		// its original generation while the container state stays current.
+		storedContainer, storedExecution, lookupErr := s.store.ContainerByOperation(ctx, projectID, op.ID)
+		if lookupErr == nil {
+			result.Container, result.Execution = storedContainer, storedExecution
+		} else if !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
+			return result, lookupErr
+		}
 		return result, nil
 	}
 	if op.Outcome == operations.Failed {
-		if _, candidate, lookupErr := s.store.ContainerByOperation(ctx, projectID, op.ID); lookupErr == nil && candidate.Failure != "" {
+		_, candidate, lookupErr := s.store.ContainerByOperation(ctx, projectID, op.ID)
+		if lookupErr == nil && candidate.Failure != "" {
 			return result, &RecordedLifecycleFailure{Failure: candidate.Failure}
+		}
+		if lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
+			return result, lookupErr
 		}
 		return result, s.lifecycleFailure(ctx, op, container.Failure)
 	}

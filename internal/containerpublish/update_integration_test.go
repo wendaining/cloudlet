@@ -453,6 +453,22 @@ func TestContainerConfigUpdateHTTP(t *testing.T) {
 		t.Fatalf("project instances after second update = %d, want 1", used.Instances)
 	}
 
+	// 成功更新的幂等重放返回该 Operation 对应的执行，而不是当前活动执行。
+	_, data = request(owner, http.MethodPut, itemPath(created.Id), "update-to-b", update, http.StatusOK)
+	replayed := decode(data)
+	if replayed.OperationId != updated.OperationId {
+		t.Fatalf("replayed operation = %s, want %s", replayed.OperationId, updated.OperationId)
+	}
+	if replayed.ExecutionId != updated.ExecutionId || replayed.Generation != 2 {
+		t.Fatalf("replayed execution = %s generation %d, want %s generation 2", replayed.ExecutionId, replayed.Generation, updated.ExecutionId)
+	}
+	if replayed.ExecutionId == latest.ExecutionId {
+		t.Fatal("replayed result returned the current execution instead of the operation execution")
+	}
+	if replayed.State != "active" || replayed.ExecutionState != "stopped" {
+		t.Fatalf("replayed states = container %q execution %q, want active/stopped", replayed.State, replayed.ExecutionState)
+	}
+
 	// 可写数据卷容器不能同时运行两个执行。
 	volumeApp := app
 	volumeApp.Name, volumeApp.Hostname = "volume-app", "volume.localhost"
