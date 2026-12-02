@@ -46,7 +46,7 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | internal/durableobjects | SQLite 命名空间、类绑定和存储挂载路径 |
 | runtimes/workers | TypeScript Worker 构建命令与示例入口 |
 | internal/containers | Docker Engine 镜像摘要准备、容器生命周期、项目隔离 bridge 网络与可写数据卷管理、受管理容器列举与按环境观测、回环端口或内部网络端点观测、HTTP 就绪探测、有字节与时间范围上限的日志读取与流式跟随、Docker 事件订阅与宿主配额支持报告 |
-| internal/containerpublish | 容器创建、停止、再次启动与删除，数据卷声明与持久化、容量准入、真实启动、HTTP 就绪、项目域名路由激活、容器日志查询与跟随日志流 |
+| internal/containerpublish | 容器创建、停止、再次启动与删除，数据卷声明与持久化、容量准入、真实启动、HTTP 就绪、项目域名路由激活、取消尚未就绪的启动、容器日志查询与跟随日志流 |
 | internal/browser | 复用容器管理的 Playwright 会话 |
 | pkg/client | CLI 与其他客户端共享的 API 客户端 |
 | internal/mcpserver | MCP 项目查询、Worker 发布、Browser Run 会话创建与导航及操作查询，复用管理 API 会话权限 |
@@ -78,6 +78,7 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/projects/{projectID}/containers/{containerID}/logs | GET | 项目成员读取有字节与时间范围上限的标准输出与错误输出 |
 | /api/v1/projects/{projectID}/containers/{containerID}/logs/stream | GET | 项目成员以 SSE 跟随标准输出与错误输出，断开后释放 Docker 连接 |
 | /api/v1/projects/{projectID}/operations | GET | 按时间升序读取项目内操作 |
+| /api/v1/projects/{projectID}/operations/{operationID}/cancel | POST | 所有者或开发者取消尚未就绪的容器启动，等待清理确认后返回取消与目标操作 |
 | /api/v1/projects/{projectID}/members | GET、POST | 列出项目成员；所有者添加已有账号或更新 developer/viewer 角色 |
 | /api/v1/projects/{projectID}/sites | GET | 项目成员按名称分页查询站点 |
 | /api/v1/projects/{projectID}/sites/{siteName}/versions | GET | 项目成员分页查询指定站点的版本摘要 |
