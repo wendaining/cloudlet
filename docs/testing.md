@@ -8,7 +8,7 @@
 | npm run lint:config | JSON、YAML、Issue 表单与 Actions 约定 |
 | npm run lint:tooling | 脚本语法、ShellCheck、配置文件与真实端口检查 |
 | make test | Go race 测试、真实 HTTP、Gateway 转发与服务停止 |
-| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行、管理 API 容器创建、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、只读卷共享、Docker 事件观测与断线对账、异常退出恢复预算以及容器日志读取与跟随，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除 |
+| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行、管理 API 容器创建、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、只读卷共享、Docker 事件观测与断线对账、异常退出恢复预算以及容器日志读取与跟随，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除、取消尚未就绪的启动与清理确认 |
 | make web-check | TypeScript、ESLint、Prettier、Vite 构建与接口生成一致性 |
 | make dev-check | 真实本机进程、数据库、热重载、完整停止、多实例与失败清理 |
 | make test-e2e | 真实 Chromium 在桌面和手机尺寸下完成登录、刷新和退出 |
@@ -91,6 +91,18 @@ go test -count=1 -tags=integration -run '^TestAdapterReadOnlyVolume$' -v ./inter
 ```
 
 测试结束后清理所属容器。镜像缓存继续复用。
+
+### 容器启动取消验收
+
+使用真实 PostgreSQL、Docker 与管理 HTTP API 验证取消尚未就绪的容器启动。测试镜像先等待 30 秒再启动 nginx，就绪期限为 30 秒。
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+go test -race -count=1 -tags=integration -run '^TestContainerStartCancellationHTTP$' -v ./internal/containerpublish
+```
+
+用例在创建请求等待就绪期间从项目操作列表取得进行中的 `container.create:slow`，等待真实 Docker 容器创建且容量已预留后调用取消接口。核对取消返回 200、取消 Operation 成功、目标 Operation 为 `failed`、容器与执行为 `failed` 且失败原因包含“取消”；创建请求返回 409，Docker 容器已删除，项目容量占用归零，项目路由未登记且公开域名返回 404。用例还验证同一幂等键重复取消返回相同结果、取消已经成功创建的容器返回活动状态、取消停止等其他操作返回 409、查看者 403、非成员和其他项目 404、未登录 401、缺少幂等键与非法操作标识 400 或 404。单元测试覆盖参数校验、取消目标解析、在途取消表的登记与待处理标记、失败原因替换和轮询超时路径。
 
 ### Docker 事件与状态对账
 

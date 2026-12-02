@@ -88,6 +88,8 @@ func (h *handler) CreateContainer(c *gin.Context, projectID string, params apige
 			errors.Is(err, executions.ErrExecutionConflict),
 			errors.Is(err, containers.ErrNotOwned):
 			c.JSON(http.StatusConflict, apigen.Error{Message: err.Error()})
+		case errors.Is(err, containerpublish.ErrStartCanceled):
+			c.JSON(http.StatusConflict, apigen.Error{Message: containerpublish.ErrStartCanceled.Error()})
 		case errors.Is(err, capacity.ErrInsufficientCapacity):
 			if result.Container.ID == uuid.Nil {
 				h.failure(c, err)

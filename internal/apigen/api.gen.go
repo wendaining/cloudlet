@@ -296,6 +296,18 @@ type BrowserSessionPage struct {
 // BrowserSessionStatus defines model for BrowserSessionStatus.
 type BrowserSessionStatus string
 
+// CancelContainerStartResult defines model for CancelContainerStartResult.
+type CancelContainerStartResult struct {
+	// Container 容器创建已登记执行时返回的容器当前状态；创建尚未写入执行记录时省略。
+	Container *Container `json:"container,omitempty"`
+
+	// Operation 本次取消请求登记的操作。
+	Operation Operation `json:"operation"`
+
+	// Target 被取消的容器创建操作，已处于终态。
+	Target Operation `json:"target"`
+}
+
 // CaptureBrowserDownloadRequest defines model for CaptureBrowserDownloadRequest.
 type CaptureBrowserDownloadRequest struct {
 	// Selector 触发下载的主框架控件的 CSS 选择器
@@ -919,6 +931,11 @@ type StopContainerParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// CancelContainerStartParams defines parameters for CancelContainerStart.
+type CancelContainerStartParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
 // ListStaticSitesParams defines parameters for ListStaticSites.
 type ListStaticSitesParams struct {
 	Limit *StaticSitePageLimit `form:"limit,omitempty" json:"limit,omitempty"`
@@ -1303,6 +1320,11 @@ type ClientInterface interface {
 
 	// ListProjectOperations performs a GET /api/v1/projects/{projectID}/operations (the `ListProjectOperations` operationId) request.
 	ListProjectOperations(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CancelContainerStart performs a POST /api/v1/projects/{projectID}/operations/{operationID}/cancel (the `CancelContainerStart` operationId) request.
+	//
+	// 所有者或开发者取消尚未就绪的容器启动操作。请求先登记取消操作，再向创建中的容器启动发出取消信号，并等待目标操作进入终态。目标已终态时返回当前结果；其他动作返回 409。等待超过 60 秒返回 504。.
+	CancelContainerStart(ctx context.Context, projectID string, operationID string, params *CancelContainerStartParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreatePostgresBindingWithBody performs a POST /api/v1/projects/{projectID}/postgres-bindings (the `CreatePostgresBinding` operationId) request,
 	// with any type of body and a specified content type.
@@ -2218,6 +2240,21 @@ func (c *Client) RemoveProjectMember(ctx context.Context, projectID string, user
 // ListProjectOperations performs a GET /api/v1/projects/{projectID}/operations (the `ListProjectOperations` operationId) request.
 func (c *Client) ListProjectOperations(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListProjectOperationsRequest(c.Server, projectID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CancelContainerStart performs a POST /api/v1/projects/{projectID}/operations/{operationID}/cancel (the `CancelContainerStart` operationId) request.
+//
+// 所有者或开发者取消尚未就绪的容器启动操作。请求先登记取消操作，再向创建中的容器启动发出取消信号，并等待目标操作进入终态。目标已终态时返回当前结果；其他动作返回 409。等待超过 60 秒返回 504。.
+func (c *Client) CancelContainerStart(ctx context.Context, projectID string, operationID string, params *CancelContainerStartParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelContainerStartRequest(c.Server, projectID, operationID, params)
 	if err != nil {
 		return nil, err
 	}
@@ -4634,6 +4671,60 @@ func NewListProjectOperationsRequest(server string, projectID string) (*http.Req
 	return req, nil
 }
 
+// NewCancelContainerStartRequest constructs an http.Request for the CancelContainerStart method
+func NewCancelContainerStartRequest(server string, projectID string, operationID string, params *CancelContainerStartParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "operationID", operationID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/operations/%s/cancel", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewCreatePostgresBindingRequest calls the generic CreatePostgresBinding builder with application/json body
 func NewCreatePostgresBindingRequest(server string, projectID string, body CreatePostgresBindingJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -6260,6 +6351,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListProjectOperationsWithResponse(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*ListProjectOperationsResponse, error)
+
+	// CancelContainerStartWithResponse performs a POST /api/v1/projects/{projectID}/operations/{operationID}/cancel (the `CancelContainerStart` operationId) request.
+	//
+	// 所有者或开发者取消尚未就绪的容器启动操作。请求先登记取消操作，再向创建中的容器启动发出取消信号，并等待目标操作进入终态。目标已终态时返回当前结果；其他动作返回 409。等待超过 60 秒返回 504。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CancelContainerStartWithResponse(ctx context.Context, projectID string, operationID string, params *CancelContainerStartParams, reqEditors ...RequestEditorFn) (*CancelContainerStartResponse, error)
 
 	// CreatePostgresBindingWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/postgres-bindings (the `CreatePostgresBinding` operationId) request,
 	// with any type of body and a specified content type.
@@ -8973,6 +9071,103 @@ func (r ListProjectOperationsResponse) ContentType() string {
 	return ""
 }
 
+type CancelContainerStartResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *CancelContainerStartResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSON504 the response for an HTTP 504 `application/json` response
+	JSON504 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CancelContainerStartResponse) GetJSON200() *CancelContainerStartResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CancelContainerStartResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CancelContainerStartResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CancelContainerStartResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CancelContainerStartResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CancelContainerStartResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CancelContainerStartResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSON504 returns the response for an HTTP 504 `application/json` response
+func (r CancelContainerStartResponse) GetJSON504() *Error {
+	return r.JSON504
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CancelContainerStartResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CancelContainerStartResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CancelContainerStartResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CancelContainerStartResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CancelContainerStartResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type CreatePostgresBindingResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11675,6 +11870,19 @@ func (c *ClientWithResponses) ListProjectOperationsWithResponse(ctx context.Cont
 	return ParseListProjectOperationsResponse(rsp)
 }
 
+// CancelContainerStartWithResponse performs a POST /api/v1/projects/{projectID}/operations/{operationID}/cancel (the `CancelContainerStart` operationId) request.
+//
+// 所有者或开发者取消尚未就绪的容器启动操作。请求先登记取消操作，再向创建中的容器启动发出取消信号，并等待目标操作进入终态。目标已终态时返回当前结果；其他动作返回 409。等待超过 60 秒返回 504。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CancelContainerStartWithResponse(ctx context.Context, projectID string, operationID string, params *CancelContainerStartParams, reqEditors ...RequestEditorFn) (*CancelContainerStartResponse, error) {
+	rsp, err := c.CancelContainerStart(ctx, projectID, operationID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelContainerStartResponse(rsp)
+}
+
 // CreatePostgresBindingWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/postgres-bindings (the `CreatePostgresBinding` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -14077,6 +14285,88 @@ func ParseListProjectOperationsResponse(rsp *http.Response) (*ListProjectOperati
 	return response, nil
 }
 
+// ParseCancelContainerStartResponse parses an HTTP response from a CancelContainerStartWithResponse call
+func ParseCancelContainerStartResponse(rsp *http.Response) (*CancelContainerStartResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CancelContainerStartResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CancelContainerStartResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseCreatePostgresBindingResponse parses an HTTP response from a CreatePostgresBindingWithResponse call
 func ParseCreatePostgresBindingResponse(rsp *http.Response) (*CreatePostgresBindingResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -15958,6 +16248,9 @@ type ServerInterface interface {
 	// (GET /api/v1/projects/{projectID}/operations)
 	ListProjectOperations(c *gin.Context, projectID string)
 
+	// (POST /api/v1/projects/{projectID}/operations/{operationID}/cancel)
+	CancelContainerStart(c *gin.Context, projectID string, operationID string, params CancelContainerStartParams)
+
 	// (POST /api/v1/projects/{projectID}/postgres-bindings)
 	CreatePostgresBinding(c *gin.Context, projectID string)
 
@@ -17387,6 +17680,67 @@ func (siw *ServerInterfaceWrapper) ListProjectOperations(c *gin.Context) {
 	siw.Handler.ListProjectOperations(c, projectID)
 }
 
+// CancelContainerStart operation middleware
+func (siw *ServerInterfaceWrapper) CancelContainerStart(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationID" -------------
+	var operationID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationID", c.Param("operationID"), &operationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CancelContainerStartParams
+
+	headers := c.Request.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandler(c, fmt.Errorf("Expected one value for Idempotency-Key, got %d", n), http.StatusBadRequest)
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter Idempotency-Key: %w", err), http.StatusBadRequest)
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		siw.ErrorHandler(c, fmt.Errorf("Header parameter Idempotency-Key is required, but not found"), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CancelContainerStart(c, projectID, operationID, params)
+}
+
 // CreatePostgresBinding operation middleware
 func (siw *ServerInterfaceWrapper) CreatePostgresBinding(c *gin.Context) {
 
@@ -18383,6 +18737,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/projects", wrapper.ListProjects)
 	router.POST(options.BaseURL+"/api/v1/projects", wrapper.CreateProject)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/operations", wrapper.ListProjectOperations)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/operations/:operationID/cancel", wrapper.CancelContainerStart)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID", wrapper.GetProject)
 	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID", wrapper.RenameProject)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/capacity", wrapper.GetProjectCapacity)
