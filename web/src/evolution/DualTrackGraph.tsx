@@ -374,7 +374,7 @@ export function DualTrackGraph({ detail }: Props) {
               </Descriptions.Item>
               <Descriptions.Item label="变更文件">
                 {activeCommit.diff_files.length > 0 ? (
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     {activeCommit.diff_files.map((f) => (
                       <div key={f.path} className={styles.mono}>
                         {f.path}{' '}
@@ -393,7 +393,7 @@ export function DualTrackGraph({ detail }: Props) {
               </Descriptions.Item>
               {activeCommit.latest_verification ? (
                 <Descriptions.Item label="隔离验证">
-                  <Space direction="vertical" style={{ width: '100%' }}>
+                  <Space orientation="vertical" style={{ width: '100%' }}>
                     <div>
                       {verificationTag(activeCommit)}{' '}
                       <Typography.Text code>

@@ -254,8 +254,14 @@ test("MCP 直连写入双轨演化 DAG 并在独立前端页面联动展示与�
       },
     });
 
-    await page.getByRole("link", { name: "功能演化拆解" }).click();
-    await expect(page).toHaveURL(new RegExp(`/projects/${projectID}/evolution$`));
+    const evoSection = page.getByTestId("evolution-section");
+    await expect(evoSection).toBeVisible();
+    await evoSection.getByRole("button", { name: "刷新" }).click();
+    await expect(evoSection).toContainText("MCP 路由演化拆解");
+    await evoSection.getByRole("link", { name: "MCP 路由演化拆解" }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/projects/${projectID}/evolution\\?run=${runID}$`),
+    );
 
     await expect(page.getByTestId("evolution-run-meta")).toContainText("MCP");
     await expect(page.getByTestId("dual-track-graph")).toBeVisible();

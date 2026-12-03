@@ -24,6 +24,7 @@ import styles from './app.module.css';
 import { BrowserSession } from './BrowserSession';
 import { OperationList } from './OperationList';
 import { StaticSiteList } from './StaticSiteList';
+import { EvolutionSection } from './evolution/EvolutionSection';
 
 type RenameProjectValues = {
   name: string;
@@ -140,14 +141,7 @@ export function ProjectDetail() {
       />
       <Card
         title={currentProject.name}
-        extra={
-          <Space>
-            <Link to={`/projects/${currentProject.id}/evolution`}>
-              功能演化拆解
-            </Link>
-            <Link to="/projects">返回项目列表</Link>
-          </Space>
-        }
+        extra={<Link to="/projects">返回项目列表</Link>}
         className={styles.section}
       >
         <Descriptions column={1}>
@@ -232,6 +226,12 @@ export function ProjectDetail() {
         />
       ) : null}
       <StaticSiteList
+        projectID={query.data.id}
+        accountID={account.data?.user.id}
+        sessionPending={account.isPending}
+        sessionError={account.error}
+      />
+      <EvolutionSection
         projectID={query.data.id}
         accountID={account.data?.user.id}
         sessionPending={account.isPending}

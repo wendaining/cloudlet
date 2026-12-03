@@ -13,7 +13,7 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { project, projectMembers, session } from '../client';
 import {
@@ -45,7 +45,9 @@ export function EvolutionPage() {
   const { projectID } = useParams<{ projectID: string }>();
   const cache = useQueryClient();
   const [form] = Form.useForm<CreateFormValues>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [selectedRunID, setSelectedRunID] = useState<string | null>(null);
+  const queryRunID = searchParams.get('run');
   const [createOpen, setCreateOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -80,7 +82,13 @@ export function EvolutionPage() {
     enabled: Boolean(accountID && projectID && projectQuery.data),
   });
 
-  const effectiveRunID = selectedRunID ?? runsQuery.data?.[0]?.id ?? null;
+  const runs = runsQuery.data ?? [];
+  const validQueryRunID =
+    queryRunID && (runs.length === 0 || runs.some((r) => r.id === queryRunID))
+      ? queryRunID
+      : null;
+  const effectiveRunID =
+    selectedRunID ?? validQueryRunID ?? runs[0]?.id ?? null;
 
   const detailQuery = useQuery({
     queryKey: ['evolution-run-detail', accountID, projectID, effectiveRunID],
@@ -104,6 +112,7 @@ export function EvolutionPage() {
     },
     onSuccess: async (created: EvolutionRunSummary) => {
       setSelectedRunID(created.id);
+      setSearchParams({ run: created.id }, { replace: true });
       setCreateOpen(false);
       form.resetFields();
       await cache.invalidateQueries({
@@ -186,8 +195,11 @@ export function EvolutionPage() {
             style={{ minWidth: 300 }}
             placeholder="选择演化任务"
             value={effectiveRunID ?? undefined}
-            onChange={(val) => setSelectedRunID(val)}
-            options={(runsQuery.data ?? []).map((r) => ({
+            onChange={(val) => {
+              setSelectedRunID(val);
+              setSearchParams({ run: val }, { replace: true });
+            }}
+            options={runs.map((r) => ({
               value: r.id,
               label: `${r.title} (${sourceLabel(r.source)} · ${r.stage_count}/${r.commit_count})`,
             }))}
@@ -275,7 +287,7 @@ export function EvolutionPage() {
           </Button>,
         ]}
       >
-        <Space direction="vertical" style={{ width: '100%' }}>
+        <Space orientation="vertical" style={{ width: '100%' }}>
           <Typography.Paragraph style={{ marginBottom: 4 }}>
             本地 Agent 连接 Cloudlet{' '}
             <Typography.Text code>/mcp</Typography.Text> 后可直接调用{' '}
