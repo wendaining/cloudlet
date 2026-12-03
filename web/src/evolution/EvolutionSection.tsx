@@ -1,14 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import {
-  Alert,
-  Button,
-  Card,
-  Empty,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from 'antd';
+import { Alert, Button, Card, Space, Table, Tag, Typography } from 'antd';
 import type { TableProps } from 'antd';
 import { Link } from 'react-router';
 import styles from '../app.module.css';
@@ -44,7 +35,10 @@ export function EvolutionSection({
     enabled: Boolean(accountID),
   });
 
-  const runs = runsQuery.data ?? [];
+  const runs = [...(runsQuery.data ?? [])].sort(
+    (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
+  );
+  const latestRun = runs[0];
 
   const columns: TableProps<EvolutionRunSummary>['columns'] = [
     {
@@ -61,6 +55,7 @@ export function EvolutionSection({
       title: '来源',
       dataIndex: 'source',
       key: 'source',
+      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (source: string) => (
         <Tag color={source === 'mcp' ? 'geekblue' : 'default'}>
           {sourceLabel(source)}
@@ -71,6 +66,7 @@ export function EvolutionSection({
       title: '状态',
       dataIndex: 'status',
       key: 'status',
+      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (status: string) => (
         <Tag
           color={
@@ -88,6 +84,7 @@ export function EvolutionSection({
     {
       title: '规模',
       key: 'scale',
+      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, row) => `${row.stage_count} 阶段 · ${row.commit_count} 提交`,
     },
     {
@@ -95,13 +92,24 @@ export function EvolutionSection({
       dataIndex: 'repo_url',
       key: 'repo_url',
       render: (repoURL: string) => (
-        <Typography.Text code>{repoURL}</Typography.Text>
+        <Typography.Text
+          code
+          ellipsis={{ tooltip: repoURL }}
+          style={{
+            maxWidth: 260,
+            display: 'inline-block',
+            verticalAlign: 'bottom',
+          }}
+        >
+          {repoURL}
+        </Typography.Text>
       ),
     },
     {
       title: '更新时间',
       dataIndex: 'updated_at',
       key: 'updated_at',
+      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: timestamp,
     },
   ];
@@ -156,21 +164,38 @@ export function EvolutionSection({
             <Button onClick={() => void runsQuery.refetch()}>重新加载</Button>
           }
         />
-      ) : runs.length > 0 ? (
+      ) : (
         <Table<EvolutionRunSummary>
           size="small"
           columns={columns}
-          dataSource={runs}
+          dataSource={latestRun ? [latestRun] : []}
           rowKey="id"
           pagination={false}
           scroll={{ x: true }}
+          locale={{
+            emptyText: (
+              <Typography.Text type="secondary">暂无演化记录</Typography.Text>
+            ),
+          }}
+          summary={
+            latestRun
+              ? () => (
+                  <Table.Summary.Row>
+                    <Table.Summary.Cell
+                      index={0}
+                      colSpan={columns.length}
+                      align="center"
+                    >
+                      <Link to={`/projects/${projectID}/evolution`}>
+                        …… 更多
+                        {runs.length > 1 ? `（共 ${runs.length} 条）` : ''}
+                      </Link>
+                    </Table.Summary.Cell>
+                  </Table.Summary.Row>
+                )
+              : undefined
+          }
         />
-      ) : (
-        <Empty description="暂无演化记录">
-          <Link to={`/projects/${projectID}/evolution`}>
-            新建任务或查看 MCP 指引
-          </Link>
-        </Empty>
       )}
     </Card>
   );
