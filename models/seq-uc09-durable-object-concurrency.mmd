@@ -1,0 +1,25 @@
+sequenceDiagram
+    autonumber
+    actor A as 客户端A
+    actor B as 客户端B
+    participant API as 管理API
+    participant W as Worker
+    participant O as DO 对象
+    participant S as 持久化存储
+
+    par 客户端A并发增量
+        A->>API: increment(counter)
+        API->>W: 转发请求
+        W->>O: increment(counter)
+    and 客户端B并发增量
+        B->>API: increment(counter)
+        API->>W: 转发请求
+        W->>O: increment(counter)
+    end
+    O->>S: 串行提交对象事务
+    S-->>O: 已提交计数
+    O-->>W: 最终计数
+    W-->>API: 业务响应
+    API-->>A: 成功
+    API-->>B: 成功
+    note over O: 最终计数等于成功请求数，其他对象与项目状态保持不变

@@ -1,0 +1,34 @@
+sequenceDiagram
+    autonumber
+    actor D as 开发者
+    participant API as 管理API
+    participant O as 操作记录
+    participant A as 产物存储
+    participant C as 容量服务
+    participant W as workerd
+    participant R as 路由服务
+    participant G as Gateway
+    actor U as 应用调用方
+
+    D->>API: POST 部署模块、绑定与兼容配置
+    API->>O: 按幂等键登记操作
+    API->>A: 保存模块与部署清单
+    API->>API: 校验绑定、运行时能力与资源预算
+    API->>C: 预留 CPU、内存与实例
+    C-->>API: 预留成功
+    API->>W: 启动预检与候选执行
+    W-->>API: 真实端点就绪
+    API->>R: 事务写入活动版本与项目路由
+    R->>G: 应用路由快照
+    G-->>R: 快照生效
+    API->>O: 操作成功
+    API-->>D: 部署标识与操作标识
+    U->>G: GET 项目域名
+    G->>W: 转发请求
+    W-->>G: Worker 响应
+    G-->>U: 返回响应
+    alt 预检或就绪失败
+        W-->>API: 失败原因
+        API->>O: 操作失败
+        API-->>D: 失败操作与原版本保持活动
+    end

@@ -1,0 +1,22 @@
+sequenceDiagram
+    autonumber
+    actor D as 开发者
+    participant API as 管理API
+    participant O as 操作记录
+    participant C as 容量服务
+    participant K as Docker
+    participant B as Chromium与Playwright
+
+    D->>API: 创建浏览器会话
+    API->>O: 按幂等键登记操作
+    API->>C: 预留浏览器容量
+    C-->>API: 预留成功
+    API->>K: 启动会话容器并设置绝对期限
+    K->>B: 启动 Chromium 与会话页面
+    B-->>API: readyz 就绪
+    API-->>D: 会话地址与期限
+    D->>API: POST /navigate
+    API->>B: 打开 HTTP 或 HTTPS 页面
+    B-->>API: 最终地址与标题
+    API-->>D: 页面结果
+    note over B: 导航超时返回 504，会话关闭后页面不可继续使用

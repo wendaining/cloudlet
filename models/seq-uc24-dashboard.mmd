@@ -1,0 +1,22 @@
+sequenceDiagram
+    autonumber
+    actor M as 项目成员
+    participant UI as 管理界面
+    participant API as 管理API
+    participant D as 元数据存储
+    participant K as Docker
+    participant O as 操作记录
+
+    M->>UI: 打开资源页面
+    UI->>API: 读取资源详情
+    API->>D: 读取活动版本与目标状态
+    D-->>API: 活动版本与目标状态
+    API->>O: 读取最近操作
+    O-->>API: 最近操作与结果
+    API->>K: 观测实际执行状态
+    K-->>API: 运行、停止或缺失
+    API-->>UI: 四类字段分别返回
+    UI-->>M: 显示活动版本、目标状态、实际状态与最近操作
+    alt 目标状态与实际状态不一致
+        UI-->>M: 同时显示两类状态与差异
+    end

@@ -1,0 +1,207 @@
+classDiagram
+    direction TB
+
+    class User["用户账号"] {
+        +string accountID
+        +string email
+        +bool enabled
+        +login(credential) Session
+        +logout() void
+    }
+
+    class Session["登录会话"] {
+        +string sessionID
+        +string accountID
+        +datetime expiresAt
+        +validate() bool
+    }
+
+    class Project["项目"] {
+        +string projectID
+        +string name
+        +ProjectState state
+        +addMember(account, role) ProjectMember
+        +reserve(request) CapacityReservation
+    }
+
+    class ProjectMember["项目成员"] {
+        +Role role
+        +checkPermission(action) bool
+    }
+
+    class ProjectQuota["项目配额"] {
+        +int cpuMilli
+        +int memoryBytes
+        +int instanceLimit
+        +adjust(limits) void
+    }
+
+    class Worker["Worker"] {
+        +string workerID
+        +string name
+        +string activeDeploymentID
+        +deploy(module, bindings) Deployment
+        +activate(deployment) Operation
+    }
+
+    class Deployment["部署版本"] {
+        +string deploymentID
+        +string artifactDigest
+        +string runtimeVersion
+        +datetime compatibilityDate
+        +Binding[] bindings
+        +preflight() PreflightResult
+    }
+
+    class Artifact["产物"] {
+        +string sha256
+        +int size
+        +string mediaType
+        +open() Stream
+    }
+
+    class DurableNamespace["DO 命名空间"] {
+        +uuid namespaceID
+        +string storageID
+        +string ownerExecutionID
+        +handover(target) HandoverResult
+    }
+
+    class DurableObject["DO 对象"] {
+        +string objectID
+        +read(key) Value
+        +write(key, value) void
+        +increment(key) int
+    }
+
+    class Container["容器资源"] {
+        +string containerID
+        +string name
+        +string imageDigest
+        +int port
+        +ContainerConfig activeConfig
+        +start(config) Operation
+        +stop() Operation
+    }
+
+    class ContainerConfig["容器配置版本"] {
+        +int configVersion
+        +string imageDigest
+        +int port
+        +int cpuMilli
+        +int memoryBytes
+        +Volume[] volumes
+        +Binding[] bindings
+    }
+
+    class Volume["数据卷"] {
+        +string volumeName
+        +string mountPath
+        +bool writable
+        +string ownerExecutionID
+    }
+
+    class Execution["执行实例"] {
+        +string executionID
+        +int generation
+        +string dockerID
+        +ExecutionState state
+        +observe() Observation
+    }
+
+    class BrowserSession["浏览器会话"] {
+        +string sessionID
+        +datetime expiresAt
+        +string endpoint
+        +navigate(url) PageResult
+        +screenshot() Artifact
+        +close() void
+    }
+
+    class BrowserPage["浏览器页面"] {
+        +string pageID
+        +string url
+        +string title
+        +close() void
+    }
+
+    class SecretVersion["凭据版本"] {
+        +string secretName
+        +int version
+        +string ciphertext
+        +decrypt(scope) string
+    }
+
+    class Operation["操作记录"] {
+        +string operationID
+        +string action
+        +string idempotencyKey
+        +OperationStage stage
+        +OperationResult result
+        +advance(stage, result) void
+    }
+
+    class Route["项目路由"] {
+        +string host
+        +string pathPrefix
+        +string target
+        +string projectID
+    }
+
+    class Gateway["Gateway"] {
+        +RouteSnapshot snapshot
+        +replaceRoutes(routes) void
+        +forward(request) Response
+    }
+
+    class CapacityReservation["容量预留"] {
+        +string executionID
+        +int cpuMilli
+        +int memoryBytes
+        +reserve() void
+        +release() void
+    }
+
+    class WebhookSubscription["Webhook 订阅"] {
+        +string endpointURL
+        +string signingKeyID
+        +bool enabled
+    }
+
+    class WebhookEvent["Webhook 事件"] {
+        +string eventID
+        +string signature
+        +datetime occurredAt
+        +deliver() DeliveryResult
+    }
+
+    User "1" -- "0..*" Session : 建立
+    User "1" -- "0..*" ProjectMember : 参与
+    Project "1" *-- "0..*" ProjectMember : 授权
+    Project "1" *-- "0..*" Worker : 拥有
+    Project "1" *-- "0..*" Container : 拥有
+    Project "1" *-- "0..*" BrowserSession : 拥有
+    Project "1" *-- "0..*" Operation : 记录
+    Project "1" *-- "0..*" Route : 发布
+    Project "1" *-- "0..1" ProjectQuota : 限制
+    Project "1" *-- "0..*" CapacityReservation : 占用
+    Project "1" *-- "0..*" WebhookSubscription : 配置
+    Project "1" *-- "0..*" SecretVersion : 保存
+    Worker "1" *-- "0..*" Deployment : 版本
+    Worker "1" *-- "0..*" DurableNamespace : 声明
+    Deployment "0..*" --> "1" Artifact : 引用
+    Deployment "0..*" --> "0..*" SecretVersion : 固定版本
+    DurableNamespace "1" *-- "0..*" DurableObject : 承载
+    Container "1" *-- "0..*" ContainerConfig : 配置
+    Container "1" *-- "0..*" Execution : 执行
+    Container "1" *-- "0..*" Volume : 声明
+    ContainerConfig "1" --> "0..*" Volume : 挂载
+    Volume "0..1" -- "0..1" Execution : 写者
+    BrowserSession "1" -- "1" Execution : 运行于
+    BrowserSession "1" *-- "0..*" BrowserPage : 打开
+    BrowserSession "1" *-- "0..*" Artifact : 产出
+    Execution "1" -- "0..1" CapacityReservation : 占用
+    Operation "1" --> "0..1" Execution : 观测
+    Operation "0..*" --> "0..1" WebhookEvent : 触发
+    Route "0..*" -- "1" Gateway : 加载
+    Gateway ..> Route : 读取快照

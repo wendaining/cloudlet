@@ -1,0 +1,28 @@
+sequenceDiagram
+    autonumber
+    actor O as 所有者
+    actor D as 开发者
+    actor V as 观察者
+    participant API as 管理API
+    participant P as 项目存储
+    participant A as 账号存储
+
+    O->>API: POST /projects/{id}/members
+    API->>P: 校验所有者身份
+    P-->>API: 所有者角色
+    API->>A: 按邮箱读取已有账号
+    alt 账号存在且请求者为所有者
+        A-->>API: 账号标识
+        API->>P: 保存成员角色
+        API-->>O: 201 成员与角色
+    else 账号不存在
+        API-->>O: 404
+    end
+    D->>API: 修改成员角色
+    API->>P: 校验角色
+    API-->>D: 403 并保持原权限
+    V->>API: 读取成员列表
+    API->>P: 校验成员关系
+    API-->>V: 200 成员列表
+    D->>API: 读取其他项目
+    API-->>D: 404 且不返回项目详情

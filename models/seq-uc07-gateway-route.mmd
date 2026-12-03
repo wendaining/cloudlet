@@ -1,0 +1,20 @@
+sequenceDiagram
+    autonumber
+    actor U as 应用调用方
+    participant G as Gateway
+    participant S as 路由快照
+    participant P as 应用上游
+
+    U->>G: 请求域名与路径
+    G->>S: 按域名与最长路径前缀匹配
+    alt 找到路由
+        S-->>G: 上游地址
+        G->>P: 转发方法与请求体
+        P-->>G: 状态码与响应体
+        G-->>U: 返回响应
+    else 域名不存在
+        G-->>U: 404
+    else 上游不可达
+        G-->>U: 502
+    end
+    note over G: 每个请求使用开始转发时的路由快照

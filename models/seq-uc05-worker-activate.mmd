@@ -1,0 +1,29 @@
+sequenceDiagram
+    autonumber
+    actor D as 开发者
+    participant API as 管理API
+    participant O as 操作记录
+    participant W as Worker存储
+    participant R as 路由服务
+    participant G as Gateway
+
+    D->>API: 激活候选版本 B
+    API->>O: 按幂等键登记激活操作
+    API->>W: 读取版本 B 就绪状态与当前活动版本 A
+    alt 版本 B 已就绪且发布序号匹配
+        W-->>API: 允许激活
+        API->>R: 事务切换活动版本与路由目标
+        R->>G: 应用路由快照
+        G-->>R: 快照生效
+        API->>O: 操作成功
+        API-->>D: 返回激活操作
+    else 版本 B 未就绪
+        API-->>D: 409 并保留版本 A
+    else 发布序号已变化
+        API-->>D: 409 并提示重新查询
+    end
+    D->>API: 重复激活版本 B
+    API->>O: 命中相同幂等键
+    O-->>API: 原激活操作
+    API-->>D: 返回相同结果
+    note over G: 域名保持不变，新请求使用版本 B

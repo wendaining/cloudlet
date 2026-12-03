@@ -1,0 +1,28 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant UI as 管理界面
+    participant API as 管理API
+    participant DB as 账号与项目存储
+    participant S as 会话存储
+
+    U->>UI: 提交账号与密码
+    UI->>API: POST /api/v1/auth/login
+    API->>DB: 读取账号并校验密码
+    alt 凭据有效
+        DB-->>API: 账号与项目成员关系
+        API->>S: 建立 HttpOnly 会话
+        API-->>UI: 200 与 Set-Cookie
+        UI-->>U: 进入项目列表
+    else 凭据无效
+        API-->>UI: 401
+        UI-->>U: 显示登录失败
+    end
+    U->>UI: 刷新页面
+    UI->>API: GET /api/v1/auth/session
+    API->>S: 校验会话
+    S-->>API: 账号标识
+    API->>DB: 读取可见项目
+    DB-->>API: 项目与角色
+    API-->>UI: 账号与可见项目
+    UI-->>U: 恢复登录状态
