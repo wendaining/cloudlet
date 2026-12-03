@@ -2253,10 +2253,6 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/EvolutionRunSummary'
-        '401':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
     post:
@@ -2283,16 +2279,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EvolutionRunSummary'
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-        '503':
-          $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/evolutions/{runID}:
@@ -2319,10 +2305,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EvolutionRunDetail'
-        '401':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
     delete:
@@ -2344,172 +2326,6 @@ paths:
       responses:
         '204':
           description: 演化任务已删除
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-        default:
-          $ref: '#/components/responses/Error'
-  /api/v1/projects/{projectID}/evolutions/{runID}/history:
-    post:
-      operationId: searchEvolutionHistory
-      description: 在受控 Git 镜像中检索提交历史与变更统计。
-      security:
-        - SessionCookie: []
-      parameters:
-        - name: projectID
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: runID
-          in: path
-          required: true
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/QueryEvolutionHistoryRequest'
-      responses:
-        '200':
-          description: 匹配的提交历史记录
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/EvolutionHistoryEntry'
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-        default:
-          $ref: '#/components/responses/Error'
-  /api/v1/projects/{projectID}/evolutions/{runID}/checkouts:
-    post:
-      operationId: checkoutEvolutionCommit
-      description: 为指定 commit 创建隔离 git worktree。
-      security:
-        - SessionCookie: []
-      parameters:
-        - name: projectID
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: runID
-          in: path
-          required: true
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CheckoutEvolutionCommitRequest'
-      responses:
-        '200':
-          description: 隔离工作区已就绪
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EvolutionCheckout'
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-        default:
-          $ref: '#/components/responses/Error'
-  /api/v1/projects/{projectID}/evolutions/{runID}/inspect:
-    post:
-      operationId: inspectEvolutionCommit
-      description: 查看指定 commit 隔离工作区中的文件列表、文件内容或与基线提交的 diff。
-      security:
-        - SessionCookie: []
-      parameters:
-        - name: projectID
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: runID
-          in: path
-          required: true
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/InspectEvolutionCommitRequest'
-      responses:
-        '200':
-          description: 隔离检出查看结果
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EvolutionInspectResult'
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-        default:
-          $ref: '#/components/responses/Error'
-  /api/v1/projects/{projectID}/evolutions/{runID}/verify:
-    post:
-      operationId: verifyEvolutionCommit
-      description: 在指定 commit 的隔离工作区中执行验证命令并保存真实输出。
-      security:
-        - SessionCookie: []
-      parameters:
-        - name: projectID
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: runID
-          in: path
-          required: true
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/VerifyEvolutionCommitRequest'
-      responses:
-        '200':
-          description: 验证执行完成
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EvolutionVerification'
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/evolutions/{runID}/graph:
@@ -2542,20 +2358,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EvolutionRunDetail'
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
-  /api/v1/projects/{projectID}/evolutions/{runID}/cleanup:
+  /api/v1/projects/{projectID}/evolutions/{runID}/actions:
     post:
-      operationId: cleanupEvolutionCheckouts
-      description: 清理任务关联的全部活跃隔离 git worktree。
+      operationId: runEvolutionAction
+      description: 执行演化探查与隔离操作（history、checkout、inspect、verify、cleanup）。
       security:
         - SessionCookie: []
       parameters:
@@ -2569,19 +2377,19 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvolutionActionRequest'
       responses:
         '200':
-          description: 临时检出已清理
+          description: 操作执行结果
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EvolutionCleanupResult'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
+                $ref: '#/components/schemas/EvolutionActionResult'
         default:
           $ref: '#/components/responses/Error'
 components:
@@ -3896,385 +3704,177 @@ components:
       type: object
       required: [ path, insertions, deletions ]
       properties:
-        path:
-          type: string
-        insertions:
-          type: integer
-        deletions:
-          type: integer
+        path: { type: string }
+        insertions: { type: integer }
+        deletions: { type: integer }
     EvolutionRunSummary:
       type: object
-      required:
-        - id
-        - project_id
-        - title
-        - repo_url
-        - feature_query
-        - default_verify_command
-        - source
-        - status
-        - summary
-        - mirror_ready
-        - stage_count
-        - commit_count
-        - active_checkout_count
-        - created_by
-        - created_at
-        - updated_at
+      required: [ id, project_id, title, repo_url, feature_query, default_verify_command, source, status, summary, mirror_ready, stage_count, commit_count, active_checkout_count, created_by, created_at, updated_at ]
       properties:
-        id:
-          type: string
-          format: uuid
-        project_id:
-          type: string
-          format: uuid
-        title:
-          type: string
-        repo_url:
-          type: string
-        feature_query:
-          type: string
-        default_verify_command:
-          type: array
-          items:
-            type: string
-        source:
-          type: string
-          enum: [ web, mcp, api ]
-        status:
-          type: string
-          description: 任务状态（pending、in_progress、ready、failed）
-        summary:
-          type: string
-        mirror_ready:
-          type: boolean
-        stage_count:
-          type: integer
-        commit_count:
-          type: integer
-        active_checkout_count:
-          type: integer
-        created_by:
-          type: string
-          format: uuid
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        title: { type: string }
+        repo_url: { type: string }
+        feature_query: { type: string }
+        default_verify_command: { type: array, items: { type: string } }
+        source: { type: string, description: "web | mcp | api" }
+        status: { type: string, description: "pending | in_progress | ready | failed" }
+        summary: { type: string }
+        mirror_ready: { type: boolean }
+        stage_count: { type: integer }
+        commit_count: { type: integer }
+        active_checkout_count: { type: integer }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     EvolutionStage:
       type: object
       required: [ id, project_id, run_id, stage_key, ordinal, title, summary, goal ]
       properties:
-        id:
-          type: string
-          format: uuid
-        project_id:
-          type: string
-          format: uuid
-        run_id:
-          type: string
-          format: uuid
-        stage_key:
-          type: string
-        ordinal:
-          type: integer
-        title:
-          type: string
-        summary:
-          type: string
-        goal:
-          type: string
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        run_id: { type: string, format: uuid }
+        stage_key: { type: string }
+        ordinal: { type: integer }
+        title: { type: string }
+        summary: { type: string }
+        goal: { type: string }
     EvolutionVerification:
       type: object
       required: [ id, project_id, run_id, commit_sha, command, status, exit_code, duration_ms, output, truncated, created_at ]
       properties:
-        id:
-          type: string
-          format: uuid
-        project_id:
-          type: string
-          format: uuid
-        run_id:
-          type: string
-          format: uuid
-        commit_sha:
-          type: string
-        command:
-          type: array
-          items:
-            type: string
-        status:
-          type: string
-          enum: [ passed, failed, timed_out ]
-        exit_code:
-          type: integer
-        duration_ms:
-          type: integer
-          format: int64
-        output:
-          type: string
-        truncated:
-          type: boolean
-        created_at:
-          type: string
-          format: date-time
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        run_id: { type: string, format: uuid }
+        commit_sha: { type: string }
+        command: { type: array, items: { type: string } }
+        status: { type: string, description: "passed | failed | timed_out" }
+        exit_code: { type: integer }
+        duration_ms: { type: integer, format: int64 }
+        output: { type: string }
+        truncated: { type: boolean }
+        created_at: { type: string, format: date-time }
     EvolutionCommit:
       type: object
-      required:
-        - id
-        - project_id
-        - run_id
-        - ordinal
-        - commit_sha
-        - short_sha
-        - stage_key
-        - role
-        - subject
-        - author
-        - change_summary
-        - files_changed
-        - insertions
-        - deletions
-        - diff_files
+      required: [ id, project_id, run_id, ordinal, commit_sha, short_sha, stage_key, role, subject, author, change_summary, files_changed, insertions, deletions, diff_files ]
       properties:
-        id:
-          type: string
-          format: uuid
-        project_id:
-          type: string
-          format: uuid
-        run_id:
-          type: string
-          format: uuid
-        ordinal:
-          type: integer
-        commit_sha:
-          type: string
-        short_sha:
-          type: string
-        stage_key:
-          type: string
-        role:
-          type: string
-          enum: [ minimal_intro, evolution, current ]
-        subject:
-          type: string
-        author:
-          type: string
-        committed_at:
-          type: string
-          format: date-time
-        change_summary:
-          type: string
-        files_changed:
-          type: integer
-        insertions:
-          type: integer
-        deletions:
-          type: integer
-        diff_files:
-          type: array
-          items:
-            $ref: '#/components/schemas/EvolutionDiffFile'
-        latest_verification:
-          $ref: '#/components/schemas/EvolutionVerification'
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        run_id: { type: string, format: uuid }
+        ordinal: { type: integer }
+        commit_sha: { type: string }
+        short_sha: { type: string }
+        stage_key: { type: string }
+        role: { type: string, description: "minimal_intro | evolution | current" }
+        subject: { type: string }
+        author: { type: string }
+        committed_at: { type: string, format: date-time }
+        change_summary: { type: string }
+        files_changed: { type: integer }
+        insertions: { type: integer }
+        deletions: { type: integer }
+        diff_files: { type: array, items: { $ref: '#/components/schemas/EvolutionDiffFile' } }
+        latest_verification: { $ref: '#/components/schemas/EvolutionVerification' }
     EvolutionCheckout:
       type: object
       required: [ id, project_id, run_id, commit_sha, short_sha, state, created_at ]
       properties:
-        id:
-          type: string
-          format: uuid
-        project_id:
-          type: string
-          format: uuid
-        run_id:
-          type: string
-          format: uuid
-        commit_sha:
-          type: string
-        short_sha:
-          type: string
-        state:
-          type: string
-          enum: [ active, cleaned ]
-        created_at:
-          type: string
-          format: date-time
-        cleaned_at:
-          type: string
-          format: date-time
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        run_id: { type: string, format: uuid }
+        commit_sha: { type: string }
+        short_sha: { type: string }
+        state: { type: string, description: "active | cleaned" }
+        created_at: { type: string, format: date-time }
+        cleaned_at: { type: string, format: date-time }
     EvolutionRunDetail:
       type: object
       required: [ run, stages, commits, checkouts, verifications ]
       properties:
-        run:
-          $ref: '#/components/schemas/EvolutionRunSummary'
-        stages:
-          type: array
-          items:
-            $ref: '#/components/schemas/EvolutionStage'
-        commits:
-          type: array
-          items:
-            $ref: '#/components/schemas/EvolutionCommit'
-        checkouts:
-          type: array
-          items:
-            $ref: '#/components/schemas/EvolutionCheckout'
-        verifications:
-          type: array
-          items:
-            $ref: '#/components/schemas/EvolutionVerification'
+        run: { $ref: '#/components/schemas/EvolutionRunSummary' }
+        stages: { type: array, items: { $ref: '#/components/schemas/EvolutionStage' } }
+        commits: { type: array, items: { $ref: '#/components/schemas/EvolutionCommit' } }
+        checkouts: { type: array, items: { $ref: '#/components/schemas/EvolutionCheckout' } }
+        verifications: { type: array, items: { $ref: '#/components/schemas/EvolutionVerification' } }
     EvolutionHistoryEntry:
       type: object
       required: [ commit_sha, short_sha, subject, author, committed_at, files_changed, insertions, deletions ]
       properties:
-        commit_sha:
-          type: string
-        short_sha:
-          type: string
-        subject:
-          type: string
-        author:
-          type: string
-        committed_at:
-          type: string
-          format: date-time
-        files_changed:
-          type: integer
-        insertions:
-          type: integer
-        deletions:
-          type: integer
-    CreateEvolutionRunRequest:
-      type: object
-      required: [ title, repo_url ]
-      properties:
-        title:
-          type: string
-        repo_url:
-          type: string
-        feature_query:
-          type: string
-        default_verify_command:
-          type: array
-          items:
-            type: string
-        source:
-          type: string
-          enum: [ web, mcp, api ]
-    QueryEvolutionHistoryRequest:
-      type: object
-      properties:
-        query:
-          type: string
-        path_filter:
-          type: string
-        max_count:
-          type: integer
-    CheckoutEvolutionCommitRequest:
-      type: object
-      required: [ commit_ref ]
-      properties:
-        commit_ref:
-          type: string
-    InspectEvolutionCommitRequest:
-      type: object
-      required: [ commit_ref ]
-      properties:
-        commit_ref:
-          type: string
-        path:
-          type: string
-        base_ref:
-          type: string
+        commit_sha: { type: string }
+        short_sha: { type: string }
+        subject: { type: string }
+        author: { type: string }
+        committed_at: { type: string, format: date-time }
+        files_changed: { type: integer }
+        insertions: { type: integer }
+        deletions: { type: integer }
     EvolutionInspectResult:
       type: object
       required: [ commit_sha, mode, truncated ]
       properties:
-        commit_sha:
-          type: string
-        mode:
-          type: string
-          enum: [ tree, file, diff ]
-        path:
-          type: string
-        base_sha:
-          type: string
-        files:
-          type: array
-          items:
-            type: string
-        content:
-          type: string
-        truncated:
-          type: boolean
-    VerifyEvolutionCommitRequest:
+        commit_sha: { type: string }
+        mode: { type: string, description: "tree | file | diff" }
+        path: { type: string }
+        base_sha: { type: string }
+        files: { type: array, items: { type: string } }
+        content: { type: string }
+        truncated: { type: boolean }
+    CreateEvolutionRunRequest:
       type: object
-      required: [ commit_ref ]
+      required: [ title, repo_url ]
       properties:
-        commit_ref:
-          type: string
-        command:
-          type: array
-          items:
-            type: string
-        timeout_seconds:
-          type: integer
+        title: { type: string }
+        repo_url: { type: string }
+        feature_query: { type: string }
+        default_verify_command: { type: array, items: { type: string } }
+        source: { type: string, description: "web | mcp | api" }
     EvolutionStageInput:
       type: object
       required: [ stage_key, title ]
       properties:
-        stage_key:
-          type: string
-        title:
-          type: string
-        summary:
-          type: string
-        goal:
-          type: string
+        stage_key: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        goal: { type: string }
     EvolutionCommitInput:
       type: object
       required: [ commit_ref, stage_key, role ]
       properties:
-        commit_ref:
-          type: string
-        stage_key:
-          type: string
-        role:
-          type: string
-          enum: [ minimal_intro, evolution, current ]
-        change_summary:
-          type: string
+        commit_ref: { type: string }
+        stage_key: { type: string }
+        role: { type: string, description: "minimal_intro | evolution | current" }
+        change_summary: { type: string }
     SaveEvolutionGraphRequest:
       type: object
       required: [ stages, commits ]
       properties:
-        summary:
-          type: string
-        status:
-          type: string
-          description: 任务状态（in_progress、ready、failed）
-        stages:
-          type: array
-          items:
-            $ref: '#/components/schemas/EvolutionStageInput'
-        commits:
-          type: array
-          items:
-            $ref: '#/components/schemas/EvolutionCommitInput'
-    EvolutionCleanupResult:
+        summary: { type: string }
+        status: { type: string, description: "in_progress | ready | failed" }
+        stages: { type: array, items: { $ref: '#/components/schemas/EvolutionStageInput' } }
+        commits: { type: array, items: { $ref: '#/components/schemas/EvolutionCommitInput' } }
+    EvolutionActionRequest:
       type: object
-      required: [ run_id, cleaned_count ]
+      required: [ action ]
       properties:
-        run_id:
-          type: string
-          format: uuid
-        cleaned_count:
-          type: integer
+        action: { type: string, description: "history | checkout | inspect | verify | cleanup" }
+        query: { type: string }
+        path_filter: { type: string }
+        max_count: { type: integer }
+        commit_ref: { type: string }
+        path: { type: string }
+        base_ref: { type: string }
+        command: { type: array, items: { type: string } }
+        timeout_seconds: { type: integer }
+    EvolutionActionResult:
+      type: object
+      required: [ action ]
+      properties:
+        action: { type: string }
+        history: { type: array, items: { $ref: '#/components/schemas/EvolutionHistoryEntry' } }
+        checkout: { $ref: '#/components/schemas/EvolutionCheckout' }
+        inspect: { $ref: '#/components/schemas/EvolutionInspectResult' }
+        verification: { $ref: '#/components/schemas/EvolutionVerification' }
+        cleaned_count: { type: integer }
   responses:
     StaticSiteVersion:
       description: 不可变静态站点版本

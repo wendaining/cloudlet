@@ -8,6 +8,7 @@ import {
   Input,
   Modal,
   Result,
+  Select,
   Space,
   Tag,
   Typography,
@@ -23,6 +24,7 @@ import {
   type EvolutionRunSummary,
 } from './evolution.client';
 import {
+  buildAgentPrompt,
   parseVerifyCommand,
   runStatusLabel,
   sourceLabel,
@@ -30,7 +32,6 @@ import {
   validateEvolutionTitle,
 } from './evolution.rules';
 import { DualTrackGraph } from './DualTrackGraph';
-import { EvolutionGuide } from './EvolutionGuide';
 import styles from './evolution.module.css';
 
 type CreateFormValues = {
@@ -46,6 +47,8 @@ export function EvolutionPage() {
   const [form] = Form.useForm<CreateFormValues>();
   const [selectedRunID, setSelectedRunID] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const account = useQuery({ queryKey: ['session'], queryFn: session });
   const accountID = account.data?.user.id;
@@ -153,27 +156,67 @@ export function EvolutionPage() {
 
   const myRole = membersQuery.data?.find((m) => m.user_id === accountID)?.role;
   const canWrite = myRole === 'owner' || myRole === 'developer';
+  const currentRun = detailQuery.data?.run;
+  const promptText = buildAgentPrompt({
+    projectID,
+    runID: currentRun?.id,
+    repoURL: currentRun?.repo_url,
+    featureQuery: currentRun?.feature_query,
+  });
+
+  const copyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(promptText);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   return (
     <main className={styles.page}>
-      <div className={styles.headerRow}>
-        <div>
-          <Typography.Title level={3} style={{ margin: 0 }}>
-            功能演化拆解 · {projectQuery.data.name}
+      <div className={styles.toolbar}>
+        <div className={styles.toolbarLeft}>
+          <Typography.Title level={4} style={{ margin: 0 }}>
+            功能演化
           </Typography.Title>
-          <Typography.Text type="secondary">
-            基于 Git
-            历史定位最小引入版本，呈现「抽象阶段工作线」与「提交实际变更线」
-          </Typography.Text>
+          <Select
+            aria-label="选择演化任务"
+            data-testid="evolution-run-select"
+            style={{ minWidth: 300 }}
+            placeholder="选择演化任务"
+            value={effectiveRunID ?? undefined}
+            onChange={(val) => setSelectedRunID(val)}
+            options={(runsQuery.data ?? []).map((r) => ({
+              value: r.id,
+              label: `${r.title} (${sourceLabel(r.source)} · ${r.stage_count}/${r.commit_count})`,
+            }))}
+          />
         </div>
-        <Space>
-          <Link to={`/projects/${projectID}`}>返回项目详情</Link>
-          <Button onClick={() => void runsQuery.refetch()}>刷新</Button>
+        <Space wrap size={6}>
           {canWrite ? (
             <Button type="primary" onClick={() => setCreateOpen(true)}>
-              新建演化任务
+              新建任务
             </Button>
           ) : null}
+          {canWrite && currentRun ? (
+            <Button
+              loading={cleanupMutation.isPending}
+              onClick={() => cleanupMutation.mutate(currentRun.id)}
+            >
+              清理检出 ({currentRun.active_checkout_count})
+            </Button>
+          ) : null}
+          <Button
+            onClick={() => {
+              setCopied(false);
+              setGuideOpen(true);
+            }}
+          >
+            MCP 指引
+          </Button>
+          <Button onClick={() => void runsQuery.refetch()}>刷新</Button>
+          <Link to={`/projects/${projectID}`}>返回项目</Link>
         </Space>
       </div>
 
@@ -181,118 +224,70 @@ export function EvolutionPage() {
         <Alert
           type="error"
           title={runsQuery.error.message}
-          className={styles.section}
+          style={{ marginBottom: 12 }}
         />
       ) : null}
 
-      <Card
-        title="演化任务记录（含前端创建与 MCP 直连写入）"
-        className={styles.section}
-      >
-        {runsQuery.data && runsQuery.data.length > 0 ? (
-          <div className={styles.runsGrid}>
-            {runsQuery.data.map((run) => {
-              const selected = run.id === effectiveRunID;
-              return (
-                <div
-                  key={run.id}
-                  role="button"
-                  tabIndex={0}
-                  data-testid={`evolution-run-${run.id}`}
-                  className={`${styles.runCard} ${selected ? styles.runCardSelected : ''}`}
-                  onClick={() => setSelectedRunID(run.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelectedRunID(run.id);
-                    }
-                  }}
-                >
-                  <div className={styles.cardTitle}>{run.title}</div>
-                  <Space size={4} wrap style={{ marginBottom: 6 }}>
-                    <Tag color={run.source === 'mcp' ? 'geekblue' : 'default'}>
-                      {sourceLabel(run.source)}
-                    </Tag>
-                    <Tag
-                      color={run.status === 'ready' ? 'success' : 'processing'}
-                    >
-                      {runStatusLabel(run.status)}
-                    </Tag>
-                    <Tag>
-                      {run.stage_count} 阶段 / {run.commit_count} 提交
-                    </Tag>
-                  </Space>
-                  <div className={styles.cardMeta}>
-                    {run.feature_query
-                      ? `主题：${run.feature_query}`
-                      : run.repo_url}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <Empty description="暂无演化记录，可点击右上角“新建演化任务”或直接使用本地 Agent 通过 /mcp 创建。" />
-        )}
-      </Card>
+      {cleanupMutation.isSuccess ? (
+        <Alert
+          type="success"
+          role="status"
+          style={{ marginBottom: 12 }}
+          title={`已清理 ${cleanupMutation.data.cleaned_count} 个临时检出工作区`}
+        />
+      ) : null}
+
+      {currentRun ? (
+        <div className={styles.runMetaBar} data-testid="evolution-run-meta">
+          <Tag color={currentRun.source === 'mcp' ? 'geekblue' : 'default'}>
+            {sourceLabel(currentRun.source)}
+          </Tag>
+          <Tag color={currentRun.status === 'ready' ? 'success' : 'processing'}>
+            {runStatusLabel(currentRun.status)}
+          </Tag>
+          <Typography.Text code>{currentRun.repo_url}</Typography.Text>
+          {currentRun.summary ? (
+            <Typography.Text type="secondary">
+              {currentRun.summary}
+            </Typography.Text>
+          ) : null}
+        </div>
+      ) : null}
 
       {detailQuery.data ? (
-        <>
-          <Card
-            title={`任务概览：${detailQuery.data.run.title}`}
-            className={styles.section}
-            extra={
-              canWrite ? (
-                <Button
-                  loading={cleanupMutation.isPending}
-                  onClick={() =>
-                    cleanupMutation.mutate(detailQuery.data.run.id)
-                  }
-                >
-                  清理临时检出 ({detailQuery.data.run.active_checkout_count})
-                </Button>
-              ) : null
-            }
-          >
-            <Space direction="vertical" size={4} style={{ width: '100%' }}>
-              <div>
-                仓库地址：
-                <Typography.Text code>
-                  {detailQuery.data.run.repo_url}
-                </Typography.Text>
-              </div>
-              {detailQuery.data.run.summary ? (
-                <div>总结：{detailQuery.data.run.summary}</div>
-              ) : null}
-              {cleanupMutation.isSuccess ? (
-                <Alert
-                  type="success"
-                  role="status"
-                  title={`已清理 ${cleanupMutation.data.cleaned_count} 个临时检出工作区`}
-                />
-              ) : null}
-              {cleanupMutation.error ? (
-                <Alert
-                  type="error"
-                  role="alert"
-                  title={cleanupMutation.error.message}
-                />
-              ) : null}
-            </Space>
-          </Card>
-
-          <DualTrackGraph detail={detailQuery.data} />
-
-          <EvolutionGuide
-            projectID={projectID}
-            runID={detailQuery.data.run.id}
-            repoURL={detailQuery.data.run.repo_url}
-            featureQuery={detailQuery.data.run.feature_query}
-          />
-        </>
+        <DualTrackGraph detail={detailQuery.data} />
       ) : (
-        <EvolutionGuide projectID={projectID} />
+        <Card size="small">
+          <Empty description="暂无演化记录，可通过「新建任务」或本地 Agent 直连 /mcp 创建。" />
+        </Card>
       )}
+
+      <Modal
+        title="Agent / MCP 协同指引"
+        open={guideOpen}
+        onCancel={() => setGuideOpen(false)}
+        footer={[
+          <Button key="copy" type="primary" onClick={() => void copyPrompt()}>
+            {copied ? '已复制提示词' : '复制提示词'}
+          </Button>,
+          <Button key="close" onClick={() => setGuideOpen(false)}>
+            关闭
+          </Button>,
+        ]}
+      >
+        <Space direction="vertical" style={{ width: '100%' }}>
+          <Typography.Paragraph style={{ marginBottom: 4 }}>
+            本地 Agent 连接 Cloudlet{' '}
+            <Typography.Text code>/mcp</Typography.Text> 后可直接调用{' '}
+            <Typography.Text code>create_evolution_run</Typography.Text>{' '}
+            写入结果，无需预先在前端建任务。
+          </Typography.Paragraph>
+          <pre className={styles.promptPre}>{promptText}</pre>
+          {copied ? (
+            <Alert type="success" title="已复制到剪贴板" role="status" />
+          ) : null}
+        </Space>
+      </Modal>
 
       <Modal
         title="新建功能演化任务"

@@ -107,12 +107,8 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/activate | POST | 所有者或开发者切换到就绪版本，同一版本重复提交返回原激活 Operation |
 | /api/v1/projects/{projectID}/evolutions | GET、POST | 查询项目功能演化任务，或登记受控 Git 仓库创建演化任务 |
 | /api/v1/projects/{projectID}/evolutions/{runID} | GET、DELETE | 查询双轨演化图与实测证据详情，或删除任务及镜像 |
-| /api/v1/projects/{projectID}/evolutions/{runID}/history | POST | 在受控镜像中按关键词或路径检索提交历史 |
-| /api/v1/projects/{projectID}/evolutions/{runID}/checkouts | POST | 为指定 commit 创建隔离 git worktree |
-| /api/v1/projects/{projectID}/evolutions/{runID}/inspect | POST | 查看隔离 worktree 文件列表、文件内容或提交间 diff |
-| /api/v1/projects/{projectID}/evolutions/{runID}/verify | POST | 在隔离 worktree 中运行验证命令并保存退出码与输出 |
 | /api/v1/projects/{projectID}/evolutions/{runID}/graph | PUT | 持久化抽象阶段工作线、提交线及 1 对 N 映射关系 |
-| /api/v1/projects/{projectID}/evolutions/{runID}/cleanup | POST | 清理任务关联的全部活跃隔离 worktree |
+| /api/v1/projects/{projectID}/evolutions/{runID}/actions | POST | 执行演化探查与隔离操作（`history`、`checkout`、`inspect`、`verify`、`cleanup`） |
 | /mcp | MCP Streamable HTTP | 使用当前会话查询项目、发布 Worker、创建并导航 Browser Run 会话、查询项目操作及执行功能演化拆解 |
 
 PostgreSQL 绑定按项目和名称存储。登记时引用本项目不可变的 Secret 版本。只有实际验证成功才保存元数据和验证时间。凭据值使用含有 `username` 与 `password` 的 JSON 对象。登记时连接指定数据库并执行 Ping，默认校验服务器证书与主机名。开发环境可使用回环地址连接本地无 TLS PostgreSQL。

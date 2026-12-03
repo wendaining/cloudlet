@@ -1052,74 +1052,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{projectID}/evolutions/{runID}/history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description 在受控 Git 镜像中检索提交历史与变更统计。 */
-        post: operations["searchEvolutionHistory"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectID}/evolutions/{runID}/checkouts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description 为指定 commit 创建隔离 git worktree。 */
-        post: operations["checkoutEvolutionCommit"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectID}/evolutions/{runID}/inspect": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description 查看指定 commit 隔离工作区中的文件列表、文件内容或与基线提交的 diff。 */
-        post: operations["inspectEvolutionCommit"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectID}/evolutions/{runID}/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description 在指定 commit 的隔离工作区中执行验证命令并保存真实输出。 */
-        post: operations["verifyEvolutionCommit"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/projects/{projectID}/evolutions/{runID}/graph": {
         parameters: {
             query?: never;
@@ -1137,7 +1069,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{projectID}/evolutions/{runID}/cleanup": {
+    "/api/v1/projects/{projectID}/evolutions/{runID}/actions": {
         parameters: {
             query?: never;
             header?: never;
@@ -1146,8 +1078,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 清理任务关联的全部活跃隔离 git worktree。 */
-        post: operations["cleanupEvolutionCheckouts"];
+        /** @description 执行演化探查与隔离操作（history、checkout、inspect、verify、cleanup）。 */
+        post: operations["runEvolutionAction"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1816,9 +1748,9 @@ export interface components {
             repo_url: string;
             feature_query: string;
             default_verify_command: string[];
-            /** @enum {string} */
-            source: "web" | "mcp" | "api";
-            /** @description 任务状态（pending、in_progress、ready、failed） */
+            /** @description web | mcp | api */
+            source: string;
+            /** @description pending | in_progress | ready | failed */
             status: string;
             summary: string;
             mirror_ready: boolean;
@@ -1854,8 +1786,8 @@ export interface components {
             run_id: string;
             commit_sha: string;
             command: string[];
-            /** @enum {string} */
-            status: "passed" | "failed" | "timed_out";
+            /** @description passed | failed | timed_out */
+            status: string;
             exit_code: number;
             /** Format: int64 */
             duration_ms: number;
@@ -1875,8 +1807,8 @@ export interface components {
             commit_sha: string;
             short_sha: string;
             stage_key: string;
-            /** @enum {string} */
-            role: "minimal_intro" | "evolution" | "current";
+            /** @description minimal_intro | evolution | current */
+            role: string;
             subject: string;
             author: string;
             /** Format: date-time */
@@ -1897,8 +1829,8 @@ export interface components {
             run_id: string;
             commit_sha: string;
             short_sha: string;
-            /** @enum {string} */
-            state: "active" | "cleaned";
+            /** @description active | cleaned */
+            state: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -1922,41 +1854,23 @@ export interface components {
             insertions: number;
             deletions: number;
         };
-        CreateEvolutionRunRequest: {
-            title: string;
-            repo_url: string;
-            feature_query?: string;
-            default_verify_command?: string[];
-            /** @enum {string} */
-            source?: "web" | "mcp" | "api";
-        };
-        QueryEvolutionHistoryRequest: {
-            query?: string;
-            path_filter?: string;
-            max_count?: number;
-        };
-        CheckoutEvolutionCommitRequest: {
-            commit_ref: string;
-        };
-        InspectEvolutionCommitRequest: {
-            commit_ref: string;
-            path?: string;
-            base_ref?: string;
-        };
         EvolutionInspectResult: {
             commit_sha: string;
-            /** @enum {string} */
-            mode: "tree" | "file" | "diff";
+            /** @description tree | file | diff */
+            mode: string;
             path?: string;
             base_sha?: string;
             files?: string[];
             content?: string;
             truncated: boolean;
         };
-        VerifyEvolutionCommitRequest: {
-            commit_ref: string;
-            command?: string[];
-            timeout_seconds?: number;
+        CreateEvolutionRunRequest: {
+            title: string;
+            repo_url: string;
+            feature_query?: string;
+            default_verify_command?: string[];
+            /** @description web | mcp | api */
+            source?: string;
         };
         EvolutionStageInput: {
             stage_key: string;
@@ -1967,21 +1881,36 @@ export interface components {
         EvolutionCommitInput: {
             commit_ref: string;
             stage_key: string;
-            /** @enum {string} */
-            role: "minimal_intro" | "evolution" | "current";
+            /** @description minimal_intro | evolution | current */
+            role: string;
             change_summary?: string;
         };
         SaveEvolutionGraphRequest: {
             summary?: string;
-            /** @description 任务状态（in_progress、ready、failed） */
+            /** @description in_progress | ready | failed */
             status?: string;
             stages: components["schemas"]["EvolutionStageInput"][];
             commits: components["schemas"]["EvolutionCommitInput"][];
         };
-        EvolutionCleanupResult: {
-            /** Format: uuid */
-            run_id: string;
-            cleaned_count: number;
+        EvolutionActionRequest: {
+            /** @description history | checkout | inspect | verify | cleanup */
+            action: string;
+            query?: string;
+            path_filter?: string;
+            max_count?: number;
+            commit_ref?: string;
+            path?: string;
+            base_ref?: string;
+            command?: string[];
+            timeout_seconds?: number;
+        };
+        EvolutionActionResult: {
+            action: string;
+            history?: components["schemas"]["EvolutionHistoryEntry"][];
+            checkout?: components["schemas"]["EvolutionCheckout"];
+            inspect?: components["schemas"]["EvolutionInspectResult"];
+            verification?: components["schemas"]["EvolutionVerification"];
+            cleaned_count?: number;
         };
     };
     responses: {
@@ -4324,8 +4253,6 @@ export interface operations {
                     "application/json": components["schemas"]["EvolutionRunSummary"][];
                 };
             };
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
@@ -4353,11 +4280,6 @@ export interface operations {
                     "application/json": components["schemas"]["EvolutionRunSummary"];
                 };
             };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
@@ -4382,8 +4304,6 @@ export interface operations {
                     "application/json": components["schemas"]["EvolutionRunDetail"];
                 };
             };
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
@@ -4406,136 +4326,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            default: components["responses"]["Error"];
-        };
-    };
-    searchEvolutionHistory: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectID: string;
-                runID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["QueryEvolutionHistoryRequest"];
-            };
-        };
-        responses: {
-            /** @description 匹配的提交历史记录 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EvolutionHistoryEntry"][];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            default: components["responses"]["Error"];
-        };
-    };
-    checkoutEvolutionCommit: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectID: string;
-                runID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CheckoutEvolutionCommitRequest"];
-            };
-        };
-        responses: {
-            /** @description 隔离工作区已就绪 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EvolutionCheckout"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            default: components["responses"]["Error"];
-        };
-    };
-    inspectEvolutionCommit: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectID: string;
-                runID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InspectEvolutionCommitRequest"];
-            };
-        };
-        responses: {
-            /** @description 隔离检出查看结果 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EvolutionInspectResult"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            default: components["responses"]["Error"];
-        };
-    };
-    verifyEvolutionCommit: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectID: string;
-                runID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["VerifyEvolutionCommitRequest"];
-            };
-        };
-        responses: {
-            /** @description 验证执行完成 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EvolutionVerification"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
@@ -4564,14 +4354,10 @@ export interface operations {
                     "application/json": components["schemas"]["EvolutionRunDetail"];
                 };
             };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
-    cleanupEvolutionCheckouts: {
+    runEvolutionAction: {
         parameters: {
             query?: never;
             header?: never;
@@ -4581,20 +4367,21 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvolutionActionRequest"];
+            };
+        };
         responses: {
-            /** @description 临时检出已清理 */
+            /** @description 操作执行结果 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EvolutionCleanupResult"];
+                    "application/json": components["schemas"]["EvolutionActionResult"];
                 };
             };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

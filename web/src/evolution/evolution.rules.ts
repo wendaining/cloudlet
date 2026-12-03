@@ -10,7 +10,6 @@ export type StageMetrics = {
   commitSHAs: string[];
   totalInsertions: number;
   totalDeletions: number;
-  passedVerifications: number;
 };
 
 export type DualTrackLink = {
@@ -28,6 +27,48 @@ export type DualTrackModel = {
   links: DualTrackLink[];
   stageByKey: Record<string, StageMetrics>;
 };
+
+export type PositionedNode<T> = {
+  data: T;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type DirectedEdge = {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  stageKey?: string;
+  commitSHA?: string;
+  shortSHA?: string;
+};
+
+export type DualTrackLayout = {
+  canvasWidth: number;
+  canvasHeight: number;
+  stages: PositionedNode<StageMetrics>[];
+  commits: PositionedNode<EvolutionCommit>[];
+  stageEdges: DirectedEdge[];
+  commitEdges: DirectedEdge[];
+  linkEdges: DirectedEdge[];
+};
+
+const LAYOUT = {
+  padX: 20,
+  stageY: 26,
+  stageW: 172,
+  stageH: 54,
+  stageGap: 16,
+  commitY: 144,
+  commitW: 148,
+  commitH: 62,
+  commitGap: 14,
+  canvasH: 226,
+} as const;
 
 export function validateEvolutionTitle(value: string): string | null {
   const trimmed = value.trim();
@@ -84,7 +125,6 @@ export function buildDualTrackModel(
       commitSHAs: [],
       totalInsertions: 0,
       totalDeletions: 0,
-      passedVerifications: 0,
     };
     stageByKey[stage.stage_key] = metrics;
     return metrics;
@@ -99,9 +139,6 @@ export function buildDualTrackModel(
       metrics.commitSHAs.push(commit.commit_sha);
       metrics.totalInsertions += commit.insertions;
       metrics.totalDeletions += commit.deletions;
-      if (commit.latest_verification?.status === 'passed') {
-        metrics.passedVerifications += 1;
-      }
       links.push({
         id: `${commit.stage_key}:${commit.commit_sha}`,
         stageKey: commit.stage_key,
@@ -113,11 +150,116 @@ export function buildDualTrackModel(
     }
   });
 
+  return { stages, commits: sortedCommits, links, stageByKey };
+}
+
+export function computeDualTrackLayout(model: DualTrackModel): DualTrackLayout {
+  const commits: PositionedNode<EvolutionCommit>[] = model.commits.map(
+    (c, idx) => ({
+      data: c,
+      x: LAYOUT.padX + idx * (LAYOUT.commitW + LAYOUT.commitGap),
+      y: LAYOUT.commitY,
+      width: LAYOUT.commitW,
+      height: LAYOUT.commitH,
+    }),
+  );
+
+  const commitCenterBySHA = new Map<string, number>();
+  for (const c of commits) {
+    commitCenterBySHA.set(c.data.commit_sha, c.x + c.width / 2);
+  }
+
+  let nextStageMinX: number = LAYOUT.padX;
+  const stages: PositionedNode<StageMetrics>[] = model.stages.map((s) => {
+    const centers = s.commitSHAs
+      .map((sha) => commitCenterBySHA.get(sha))
+      .filter((v): v is number => v !== undefined);
+    let desiredX = nextStageMinX;
+    if (centers.length > 0) {
+      const avg = (Math.min(...centers) + Math.max(...centers)) / 2;
+      desiredX = Math.round(avg - LAYOUT.stageW / 2);
+    }
+    const x = Math.max(nextStageMinX, desiredX);
+    nextStageMinX = x + LAYOUT.stageW + LAYOUT.stageGap;
+    return {
+      data: s,
+      x,
+      y: LAYOUT.stageY,
+      width: LAYOUT.stageW,
+      height: LAYOUT.stageH,
+    };
+  });
+
+  const stageNodeByKey = new Map<string, PositionedNode<StageMetrics>>();
+  for (const s of stages) {
+    stageNodeByKey.set(s.data.stage.stage_key, s);
+  }
+  const commitNodeBySHA = new Map<string, PositionedNode<EvolutionCommit>>();
+  for (const c of commits) {
+    commitNodeBySHA.set(c.data.commit_sha, c);
+  }
+
+  const stageEdges: DirectedEdge[] = [];
+  for (let i = 0; i < stages.length - 1; i++) {
+    const a = stages[i];
+    const b = stages[i + 1];
+    stageEdges.push({
+      id: `stage:${a.data.stage.stage_key}->${b.data.stage.stage_key}`,
+      x1: a.x + a.width,
+      y1: a.y + a.height / 2,
+      x2: b.x,
+      y2: b.y + b.height / 2,
+    });
+  }
+
+  const commitEdges: DirectedEdge[] = [];
+  for (let i = 0; i < commits.length - 1; i++) {
+    const a = commits[i];
+    const b = commits[i + 1];
+    commitEdges.push({
+      id: `commit:${a.data.short_sha}->${b.data.short_sha}`,
+      x1: a.x + a.width,
+      y1: a.y + a.height / 2,
+      x2: b.x,
+      y2: b.y + b.height / 2,
+    });
+  }
+
+  const linkEdges: DirectedEdge[] = [];
+  for (const link of model.links) {
+    const s = stageNodeByKey.get(link.stageKey);
+    const c = commitNodeBySHA.get(link.commitSHA);
+    if (!s || !c) continue;
+    linkEdges.push({
+      id: link.id,
+      stageKey: link.stageKey,
+      commitSHA: link.commitSHA,
+      shortSHA: link.shortSHA,
+      x1: s.x + s.width / 2,
+      y1: s.y + s.height,
+      x2: c.x + c.width / 2,
+      y2: c.y,
+    });
+  }
+
+  const maxStageRight =
+    stages.length > 0
+      ? Math.max(...stages.map((s) => s.x + s.width)) + LAYOUT.padX
+      : 0;
+  const maxCommitRight =
+    commits.length > 0
+      ? Math.max(...commits.map((c) => c.x + c.width)) + LAYOUT.padX
+      : 0;
+  const canvasWidth = Math.max(680, maxStageRight, maxCommitRight);
+
   return {
+    canvasWidth,
+    canvasHeight: LAYOUT.canvasH,
     stages,
-    commits: sortedCommits,
-    links,
-    stageByKey,
+    commits,
+    stageEdges,
+    commitEdges,
+    linkEdges,
   };
 }
 
@@ -150,25 +292,25 @@ export function buildAgentPrompt(options: {
   ].join('\n');
 }
 
-export function roleLabel(role: EvolutionCommit['role']): string {
+export function roleLabel(role: string): string {
   switch (role) {
     case 'minimal_intro':
       return '最小引入';
-    case 'evolution':
-      return '关键演进';
     case 'current':
-      return '当前版本';
+      return '当前';
+    default:
+      return '演进';
   }
 }
 
 export function sourceLabel(source: string): string {
   switch (source) {
     case 'mcp':
-      return 'MCP 直连';
+      return 'MCP';
     case 'web':
-      return 'Web 创建';
+      return 'Web';
     default:
-      return 'API 创建';
+      return 'API';
   }
 }
 

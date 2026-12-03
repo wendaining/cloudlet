@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -97,10 +96,6 @@ type evolutionRunSummaryOutput struct {
 	UpdatedAt            string   `json:"updated_at"`
 }
 
-type evolutionRunsOutput struct {
-	Runs []evolutionRunSummaryOutput `json:"runs"`
-}
-
 type evolutionHistoryEntryOutput struct {
 	CommitSHA    string `json:"commit_sha"`
 	ShortSHA     string `json:"short_sha"`
@@ -110,10 +105,6 @@ type evolutionHistoryEntryOutput struct {
 	FilesChanged int    `json:"files_changed"`
 	Insertions   int    `json:"insertions"`
 	Deletions    int    `json:"deletions"`
-}
-
-type evolutionHistoryOutput struct {
-	Entries []evolutionHistoryEntryOutput `json:"entries"`
 }
 
 type evolutionCheckoutOutput struct {
@@ -196,29 +187,13 @@ type evolutionRunDetailOutput struct {
 	Verifications []evolutionVerificationOutput `json:"verifications"`
 }
 
-type evolutionCleanupOutput struct {
-	RunID        string `json:"run_id"`
-	CleanedCount int    `json:"cleaned_count"`
-}
-
 func mapEvolutionRunSummary(r apigen.EvolutionRunSummary) evolutionRunSummaryOutput {
 	return evolutionRunSummaryOutput{
-		ID:                   r.Id.String(),
-		ProjectID:            r.ProjectId.String(),
-		Title:                r.Title,
-		RepoURL:              r.RepoUrl,
-		FeatureQuery:         r.FeatureQuery,
-		DefaultVerifyCommand: r.DefaultVerifyCommand,
-		Source:               string(r.Source),
-		Status:               r.Status,
-		Summary:              r.Summary,
-		MirrorReady:          r.MirrorReady,
-		StageCount:           r.StageCount,
-		CommitCount:          r.CommitCount,
-		ActiveCheckoutCount:  r.ActiveCheckoutCount,
-		CreatedBy:            r.CreatedBy.String(),
-		CreatedAt:            r.CreatedAt.UTC().Format(time.RFC3339),
-		UpdatedAt:            r.UpdatedAt.UTC().Format(time.RFC3339),
+		ID: r.Id.String(), ProjectID: r.ProjectId.String(), Title: r.Title, RepoURL: r.RepoUrl,
+		FeatureQuery: r.FeatureQuery, DefaultVerifyCommand: r.DefaultVerifyCommand,
+		Source: r.Source, Status: r.Status, Summary: r.Summary, MirrorReady: r.MirrorReady,
+		StageCount: r.StageCount, CommitCount: r.CommitCount, ActiveCheckoutCount: r.ActiveCheckoutCount,
+		CreatedBy: r.CreatedBy.String(), CreatedAt: r.CreatedAt.UTC().Format(time.RFC3339), UpdatedAt: r.UpdatedAt.UTC().Format(time.RFC3339),
 	}
 }
 
@@ -229,30 +204,17 @@ func mapEvolutionCheckout(k apigen.EvolutionCheckout) evolutionCheckoutOutput {
 		cleanedAt = &s
 	}
 	return evolutionCheckoutOutput{
-		ID:        k.Id.String(),
-		ProjectID: k.ProjectId.String(),
-		RunID:     k.RunId.String(),
-		CommitSHA: k.CommitSha,
-		ShortSHA:  k.ShortSha,
-		State:     string(k.State),
-		CreatedAt: k.CreatedAt.UTC().Format(time.RFC3339),
-		CleanedAt: cleanedAt,
+		ID: k.Id.String(), ProjectID: k.ProjectId.String(), RunID: k.RunId.String(),
+		CommitSHA: k.CommitSha, ShortSHA: k.ShortSha, State: k.State,
+		CreatedAt: k.CreatedAt.UTC().Format(time.RFC3339), CleanedAt: cleanedAt,
 	}
 }
 
 func mapEvolutionVerification(v apigen.EvolutionVerification) evolutionVerificationOutput {
 	return evolutionVerificationOutput{
-		ID:         v.Id.String(),
-		ProjectID:  v.ProjectId.String(),
-		RunID:      v.RunId.String(),
-		CommitSHA:  v.CommitSha,
-		Command:    v.Command,
-		Status:     string(v.Status),
-		ExitCode:   v.ExitCode,
-		DurationMS: v.DurationMs,
-		Output:     v.Output,
-		Truncated:  v.Truncated,
-		CreatedAt:  v.CreatedAt.UTC().Format(time.RFC3339),
+		ID: v.Id.String(), ProjectID: v.ProjectId.String(), RunID: v.RunId.String(),
+		CommitSHA: v.CommitSha, Command: v.Command, Status: v.Status, ExitCode: v.ExitCode,
+		DurationMS: v.DurationMs, Output: v.Output, Truncated: v.Truncated, CreatedAt: v.CreatedAt.UTC().Format(time.RFC3339),
 	}
 }
 
@@ -260,25 +222,15 @@ func mapEvolutionRunDetail(d apigen.EvolutionRunDetail) evolutionRunDetailOutput
 	stages := make([]evolutionStageOutput, 0, len(d.Stages))
 	for _, s := range d.Stages {
 		stages = append(stages, evolutionStageOutput{
-			ID:        s.Id.String(),
-			ProjectID: s.ProjectId.String(),
-			RunID:     s.RunId.String(),
-			StageKey:  s.StageKey,
-			Ordinal:   s.Ordinal,
-			Title:     s.Title,
-			Summary:   s.Summary,
-			Goal:      s.Goal,
+			ID: s.Id.String(), ProjectID: s.ProjectId.String(), RunID: s.RunId.String(),
+			StageKey: s.StageKey, Ordinal: s.Ordinal, Title: s.Title, Summary: s.Summary, Goal: s.Goal,
 		})
 	}
 	commits := make([]evolutionCommitOutput, 0, len(d.Commits))
 	for _, cm := range d.Commits {
 		diffs := make([]evolutionDiffFileOutput, 0, len(cm.DiffFiles))
 		for _, df := range cm.DiffFiles {
-			diffs = append(diffs, evolutionDiffFileOutput{
-				Path:       df.Path,
-				Insertions: df.Insertions,
-				Deletions:  df.Deletions,
-			})
+			diffs = append(diffs, evolutionDiffFileOutput{Path: df.Path, Insertions: df.Insertions, Deletions: df.Deletions})
 		}
 		var committedAt *string
 		if cm.CommittedAt != nil {
@@ -291,23 +243,11 @@ func mapEvolutionRunDetail(d apigen.EvolutionRunDetail) evolutionRunDetailOutput
 			lv = &mapped
 		}
 		commits = append(commits, evolutionCommitOutput{
-			ID:                 cm.Id.String(),
-			ProjectID:          cm.ProjectId.String(),
-			RunID:              cm.RunId.String(),
-			Ordinal:            cm.Ordinal,
-			CommitSHA:          cm.CommitSha,
-			ShortSHA:           cm.ShortSha,
-			StageKey:           cm.StageKey,
-			Role:               string(cm.Role),
-			Subject:            cm.Subject,
-			Author:             cm.Author,
-			CommittedAt:        committedAt,
-			ChangeSummary:      cm.ChangeSummary,
-			FilesChanged:       cm.FilesChanged,
-			Insertions:         cm.Insertions,
-			Deletions:          cm.Deletions,
-			DiffFiles:          diffs,
-			LatestVerification: lv,
+			ID: cm.Id.String(), ProjectID: cm.ProjectId.String(), RunID: cm.RunId.String(),
+			Ordinal: cm.Ordinal, CommitSHA: cm.CommitSha, ShortSHA: cm.ShortSha, StageKey: cm.StageKey,
+			Role: cm.Role, Subject: cm.Subject, Author: cm.Author, CommittedAt: committedAt,
+			ChangeSummary: cm.ChangeSummary, FilesChanged: cm.FilesChanged, Insertions: cm.Insertions, Deletions: cm.Deletions,
+			DiffFiles: diffs, LatestVerification: lv,
 		})
 	}
 	checkouts := make([]evolutionCheckoutOutput, 0, len(d.Checkouts))
@@ -319,11 +259,7 @@ func mapEvolutionRunDetail(d apigen.EvolutionRunDetail) evolutionRunDetailOutput
 		verifications = append(verifications, mapEvolutionVerification(v))
 	}
 	return evolutionRunDetailOutput{
-		Run:           mapEvolutionRunSummary(d.Run),
-		Stages:        stages,
-		Commits:       commits,
-		Checkouts:     checkouts,
-		Verifications: verifications,
+		Run: mapEvolutionRunSummary(d.Run), Stages: stages, Commits: commits, Checkouts: checkouts, Verifications: verifications,
 	}
 }
 
@@ -343,44 +279,47 @@ func parseEvolutionIDs(endpoint string, request *mcp.CallToolRequest, projectID,
 	return api, projectUUID, runUUID, nil
 }
 
+func optStr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 func registerEvolutionTools(server *mcp.Server, endpoint string) {
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "list_evolution_runs",
-		Description: "List feature evolution runs in a project visible to the caller.",
-	}, func(ctx context.Context, request *mcp.CallToolRequest, input projectInput) (*mcp.CallToolResult, evolutionRunsOutput, error) {
+		Name: "list_evolution_runs", Description: "List feature evolution runs in a project visible to the caller.",
+	}, func(ctx context.Context, request *mcp.CallToolRequest, input projectInput) (*mcp.CallToolResult, struct {
+		Runs []evolutionRunSummaryOutput `json:"runs"`
+	}, error) {
+		var empty struct {
+			Runs []evolutionRunSummaryOutput `json:"runs"`
+		}
 		api, err := requestClient(endpoint, request)
 		if err != nil {
-			return nil, evolutionRunsOutput{}, err
+			return nil, empty, err
 		}
 		runs, err := api.ListEvolutionRuns(ctx, input.ProjectID)
 		if err != nil {
-			return nil, evolutionRunsOutput{}, err
+			return nil, empty, err
 		}
 		out := make([]evolutionRunSummaryOutput, 0, len(runs))
 		for _, r := range runs {
 			out = append(out, mapEvolutionRunSummary(r))
 		}
-		return nil, evolutionRunsOutput{Runs: out}, nil
+		empty.Runs = out
+		return nil, empty, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "create_evolution_run",
-		Description: "Create a feature evolution run directly from MCP and clone a managed Git mirror.",
+		Name: "create_evolution_run", Description: "Create a feature evolution run directly from MCP and clone a managed Git mirror.",
 	}, func(ctx context.Context, request *mcp.CallToolRequest, input createEvolutionRunInput) (*mcp.CallToolResult, evolutionRunSummaryOutput, error) {
 		api, err := requestClient(endpoint, request)
 		if err != nil {
 			return nil, evolutionRunSummaryOutput{}, err
 		}
-		src := apigen.CreateEvolutionRunRequestSourceMcp
-		body := apigen.CreateEvolutionRunRequest{
-			Title:   input.Title,
-			RepoUrl: input.RepoURL,
-			Source:  &src,
-		}
-		if input.FeatureQuery != "" {
-			q := input.FeatureQuery
-			body.FeatureQuery = &q
-		}
+		src := "mcp"
+		body := apigen.CreateEvolutionRunRequest{Title: input.Title, RepoUrl: input.RepoURL, FeatureQuery: optStr(input.FeatureQuery), Source: &src}
 		if len(input.DefaultVerifyCommand) > 0 {
 			cmd := input.DefaultVerifyCommand
 			body.DefaultVerifyCommand = &cmd
@@ -393,8 +332,7 @@ func registerEvolutionTools(server *mcp.Server, endpoint string) {
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "get_evolution_run",
-		Description: "Get full details of an evolution run including stages, commits, checkouts, and verification evidence.",
+		Name: "get_evolution_run", Description: "Get full details of an evolution run including stages, commits, checkouts, and verification evidence.",
 	}, func(ctx context.Context, request *mcp.CallToolRequest, input evolutionRunInput) (*mcp.CallToolResult, evolutionRunDetailOutput, error) {
 		api, projectUUID, runUUID, err := parseEvolutionIDs(endpoint, request, input.ProjectID, input.RunID)
 		if err != nil {
@@ -408,129 +346,104 @@ func registerEvolutionTools(server *mcp.Server, endpoint string) {
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "search_evolution_history",
-		Description: "Search Git commit history in the managed mirror to locate minimal introduction and evolution commits.",
-	}, func(ctx context.Context, request *mcp.CallToolRequest, input searchEvolutionHistoryInput) (*mcp.CallToolResult, evolutionHistoryOutput, error) {
+		Name: "search_evolution_history", Description: "Search Git commit history in the managed mirror to locate minimal introduction and evolution commits.",
+	}, func(ctx context.Context, request *mcp.CallToolRequest, input searchEvolutionHistoryInput) (*mcp.CallToolResult, struct {
+		Entries []evolutionHistoryEntryOutput `json:"entries"`
+	}, error) {
+		var empty struct {
+			Entries []evolutionHistoryEntryOutput `json:"entries"`
+		}
 		api, projectUUID, runUUID, err := parseEvolutionIDs(endpoint, request, input.ProjectID, input.RunID)
 		if err != nil {
-			return nil, evolutionHistoryOutput{}, err
+			return nil, empty, err
 		}
-		var body apigen.QueryEvolutionHistoryRequest
-		if input.Query != "" {
-			q := input.Query
-			body.Query = &q
-		}
-		if input.PathFilter != "" {
-			p := input.PathFilter
-			body.PathFilter = &p
-		}
+		req := apigen.EvolutionActionRequest{Action: "history", Query: optStr(input.Query), PathFilter: optStr(input.PathFilter)}
 		if input.MaxCount > 0 {
-			m := input.MaxCount
-			body.MaxCount = &m
+			req.MaxCount = &input.MaxCount
 		}
-		entries, err := api.SearchEvolutionHistory(ctx, projectUUID.String(), runUUID, body)
-		if err != nil {
-			return nil, evolutionHistoryOutput{}, err
+		res, err := api.RunEvolutionAction(ctx, projectUUID.String(), runUUID, req)
+		if err != nil || res.History == nil {
+			return nil, empty, err
 		}
-		out := make([]evolutionHistoryEntryOutput, 0, len(entries))
-		for _, e := range entries {
+		out := make([]evolutionHistoryEntryOutput, 0, len(*res.History))
+		for _, e := range *res.History {
 			out = append(out, evolutionHistoryEntryOutput{
-				CommitSHA:    e.CommitSha,
-				ShortSHA:     e.ShortSha,
-				Subject:      e.Subject,
-				Author:       e.Author,
-				CommittedAt:  e.CommittedAt.UTC().Format(time.RFC3339),
-				FilesChanged: e.FilesChanged,
-				Insertions:   e.Insertions,
-				Deletions:    e.Deletions,
+				CommitSHA: e.CommitSha, ShortSHA: e.ShortSha, Subject: e.Subject, Author: e.Author,
+				CommittedAt: e.CommittedAt.UTC().Format(time.RFC3339), FilesChanged: e.FilesChanged, Insertions: e.Insertions, Deletions: e.Deletions,
 			})
 		}
-		return nil, evolutionHistoryOutput{Entries: out}, nil
+		empty.Entries = out
+		return nil, empty, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "checkout_evolution_commit",
-		Description: "Checkout a historical commit into an isolated git worktree without affecting other commits.",
+		Name: "checkout_evolution_commit", Description: "Checkout a historical commit into an isolated git worktree without affecting other commits.",
 	}, func(ctx context.Context, request *mcp.CallToolRequest, input checkoutEvolutionCommitInput) (*mcp.CallToolResult, evolutionCheckoutOutput, error) {
 		api, projectUUID, runUUID, err := parseEvolutionIDs(endpoint, request, input.ProjectID, input.RunID)
 		if err != nil {
 			return nil, evolutionCheckoutOutput{}, err
 		}
-		checkout, err := api.CheckoutEvolutionCommit(ctx, projectUUID.String(), runUUID, input.CommitRef)
-		if err != nil {
+		res, err := api.RunEvolutionAction(ctx, projectUUID.String(), runUUID, apigen.EvolutionActionRequest{Action: "checkout", CommitRef: &input.CommitRef})
+		if err != nil || res.Checkout == nil {
 			return nil, evolutionCheckoutOutput{}, err
 		}
-		return nil, mapEvolutionCheckout(checkout), nil
+		return nil, mapEvolutionCheckout(*res.Checkout), nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "inspect_evolution_commit",
-		Description: "Inspect files or diff of an isolated historical commit worktree.",
+		Name: "inspect_evolution_commit", Description: "Inspect files or diff of an isolated historical commit worktree.",
 	}, func(ctx context.Context, request *mcp.CallToolRequest, input inspectEvolutionCommitInput) (*mcp.CallToolResult, evolutionInspectOutput, error) {
 		api, projectUUID, runUUID, err := parseEvolutionIDs(endpoint, request, input.ProjectID, input.RunID)
 		if err != nil {
 			return nil, evolutionInspectOutput{}, err
 		}
-		body := apigen.InspectEvolutionCommitRequest{CommitRef: input.CommitRef}
-		if input.Path != "" {
-			p := input.Path
-			body.Path = &p
-		}
-		if input.BaseRef != "" {
-			b := input.BaseRef
-			body.BaseRef = &b
-		}
-		res, err := api.InspectEvolutionCommit(ctx, projectUUID.String(), runUUID, body)
-		if err != nil {
+		res, err := api.RunEvolutionAction(ctx, projectUUID.String(), runUUID, apigen.EvolutionActionRequest{
+			Action: "inspect", CommitRef: &input.CommitRef, Path: optStr(input.Path), BaseRef: optStr(input.BaseRef),
+		})
+		if err != nil || res.Inspect == nil {
 			return nil, evolutionInspectOutput{}, err
 		}
-		out := evolutionInspectOutput{
-			CommitSHA: res.CommitSha,
-			Mode:      string(res.Mode),
-			Truncated: res.Truncated,
+		ir := res.Inspect
+		out := evolutionInspectOutput{CommitSHA: ir.CommitSha, Mode: ir.Mode, Truncated: ir.Truncated}
+		if ir.Path != nil {
+			out.Path = *ir.Path
 		}
-		if res.Path != nil {
-			out.Path = *res.Path
+		if ir.BaseSha != nil {
+			out.BaseSHA = *ir.BaseSha
 		}
-		if res.BaseSha != nil {
-			out.BaseSHA = *res.BaseSha
+		if ir.Files != nil {
+			out.Files = *ir.Files
 		}
-		if res.Files != nil {
-			out.Files = *res.Files
-		}
-		if res.Content != nil {
-			out.Content = *res.Content
+		if ir.Content != nil {
+			out.Content = *ir.Content
 		}
 		return nil, out, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "verify_evolution_commit",
-		Description: "Run a verification command inside an isolated historical commit worktree and record real exit code and output.",
+		Name: "verify_evolution_commit", Description: "Run a verification command inside an isolated historical commit worktree and record real exit code and output.",
 	}, func(ctx context.Context, request *mcp.CallToolRequest, input verifyEvolutionCommitInput) (*mcp.CallToolResult, evolutionVerificationOutput, error) {
 		api, projectUUID, runUUID, err := parseEvolutionIDs(endpoint, request, input.ProjectID, input.RunID)
 		if err != nil {
 			return nil, evolutionVerificationOutput{}, err
 		}
-		body := apigen.VerifyEvolutionCommitRequest{CommitRef: input.CommitRef}
+		req := apigen.EvolutionActionRequest{Action: "verify", CommitRef: &input.CommitRef}
 		if len(input.Command) > 0 {
 			cmd := input.Command
-			body.Command = &cmd
+			req.Command = &cmd
 		}
 		if input.TimeoutSeconds > 0 {
-			t := input.TimeoutSeconds
-			body.TimeoutSeconds = &t
+			req.TimeoutSeconds = &input.TimeoutSeconds
 		}
-		res, err := api.VerifyEvolutionCommit(ctx, projectUUID.String(), runUUID, body)
-		if err != nil {
+		res, err := api.RunEvolutionAction(ctx, projectUUID.String(), runUUID, req)
+		if err != nil || res.Verification == nil {
 			return nil, evolutionVerificationOutput{}, err
 		}
-		return nil, mapEvolutionVerification(res), nil
+		return nil, mapEvolutionVerification(*res.Verification), nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "save_evolution_graph",
-		Description: "Persist the dual-track evolution graph (abstract stages track + git commits track with 1-to-N mapping).",
+		Name: "save_evolution_graph", Description: "Persist the dual-track evolution graph (abstract stages track + git commits track with 1-to-N mapping).",
 	}, func(ctx context.Context, request *mcp.CallToolRequest, input saveEvolutionGraphInput) (*mcp.CallToolResult, evolutionRunDetailOutput, error) {
 		api, projectUUID, runUUID, err := parseEvolutionIDs(endpoint, request, input.ProjectID, input.RunID)
 		if err != nil {
@@ -538,50 +451,15 @@ func registerEvolutionTools(server *mcp.Server, endpoint string) {
 		}
 		stages := make([]apigen.EvolutionStageInput, 0, len(input.Stages))
 		for _, st := range input.Stages {
-			item := apigen.EvolutionStageInput{
-				StageKey: st.StageKey,
-				Title:    st.Title,
-			}
-			if st.Summary != "" {
-				s := st.Summary
-				item.Summary = &s
-			}
-			if st.Goal != "" {
-				g := st.Goal
-				item.Goal = &g
-			}
-			stages = append(stages, item)
+			stages = append(stages, apigen.EvolutionStageInput{StageKey: st.StageKey, Title: st.Title, Summary: optStr(st.Summary), Goal: optStr(st.Goal)})
 		}
 		commits := make([]apigen.EvolutionCommitInput, 0, len(input.Commits))
 		for _, cm := range input.Commits {
-			role := apigen.EvolutionCommitInputRole(cm.Role)
-			if !role.Valid() {
-				return nil, evolutionRunDetailOutput{}, fmt.Errorf("invalid commit role %q", cm.Role)
-			}
-			item := apigen.EvolutionCommitInput{
-				CommitRef: cm.CommitRef,
-				StageKey:  cm.StageKey,
-				Role:      role,
-			}
-			if cm.ChangeSummary != "" {
-				cs := cm.ChangeSummary
-				item.ChangeSummary = &cs
-			}
-			commits = append(commits, item)
+			commits = append(commits, apigen.EvolutionCommitInput{CommitRef: cm.CommitRef, StageKey: cm.StageKey, Role: cm.Role, ChangeSummary: optStr(cm.ChangeSummary)})
 		}
-		body := apigen.SaveEvolutionGraphRequest{
-			Stages:  stages,
-			Commits: commits,
-		}
-		if input.Summary != "" {
-			s := input.Summary
-			body.Summary = &s
-		}
-		if input.Status != "" {
-			st := input.Status
-			body.Status = &st
-		}
-		detail, err := api.SaveEvolutionGraph(ctx, projectUUID.String(), runUUID, body)
+		detail, err := api.SaveEvolutionGraph(ctx, projectUUID.String(), runUUID, apigen.SaveEvolutionGraphRequest{
+			Summary: optStr(input.Summary), Status: optStr(input.Status), Stages: stages, Commits: commits,
+		})
 		if err != nil {
 			return nil, evolutionRunDetailOutput{}, err
 		}
@@ -589,20 +467,25 @@ func registerEvolutionTools(server *mcp.Server, endpoint string) {
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "cleanup_evolution_checkouts",
-		Description: "Clean up all active isolated git worktrees for an evolution run.",
-	}, func(ctx context.Context, request *mcp.CallToolRequest, input evolutionRunInput) (*mcp.CallToolResult, evolutionCleanupOutput, error) {
+		Name: "cleanup_evolution_checkouts", Description: "Clean up all active isolated git worktrees for an evolution run.",
+	}, func(ctx context.Context, request *mcp.CallToolRequest, input evolutionRunInput) (*mcp.CallToolResult, struct {
+		RunID        string `json:"run_id"`
+		CleanedCount int    `json:"cleaned_count"`
+	}, error) {
+		var empty struct {
+			RunID        string `json:"run_id"`
+			CleanedCount int    `json:"cleaned_count"`
+		}
 		api, projectUUID, runUUID, err := parseEvolutionIDs(endpoint, request, input.ProjectID, input.RunID)
 		if err != nil {
-			return nil, evolutionCleanupOutput{}, err
+			return nil, empty, err
 		}
-		res, err := api.CleanupEvolutionCheckouts(ctx, projectUUID.String(), runUUID)
-		if err != nil {
-			return nil, evolutionCleanupOutput{}, err
+		res, err := api.RunEvolutionAction(ctx, projectUUID.String(), runUUID, apigen.EvolutionActionRequest{Action: "cleanup"})
+		if err != nil || res.CleanedCount == nil {
+			return nil, empty, err
 		}
-		return nil, evolutionCleanupOutput{
-			RunID:        res.RunId.String(),
-			CleanedCount: res.CleanedCount,
-		}, nil
+		empty.RunID = runUUID.String()
+		empty.CleanedCount = *res.CleanedCount
+		return nil, empty, nil
 	})
 }

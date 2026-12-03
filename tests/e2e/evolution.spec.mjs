@@ -119,7 +119,7 @@ async function callMCP(apiBase, cookie, id, method, params) {
   return payload.result;
 }
 
-test("MCP 直连写入双轨演化图并在独立前端页面联动展示与清理", async ({
+test("MCP 直连写入双轨演化 DAG 并在独立前端页面联动展示与清理", async ({
   page,
   browser,
 }) => {
@@ -254,26 +254,41 @@ test("MCP 直连写入双轨演化图并在独立前端页面联动展示与清�
       },
     });
 
-    // Navigate from ProjectDetail to independent EvolutionPage
     await page.getByRole("link", { name: "功能演化拆解" }).click();
     await expect(page).toHaveURL(new RegExp(`/projects/${projectID}/evolution$`));
 
-    await expect(page.getByTestId(`evolution-run-${runID}`)).toContainText(
-      "MCP 直连",
-    );
+    await expect(page.getByTestId("evolution-run-meta")).toContainText("MCP");
     await expect(page.getByTestId("dual-track-graph")).toBeVisible();
     await expect(page.getByTestId("evolution-links-svg")).toBeVisible();
     await expect(page.getByTestId("evolution-stage-stage-minimal")).toBeVisible();
     await expect(
       page.getByTestId("evolution-stage-stage-hardening"),
     ).toBeVisible();
+    // Detail panel starts collapsed for high information density
+    await expect(page.getByTestId("evolution-detail-panel")).toHaveCount(0);
+
+    // Verify SVG width covers the rightmost commit node (no clipped lines)
+    const svgWidth = Number(
+      await page.getByTestId("evolution-links-svg").getAttribute("width"),
+    );
+    const s3 = gitRepo.commits[2].slice(0, 7);
+    const commitBox = await page
+      .getByTestId(`evolution-commit-${s3}`)
+      .boundingBox();
+    const canvasBox = await page
+      .getByTestId("evolution-links-svg")
+      .boundingBox();
+    expect(svgWidth).toBeGreaterThanOrEqual(680);
+    expect(canvasBox.x + canvasBox.width).toBeGreaterThanOrEqual(
+      commitBox.x + commitBox.width,
+    );
 
     const s1 = gitRepo.commits[0].slice(0, 7);
     const s2 = gitRepo.commits[1].slice(0, 7);
-    const s3 = gitRepo.commits[2].slice(0, 7);
 
-    // Clicking stage-hardening highlights c2 and c3 and dims c1
+    // Clicking stage expands detail and highlights mapped commits
     await page.getByTestId("evolution-stage-stage-hardening").click();
+    await expect(page.getByTestId("evolution-detail-panel")).toBeVisible();
     await expect(page.getByTestId(`evolution-commit-${s2}`)).toHaveAttribute(
       "data-highlighted",
       "true",
@@ -287,25 +302,31 @@ test("MCP 直连写入双轨演化图并在独立前端页面联动展示与清�
       "false",
     );
 
-    // Clicking commit c1 shows real diff and verification output
+    // Clicking commit shows real verification output, and collapse button hides detail
     await page.getByTestId(`evolution-commit-${s1}`).click();
-    await expect(page.getByTestId("evolution-commit-detail")).toContainText(
+    await expect(page.getByTestId("evolution-detail-panel")).toContainText(
       "minimal-router-ok",
     );
+    await page.getByRole("button", { name: "收起", exact: true }).click();
+    await expect(page.getByTestId("evolution-detail-panel")).toHaveCount(0);
+
+    // MCP guide modal opens on demand
+    await page.getByRole("button", { name: "MCP 指引", exact: true }).click();
+    await expect(page.getByText("create_evolution_run")).toBeVisible();
+    await page.getByRole("button", { name: "关闭", exact: true }).last().click();
 
     // Cleanup active worktrees
-    await page.getByRole("button", { name: /清理临时检出/ }).click();
+    await page.getByRole("button", { name: /清理检出/ }).click();
     await expect(page.getByRole("status")).toContainText("已清理");
-    await expect(page.getByRole("button", { name: "清理临时检出 (0)" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "清理检出 (0)" })).toBeVisible();
 
     // Create a second run from Web UI
-    await page.getByRole("button", { name: "新建演化任务", exact: true }).click();
+    await page.getByRole("button", { name: "新建任务", exact: true }).click();
     await page.getByLabel("任务标题").fill("Web 演化任务示例");
     await page.getByLabel("Git 仓库地址").fill(gitRepo.repoURL);
     await page.getByLabel("目标功能主题（可选）").fill("router");
     await page.getByRole("button", { name: "创建并克隆镜像" }).click();
-    await expect(page.getByText("Web 演化任务示例").first()).toBeVisible();
-    await expect(page.getByText("Web 创建").first()).toBeVisible();
+    await expect(page.getByTestId("evolution-run-meta")).toContainText("Web");
 
     // Viewer can read dual-track graph but cannot create or cleanup
     await capture("go", ["run", "./cmd/admin", "seed-development"], {
@@ -335,13 +356,17 @@ test("MCP 直连写入双轨演化图并在独立前端页面联动展示与清�
       viewerPage.getByRole("heading", { name: "环境概览" }),
     ).toBeVisible();
     await viewerPage.goto(`/projects/${projectID}/evolution`);
-    await viewerPage.getByTestId(`evolution-run-${runID}`).click();
+    await viewerPage.getByTestId("evolution-run-select").click();
+    await viewerPage
+      .locator(".ant-select-item-option")
+      .filter({ hasText: "MCP 路由演化拆解" })
+      .click();
     await expect(viewerPage.getByTestId("dual-track-graph")).toBeVisible();
     await expect(
-      viewerPage.getByRole("button", { name: "新建演化任务", exact: true }),
+      viewerPage.getByRole("button", { name: "新建任务", exact: true }),
     ).toHaveCount(0);
     await expect(
-      viewerPage.getByRole("button", { name: /清理临时检出/ }),
+      viewerPage.getByRole("button", { name: /清理检出/ }),
     ).toHaveCount(0);
     await viewerContext.close();
   } finally {

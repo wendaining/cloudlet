@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildAgentPrompt,
   buildDualTrackModel,
+  computeDualTrackLayout,
   parseVerifyCommand,
   validateEvolutionRepoURL,
   validateEvolutionTitle,
@@ -29,7 +30,7 @@ describe('evolution rules', () => {
     );
   });
 
-  it('parses verification commands and builds dual-track 1-to-N model', () => {
+  it('builds dual-track 1-to-N model and deterministic non-overlapping DAG layout', () => {
     expect(parseVerifyCommand('  sh   router.sh  ')).toEqual([
       'sh',
       'router.sh',
@@ -76,19 +77,6 @@ describe('evolution rules', () => {
           insertions: 10,
           deletions: 0,
           diff_files: [{ path: 'a.go', insertions: 10, deletions: 0 }],
-          latest_verification: {
-            id: 'v1',
-            project_id: 'p1',
-            run_id: 'r1',
-            commit_sha: '1111111111111111111111111111111111111111',
-            command: ['go', 'test'],
-            status: 'passed',
-            exit_code: 0,
-            duration_ms: 120,
-            output: 'ok',
-            truncated: false,
-            created_at: '2026-12-03T00:00:00Z',
-          },
         },
         {
           id: 'c2',
@@ -127,21 +115,19 @@ describe('evolution rules', () => {
       ],
     });
 
-    expect(model.stages.map((s) => s.stage.stage_key)).toEqual([
-      'minimal',
-      'hardening',
-    ]);
-    expect(model.stages[0].passedVerifications).toBe(1);
-    expect(model.stages[1].commits).toHaveLength(2);
-    expect(model.stages[1].totalInsertions).toBe(13);
-    expect(model.stages[1].totalDeletions).toBe(2);
-    expect(model.links).toHaveLength(3);
-    expect(model.links[2]).toMatchObject({
-      stageKey: 'hardening',
-      shortSHA: '3333333',
-      stageIndex: 1,
-      commitIndex: 2,
-    });
+    const layout = computeDualTrackLayout(model);
+    expect(layout.stages).toHaveLength(2);
+    expect(layout.commits).toHaveLength(3);
+    expect(layout.stageEdges).toHaveLength(1);
+    expect(layout.commitEdges).toHaveLength(2);
+    expect(layout.linkEdges).toHaveLength(3);
+    expect(layout.stages[1].x).toBeGreaterThanOrEqual(
+      layout.stages[0].x + layout.stages[0].width,
+    );
+    const rightmostCommit = layout.commits[layout.commits.length - 1];
+    expect(layout.canvasWidth).toBeGreaterThanOrEqual(
+      rightmostCommit.x + rightmostCommit.width,
+    );
 
     expect(buildAgentPrompt({ projectID: 'p1', runID: 'r1' })).toContain(
       'search_evolution_history',

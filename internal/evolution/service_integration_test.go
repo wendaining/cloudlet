@@ -236,7 +236,7 @@ func TestEvolutionEndToEndViaMCPAndPermissions(t *testing.T) {
 		"feature_query":          "router",
 		"default_verify_command": []string{"sh", "router.sh"},
 	}, &created)
-	if created.Source != apigen.EvolutionRunSummarySourceMcp || !created.MirrorReady {
+	if created.Source != "mcp" || !created.MirrorReady {
 		t.Fatalf("unexpected created run: %+v", created)
 	}
 
@@ -258,7 +258,7 @@ func TestEvolutionEndToEndViaMCPAndPermissions(t *testing.T) {
 		"run_id":     created.Id.String(),
 		"commit_ref": commits[0],
 	}, &checkout)
-	if checkout.State != apigen.Active {
+	if checkout.State != "active" {
 		t.Fatalf("expected active checkout, got %+v", checkout)
 	}
 
@@ -270,7 +270,7 @@ func TestEvolutionEndToEndViaMCPAndPermissions(t *testing.T) {
 		"path":       "router.sh",
 		"base_ref":   commits[0],
 	}, &inspected)
-	if inspected.Mode != apigen.Diff || inspected.Content == nil || !strings.Contains(*inspected.Content, "+echo validation") {
+	if inspected.Mode != "diff" || inspected.Content == nil || !strings.Contains(*inspected.Content, "+echo validation") {
 		t.Fatalf("unexpected inspect diff: %+v", inspected)
 	}
 
@@ -280,7 +280,7 @@ func TestEvolutionEndToEndViaMCPAndPermissions(t *testing.T) {
 		"run_id":     created.Id.String(),
 		"commit_ref": commits[0],
 	}, &verified)
-	if verified.Status != apigen.Passed || verified.ExitCode != 0 {
+	if verified.Status != "passed" || verified.ExitCode != 0 {
 		t.Fatalf("unexpected verification: %+v", verified)
 	}
 
@@ -303,7 +303,10 @@ func TestEvolutionEndToEndViaMCPAndPermissions(t *testing.T) {
 		t.Fatalf("unexpected saved graph: %+v", saved)
 	}
 
-	var cleanupRes apigen.EvolutionCleanupResult
+	var cleanupRes struct {
+		RunID        string `json:"run_id"`
+		CleanedCount int    `json:"cleaned_count"`
+	}
 	callMCP("cleanup_evolution_checkouts", map[string]any{
 		"project_id": project.ID,
 		"run_id":     created.Id.String(),
@@ -334,7 +337,7 @@ func TestEvolutionEndToEndViaMCPAndPermissions(t *testing.T) {
 	if vGet.StatusCode != http.StatusOK {
 		t.Fatalf("viewer GET status = %d", vGet.StatusCode)
 	}
-	vPost, err := viewerHTTP.Post(srv.URL+"/api/v1/projects/"+project.ID+"/evolutions/"+created.Id.String()+"/cleanup", "application/json", nil)
+	vPost, err := viewerHTTP.Post(srv.URL+"/api/v1/projects/"+project.ID+"/evolutions/"+created.Id.String()+"/actions", "application/json", strings.NewReader(`{"action":"cleanup"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
