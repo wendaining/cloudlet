@@ -186,9 +186,20 @@ export function EvolutionSection({
                       colSpan={columns.length}
                       align="center"
                     >
-                      <Link to={`/projects/${projectID}/evolution`}>
-                        …… 更多
-                        {runs.length > 1 ? `（共 ${runs.length} 条）` : ''}
+                      <Link
+                        to={`/projects/${projectID}/evolution`}
+                        style={{
+                          display: 'block',
+                          padding: '4px 12px',
+                          background: 'rgba(0, 0, 0, 0.02)',
+                          borderRadius: 4,
+                        }}
+                      >
+                        <Typography.Text type="secondary">
+                          {runs.length > 1
+                            ? `查看全部 ${runs.length} 条演化记录 →`
+                            : '查看全部演化记录 →'}
+                        </Typography.Text>
                       </Link>
                     </Table.Summary.Cell>
                   </Table.Summary.Row>
