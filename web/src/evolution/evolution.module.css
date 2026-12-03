@@ -1,0 +1,174 @@
+.page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+.headerRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.section {
+  margin-bottom: 16px;
+}
+
+.runsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.runCard {
+  cursor: pointer;
+  border: 1px solid #d9d9d9;
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: #ffffff;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.runCard:hover {
+  border-color: #1677ff;
+}
+
+.runCardSelected {
+  border-color: #1677ff;
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.15);
+  background: #f5f9ff;
+}
+
+.graphWrapper {
+  position: relative;
+  overflow-x: auto;
+  padding: 8px 4px;
+}
+
+.graphCanvas {
+  position: relative;
+  min-width: 680px;
+}
+
+.trackHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  color: #434343;
+}
+
+.trackRow {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  position: relative;
+  z-index: 2;
+}
+
+.stageCard {
+  flex: 1 1 220px;
+  min-width: 200px;
+  border: 1px solid #d3adf7;
+  background: #f9f0ff;
+  border-radius: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.stageCardActive {
+  border-color: #722ed1;
+  box-shadow: 0 0 0 2px rgba(114, 46, 209, 0.2);
+}
+
+.commitCard {
+  flex: 1 1 200px;
+  min-width: 190px;
+  border: 1px solid #87e8de;
+  background: #e6fffb;
+  border-radius: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.commitCardActive {
+  border-color: #08979c;
+  box-shadow: 0 0 0 2px rgba(8, 151, 156, 0.22);
+}
+
+.dimmed {
+  opacity: 0.45;
+}
+
+.linkLayer {
+  width: 100%;
+  height: 76px;
+  display: block;
+}
+
+.cardTitle {
+  font-weight: 600;
+  color: #1f1f1f;
+  margin-bottom: 4px;
+  word-break: break-word;
+}
+
+.cardMeta {
+  font-size: 12px;
+  color: #595959;
+  line-height: 1.5;
+}
+
+.statsPlus {
+  color: #237804;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.statsMinus {
+  color: #cf1322;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.logPre {
+  background: #141414;
+  color: #e8e8e8;
+  padding: 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-x: auto;
+  max-height: 260px;
+  margin: 0;
+}
+
+.promptPre {
+  background: #fafafa;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  margin: 0;
+}

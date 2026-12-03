@@ -140,7 +140,14 @@ export function ProjectDetail() {
       />
       <Card
         title={currentProject.name}
-        extra={<Link to="/projects">返回项目列表</Link>}
+        extra={
+          <Space>
+            <Link to={`/projects/${currentProject.id}/evolution`}>
+              功能演化拆解
+            </Link>
+            <Link to="/projects">返回项目列表</Link>
+          </Space>
+        }
         className={styles.section}
       >
         <Descriptions column={1}>

@@ -6,6 +6,7 @@ import { Login } from './Login';
 import { Overview } from './Overview';
 import { Projects } from './Projects';
 import { ProjectDetail } from './ProjectDetail';
+import { EvolutionPage } from './evolution/EvolutionPage';
 import styles from './app.module.css';
 
 function AuthenticatedRoutes() {
@@ -36,6 +37,10 @@ function AuthenticatedRoutes() {
       <Route path="/" element={<Overview session={account.data} />} />
       <Route path="/projects" element={<Projects />} />
       <Route path="/projects/:projectID" element={<ProjectDetail />} />
+      <Route
+        path="/projects/:projectID/evolution"
+        element={<EvolutionPage />}
+      />
       <Route path="*" element={<Result status="404" title="页面不存在" />} />
     </Routes>
   );
