@@ -98,6 +98,7 @@ func NewHandler(apiEndpoint string) (http.Handler, error) {
 		})
 	registerWorkerTools(server, apiEndpoint)
 	registerBrowserTools(server, apiEndpoint)
+	registerEvolutionTools(server, apiEndpoint)
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: true,
 	})
