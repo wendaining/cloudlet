@@ -11,6 +11,7 @@ import (
 
 func main() {
 	root := &cobra.Command{Use: "cloudlet-admin", SilenceUsage: true}
+	root.AddCommand(staticSiteCleanupCommand())
 	for _, name := range []string{"migrate", "db-status", "seed-development"} {
 		root.AddCommand(&cobra.Command{Use: name, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			store, err := database.Open(cmd.Context(), os.Getenv("CLOUDLET_DATABASE_URL"))

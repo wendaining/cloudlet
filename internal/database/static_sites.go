@@ -24,6 +24,7 @@ type StaticSiteVersion struct {
 	ArtifactDigest  string
 	Directory       string
 	ResponseHeaders string
+	CleanupPending  bool
 	CreatedAt       time.Time
 }
 
@@ -63,7 +64,7 @@ func (s *Store) StaticSiteVersion(ctx context.Context, projectID, name string, i
 	var version StaticSiteVersion
 	err := s.DB.WithContext(ctx).
 		Joins("JOIN static_sites ON static_sites.id = static_site_versions.site_id").
-		Where("static_sites.project_id = ? AND static_sites.name = ? AND static_site_versions.id = ?", projectID, name, id).
+		Where("static_sites.project_id = ? AND static_sites.name = ? AND static_site_versions.id = ? AND NOT static_site_versions.cleanup_pending", projectID, name, id).
 		First(&version).Error
 	if err != nil {
 		return StaticSiteVersion{}, fmt.Errorf("read static site %q version %s in project %s: %w", name, id, projectID, err)
@@ -96,7 +97,7 @@ func (s *Store) ListStaticSiteVersions(ctx context.Context, projectID, name stri
 		return nil, fmt.Errorf("find static site %q in project %s: %w", name, projectID, err)
 	}
 	items := make([]StaticSiteVersion, 0)
-	query := s.DB.WithContext(ctx).Select("id, site_id, artifact_digest, created_at").Where("site_id = ?", site.ID)
+	query := s.DB.WithContext(ctx).Select("id, site_id, artifact_digest, created_at").Where("site_id = ? AND NOT cleanup_pending", site.ID)
 	if after != nil {
 		query = query.Where("(created_at, id) < (?, ?)", after.CreatedAt, after.ID)
 	}
