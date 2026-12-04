@@ -33,7 +33,7 @@ git checkout master
 git pull --ff-only
 git tag -a srs-v1.0 -m "SRS v1.0 课程基线"
 git push origin srs-v1.0
-gh release create srs-v1.0 --title "SRS v1.0" --notes-file docs/course/srs-v1.0-release.md
+gh release create srs-v1.0 --title "SRS v1.0" --notes-file docs/course/srs-v1.0-release.md --latest=false
 ```
 
 发布后核对以下内容。
@@ -44,6 +44,7 @@ gh release create srs-v1.0 --title "SRS v1.0" --notes-file docs/course/srs-v1.0-
 | Release 标题 | `SRS v1.0` |
 | Release 内容 | 包含本文的发布内容与变更记录 |
 | 软件发布流程 | 未触发 Release 工作流 |
+| Latest 标记 | SRS v1.0 未被标记为 Latest |
 | 文档链接 | 规约、矩阵、模型与发布说明均可访问 |
 
 ## 说明

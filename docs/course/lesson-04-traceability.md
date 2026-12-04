@@ -8,7 +8,7 @@
 | FR-02 | UC-02 | [#32](https://github.com/wendaining/cloudlet/issues/32) | `Project`、`ProjectMember`，[seq-uc02-members](../../models/seq-uc02-members.mmd) | F4 |
 | FR-03 | UC-03 | [#33](https://github.com/wendaining/cloudlet/issues/33) | `Project`、`ProjectMember`、`Operation`，[seq-uc03-resource-status](../../models/seq-uc03-resource-status.mmd) | F4、F5 |
 | FR-04 | UC-04 | [#34](https://github.com/wendaining/cloudlet/issues/34) | `Worker`、`Deployment`、`Artifact`、`CapacityReservation`，[state-worker-deployment](../../models/state-worker-deployment.mmd)，[seq-uc04-worker-publish](../../models/seq-uc04-worker-publish.mmd) | F1 |
-| FR-05 | UC-05 | [#35](https://github.com/wendaining/cloudlet/issues/35) | `Worker`、`Deployment`、`Route`、`Operation`，[seq-uc05-worker-activate](../../models/seq-uc05-worker-activate.mmd) | F1、F5 |
+| FR-05 | UC-05 | [#35](https://github.com/wendaining/cloudlet/issues/35) | `Worker`、`Deployment`、`Route`、`Operation`，[state-worker-deployment](../../models/state-worker-deployment.mmd)，[seq-uc05-worker-activate](../../models/seq-uc05-worker-activate.mmd) | F1、F5 |
 | FR-06 | UC-06 | [#36](https://github.com/wendaining/cloudlet/issues/36) | `Deployment`、`Operation`、`Route`，[state-worker-deployment](../../models/state-worker-deployment.mmd)，[seq-uc06-worker-failure](../../models/seq-uc06-worker-failure.mmd) | F5 |
 | FR-07 | UC-07 | [#37](https://github.com/wendaining/cloudlet/issues/37) | `Route`、`Gateway`，[seq-uc07-gateway-route](../../models/seq-uc07-gateway-route.mmd) | F1 |
 | FR-08 | UC-08 | [#38](https://github.com/wendaining/cloudlet/issues/38) | `DurableNamespace`、`DurableObject`、`Execution`，[seq-uc08-durable-object](../../models/seq-uc08-durable-object.mmd) | F2、F4 |
@@ -24,7 +24,7 @@
 | NFR-01 | UC-18 | [#48](https://github.com/wendaining/cloudlet/issues/48) | `Project`、`ProjectMember`、`SecretVersion`、`Volume`、`Route`，[state-container-execution](../../models/state-container-execution.mmd) | F4 |
 | NFR-02 | UC-19 | [#49](https://github.com/wendaining/cloudlet/issues/49) | `Operation`、`Deployment`、`Execution`，[state-worker-deployment](../../models/state-worker-deployment.mmd)，[state-operation](../../models/state-operation.mmd) | F2、F5 |
 | NFR-03 | UC-20 | [#50](https://github.com/wendaining/cloudlet/issues/50) | `Container`、`Execution`、`Route`、`Gateway`，[state-container-execution](../../models/state-container-execution.mmd) | F2、F5 |
-| NFR-04 | UC-21 | [#51](https://github.com/wendaining/cloudlet/issues/51) | `DurableNamespace`、`DurableObject`、`Deployment`，[state-worker-deployment](../../models/state-worker-deployment.mmd) | F2 |
+| NFR-04 | UC-21 | [#51](https://github.com/wendaining/cloudlet/issues/51) | `DurableNamespace`、`DurableObject`、`Deployment`（DO 交接行为未展开，当前为类级覆盖） | F2 |
 | NFR-05 | UC-22 | [#52](https://github.com/wendaining/cloudlet/issues/52) | `CapacityReservation`、`ProjectQuota`，[state-container-execution](../../models/state-container-execution.mmd) | F3 |
 | FR-18 | UC-23 | [#53](https://github.com/wendaining/cloudlet/issues/53) | `WebhookSubscription`、`WebhookEvent`、`Operation`，[seq-uc23-webhook](../../models/seq-uc23-webhook.mmd) | F6 |
 | FR-19 | UC-24 | [#54](https://github.com/wendaining/cloudlet/issues/54) | `Operation`、`Worker`、`Container`、`BrowserSession`，[seq-uc24-dashboard](../../models/seq-uc24-dashboard.mmd) | F2、F5 |
@@ -37,7 +37,7 @@
 | [state-worker-deployment](../../models/state-worker-deployment.mmd) | 状态图 | UC-04、UC-05、UC-06、UC-19 | FR-04、FR-05、FR-06、NFR-02 |
 | [state-container-execution](../../models/state-container-execution.mmd) | 状态图 | UC-10、UC-11、UC-12、UC-18、UC-20、UC-22 | FR-10、FR-11、FR-12、NFR-01、NFR-03、NFR-05 |
 | [state-browser-session](../../models/state-browser-session.mmd) | 状态图 | UC-13、UC-14、UC-15 | FR-13、FR-14、FR-15 |
-| [state-operation](../../models/state-operation.mmd) | 状态图 | UC-03、UC-16、UC-19、UC-23 | FR-03、FR-16、NFR-02、FR-18 |
+| [state-operation](../../models/state-operation.mmd) | 状态图 | UC-16、UC-19 | FR-16、NFR-02 |
 | [seq-uc01-login](../../models/seq-uc01-login.mmd) | 顺序图 | UC-01 | FR-01 |
 | [seq-uc02-members](../../models/seq-uc02-members.mmd) | 顺序图 | UC-02 | FR-02 |
 | [seq-uc03-resource-status](../../models/seq-uc03-resource-status.mmd) | 顺序图 | UC-03 | FR-03 |
@@ -63,8 +63,11 @@
 | 检查项 | 结果 |
 | --- | --- |
 | 需求条目 | 24 条，全部给出至少一个模型元素 |
-| 分析类 | 23 个，覆盖五类参与者与全部资源对象 |
+| 分析类 | 23 个，覆盖成员角色与全部资源对象 |
 | 状态图 | 4 个，覆盖 Worker 版本、容器执行、浏览器会话与操作记录 |
 | 顺序图 | 19 个，每张对应一个用例 |
-| 用例覆盖 | 24 个用例的参与者与数据在类图中都有对应类，核心用例有独立顺序图 |
+| 用例覆盖 | 24 个用例的系统内对象与成员角色在类图中都有对应类，核心用例有独立顺序图 |
 | 异常路径 | Worker 发布失败、容器就绪失败、清理失败、浏览器导航超时、容量不足与恢复预算耗尽均有状态或顺序描述 |
+| 取消路径 | 容器执行状态图的 `cancelled` 来自实现层 #122，不在 SRS v1.0 的 24 条需求内，未计入需求覆盖 |
+
+NFR-04 的 DO 交接行为当前由类图中的 `DurableNamespace` 覆盖，未展开为独立状态图。

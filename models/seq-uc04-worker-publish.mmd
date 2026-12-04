@@ -1,4 +1,5 @@
 sequenceDiagram
+    title UC-04 部署 Worker
     autonumber
     actor D as 开发者
     participant API as 管理API
@@ -6,9 +7,6 @@ sequenceDiagram
     participant A as 产物存储
     participant C as 容量服务
     participant W as workerd
-    participant R as 路由服务
-    participant G as Gateway
-    actor U as 应用调用方
 
     D->>API: POST 部署模块、绑定与兼容配置
     API->>O: 按幂等键登记操作
@@ -17,18 +15,16 @@ sequenceDiagram
     API->>C: 预留 CPU、内存与实例
     C-->>API: 预留成功
     API->>W: 启动预检与候选执行
-    W-->>API: 真实端点就绪
-    API->>R: 事务写入活动版本与项目路由
-    R->>G: 应用路由快照
-    G-->>R: 快照生效
-    API->>O: 操作成功
-    API-->>D: 部署标识与操作标识
-    U->>G: GET 项目域名
-    G->>W: 转发请求
-    W-->>G: Worker 响应
-    G-->>U: 返回响应
-    alt 预检或就绪失败
+    alt 预检与就绪成功
+        W-->>API: 真实端点就绪
+        API->>O: 操作成功
+        API-->>D: 部署标识与操作标识
+    else 预检或就绪失败
         W-->>API: 失败原因
+        API->>W: 清理候选执行
+        W-->>API: 候选执行已清理
+        API->>C: 确认清理后释放容量
         API->>O: 操作失败
-        API-->>D: 失败操作与原版本保持活动
+        API-->>D: 失败原因与原版本保持活动
     end
+    note over API: 首次发布在候选就绪后自动激活；后续版本由 UC-05 显式激活

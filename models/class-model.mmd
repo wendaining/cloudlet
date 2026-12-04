@@ -19,7 +19,6 @@ classDiagram
     class Project["项目"] {
         +string projectID
         +string name
-        +ProjectState state
         +addMember(account, role) ProjectMember
         +reserve(request) CapacityReservation
     }
@@ -62,7 +61,6 @@ classDiagram
 
     class DurableNamespace["DO 命名空间"] {
         +uuid namespaceID
-        +string storageID
         +string ownerExecutionID
         +handover(target) HandoverResult
     }
@@ -77,8 +75,6 @@ classDiagram
     class Container["容器资源"] {
         +string containerID
         +string name
-        +string imageDigest
-        +int port
         +ContainerConfig activeConfig
         +start(config) Operation
         +stop() Operation
@@ -104,7 +100,6 @@ classDiagram
     class Execution["执行实例"] {
         +string executionID
         +int generation
-        +string dockerID
         +ExecutionState state
         +observe() Observation
     }
@@ -195,13 +190,13 @@ classDiagram
     Container "1" *-- "0..*" ContainerConfig : 配置
     Container "1" *-- "0..*" Execution : 执行
     Container "1" *-- "0..*" Volume : 声明
-    ContainerConfig "1" --> "0..*" Volume : 挂载
+    ContainerConfig "0..*" --> "0..*" Volume : 挂载
     Volume "0..1" -- "0..1" Execution : 写者
     BrowserSession "1" -- "1" Execution : 运行于
     BrowserSession "1" *-- "0..*" BrowserPage : 打开
-    BrowserSession "1" *-- "0..*" Artifact : 产出
+    BrowserSession "1" --> "0..*" Artifact : 产出
     Execution "1" -- "0..1" CapacityReservation : 占用
     Operation "1" --> "0..1" Execution : 观测
-    Operation "0..*" --> "0..1" WebhookEvent : 触发
+    Operation "1" --> "0..*" WebhookEvent : 触发
     Route "0..*" -- "1" Gateway : 加载
     Gateway ..> Route : 读取快照

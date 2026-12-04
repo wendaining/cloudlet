@@ -1,4 +1,5 @@
 sequenceDiagram
+    title UC-02 管理项目成员
     autonumber
     actor O as 所有者
     actor D as 开发者
@@ -9,14 +10,19 @@ sequenceDiagram
 
     O->>API: POST /projects/{id}/members
     API->>P: 校验所有者身份
-    P-->>API: 所有者角色
-    API->>A: 按邮箱读取已有账号
-    alt 账号存在且请求者为所有者
-        A-->>API: 账号标识
-        API->>P: 保存成员角色
-        API-->>O: 201 成员与角色
-    else 账号不存在
-        API-->>O: 404
+    alt 请求者不是所有者
+        P-->>API: 角色不足
+        API-->>O: 403 并保持原权限
+    else 请求者是所有者
+        P-->>API: 所有者角色
+        API->>A: 按邮箱读取已有账号
+        alt 账号存在
+            A-->>API: 账号标识
+            API->>P: 保存成员角色
+            API-->>O: 201 成员与角色
+        else 账号不存在
+            API-->>O: 404
+        end
     end
     D->>API: 修改成员角色
     API->>P: 校验角色

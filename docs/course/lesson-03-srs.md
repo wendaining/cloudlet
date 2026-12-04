@@ -72,7 +72,7 @@ flowchart LR
 
 ## 分析模型
 
-分析模型源文件位于 [models/README.md](../../models/README.md)，说明见[第 4 课分析模型包](lesson-04-analysis-models.md)。类图覆盖全部用例的参与者与数据，状态图覆盖 Worker 版本、容器执行、浏览器会话与操作记录，顺序图对应 19 个核心用例。需求、用例与模型元素的对应关系见[追溯矩阵 v1](lesson-04-traceability.md)。
+分析模型源文件位于 [models/README.md](../../models/README.md)，说明见[第 4 课分析模型包](lesson-04-analysis-models.md)。类图覆盖系统内对象、成员角色与资源数据，状态图覆盖 Worker 版本、容器执行、浏览器会话与操作记录，顺序图对应 19 个核心用例。需求、用例与模型元素的对应关系见[追溯矩阵 v1](lesson-04-traceability.md)。
 
 ## 功能需求
 
