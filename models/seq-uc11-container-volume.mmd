@@ -1,0 +1,25 @@
+sequenceDiagram
+    title UC-11 使用容器数据卷
+    autonumber
+    actor D as 开发者
+    participant API as 管理API
+    participant K as Docker
+    participant V as 可写数据卷
+    participant E as 容器执行
+
+    D->>API: 创建容器并声明可写数据卷
+    API->>K: 创建带归属标签的数据卷
+    K-->>API: 卷名与归属
+    API->>E: 启动执行并挂载数据卷
+    E->>V: 写入业务数据
+    D->>API: 停止容器
+    API->>E: 停止并删除执行容器
+    API->>V: 保留数据卷
+    D->>API: 再次启动容器
+    API->>E: 创建新执行序号并挂载同一数据卷
+    E->>V: 读取原业务数据
+    V-->>E: 原数据完整
+    alt 第二个可写执行申请同一数据卷
+        API-->>D: 409 单写者冲突
+    end
+    note over V: 只读卷可以同时挂载，写权限只属于源容器

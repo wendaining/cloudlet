@@ -1,0 +1,33 @@
+sequenceDiagram
+    title UC-16 查询 CLI 操作结果
+    autonumber
+    actor D as 开发者
+    participant CLI as CLI
+    participant API as 管理API
+    participant O as 操作记录
+
+    D->>CLI: cloudlet operation get
+    CLI->>API: GET 项目操作
+    API->>O: 校验项目权限并读取操作
+    alt 操作成功
+        O-->>API: 成功终态
+        API-->>CLI: 200
+        CLI-->>D: 结果与退出码 0
+    else 操作失败
+        O-->>API: 失败终态
+        API-->>CLI: 200
+        CLI-->>D: 失败原因与退出码 2
+    else 操作仍在进行
+        O-->>API: 进行中
+        API-->>CLI: 200
+        CLI-->>D: 当前阶段与退出码 3
+    else 未认证
+        API-->>CLI: 401
+        CLI-->>D: 退出码 4
+    else 操作不存在或项目不可见
+        API-->>CLI: 404
+        CLI-->>D: 退出码 5
+    else 参数、网络或响应错误
+        CLI-->>D: 退出码 1
+    end
+    note over CLI: wait 命令超时返回 124，取消返回 130

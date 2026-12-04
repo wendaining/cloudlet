@@ -85,6 +85,14 @@ make dev 检查配置与端口，使用 compose.yaml 和 compose.dev.yaml 启动
 
 配置管理数据库时，服务 JSON 需要设置 `site_storage_directory` 为平台独占的可写绝对路径。本地开发入口将其设为 `.local/实例名称/site-storage`。服务器部署需要为该路径提供持久化存储，并与数据库一起保留。目录下的 `archives` 保存原始 ZIP，`versions` 保存已解包文件。
 
+维护静态站点存储时，停止使用该数据库与存储目录的管理服务和 Gateway，避免旧路由快照或正在读取的请求继续访问已退役的目录。使用该实例的服务配置和数据库环境变量运行清理命令。将 `STATIC_RETENTION_CUTOFF` 设为实例保留策略对应的 RFC 3339 截止时间。
+
+```sh
+go run ./cmd/admin clean-static-versions --config "$CLOUDLET_CONFIG" --before "$STATIC_RETENTION_CUTOFF"
+```
+
+命令仅清理创建时间早于截止时间且没有公开路由引用的版本。截止时间上的版本继续保留。命令确认目录位于实例的 `versions` 中且归属有效，然后标记版本以阻止重新发布。目录删除并同步后移除版本记录，输出已确认清理的数量。中断后重新执行命令可继续清理。原始 ZIP 和站点本身继续保留。
+
 创建另一个实例时执行 make setup ENV_FILE=.env.feature.local，编辑该文件中的实例名称、数据库端口和四个服务端口，再运行：
 
 ```sh

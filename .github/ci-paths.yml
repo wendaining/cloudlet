@@ -1,5 +1,6 @@
 docs:
   - 'docs/**'
+  - 'models/**'
   - '**/*.md'
   - 'LICENSE*'
   - 'NOTICE*'
@@ -236,6 +237,7 @@ packaging:
 unclassified:
   - '**'
   - '!docs/**'
+  - '!models/**'
   - '!**/*.md'
   - '!LICENSE*'
   - '!NOTICE*'

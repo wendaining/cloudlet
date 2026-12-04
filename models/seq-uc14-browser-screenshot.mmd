@@ -1,0 +1,25 @@
+sequenceDiagram
+    title UC-14 下载截图
+    autonumber
+    actor D as 开发者
+    actor M as 项目成员
+    participant API as 管理API
+    participant B as Chromium
+    participant A as 产物存储
+
+    D->>API: POST /screenshot
+    API->>B: 截取当前视口
+    alt 页面可截图且未超出上限
+        B-->>API: PNG 字节
+        API->>A: 按 SHA-256 保存产物
+        API-->>D: 摘要、大小与下载地址
+        M->>API: 下载产物
+        API->>A: 校验项目、会话与产物归属
+        A-->>API: PNG 字节
+        API-->>M: 下载内容与摘要一致
+    else 尚未导航
+        API-->>D: 409
+    else 超过 2 MiB 上限
+        API-->>D: 422
+    end
+    note over A: 会话关闭后项目成员仍可下载已保存产物

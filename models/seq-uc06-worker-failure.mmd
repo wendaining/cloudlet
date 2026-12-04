@@ -1,0 +1,30 @@
+sequenceDiagram
+    title UC-06 失败发布保留原版本
+    autonumber
+    actor D as 开发者
+    participant API as 管理API
+    participant O as 操作记录
+    participant W as workerd
+    participant R as 路由服务
+    participant G as Gateway
+    actor U as 应用调用方
+
+    D->>API: 部署候选版本 B
+    API->>O: 按幂等键登记操作
+    API->>W: 预检版本 B
+    alt 预检失败
+        W-->>API: 模块、绑定或迁移错误
+        API->>O: 记录失败原因与终态
+        API-->>D: 失败操作
+    else 就绪检查失败
+        API->>W: 启动候选执行
+        W-->>API: 超时、退出或端口未发布
+        API->>O: 记录失败原因与终态
+        API-->>D: 失败操作
+    end
+    API->>R: 保持版本 A 的路由
+    U->>G: GET 项目域名
+    G->>W: 转发到版本 A
+    W-->>G: 版本 A 响应
+    G-->>U: 返回响应
+    note over R: 失败版本不注册路由，原活动版本继续服务

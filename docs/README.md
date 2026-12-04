@@ -40,3 +40,6 @@
 | [第 3 课需求规约](course/lesson-03-srs.md) | 功能、非功能需求、用例图和核心场景 |
 | [第 3 课需求追溯矩阵 v0](course/lesson-03-traceability.md) | 需求 ID、用例、Issue 和调研依据 |
 | [第 3 课课堂讲解提纲](course/lesson-03-presentation.md) | 8 分钟讲解安排和评审问题 |
+| [第 4 课分析模型包](course/lesson-04-analysis-models.md) | 类图、状态图、顺序图与互查要点 |
+| [第 4 课需求追溯矩阵 v1](course/lesson-04-traceability.md) | 需求 ID、用例、用户故事、模型元素和调研依据 |
+| [SRS v1.0 发布说明](course/srs-v1.0-release.md) | 课程基线内容、变更记录、标签与发布步骤 |

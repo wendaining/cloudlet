@@ -1,0 +1,28 @@
+sequenceDiagram
+    title UC-15 关闭浏览器会话
+    autonumber
+    actor D as 开发者
+    participant API as 管理API
+    participant O as 操作记录
+    participant K as Docker
+    participant C as 容量服务
+
+    D->>API: DELETE 浏览器会话
+    API->>O: 按幂等键登记关闭操作
+    API->>K: 关闭会话容器
+    K-->>API: 容器退出
+    API->>C: 确认容器删除后释放容量
+    C-->>API: 容量已释放
+    API->>O: 记录关闭终态
+    API-->>D: 200 已关闭
+    alt 到达绝对期限
+        API->>K: 后台检查并关闭会话容器
+        K-->>API: 容器退出
+        API->>C: 释放容量
+        API->>O: 记录关闭终态
+    end
+    alt 清理失败
+        API->>O: 保留容量与待处理状态
+        API-->>D: 后续检查重试
+    end
+    note over O: 重复关闭返回已记录的终态

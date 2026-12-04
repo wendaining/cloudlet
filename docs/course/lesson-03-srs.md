@@ -1,6 +1,6 @@
 # 第 3 课需求规约
 
-状态为课前评审稿。教师评审通过并签字后建立 SRS v1.0 基线。关联 [第 3 课任务 #65](https://github.com/wendaining/cloudlet/issues/65)。
+状态为 SRS v1.0 课程基线。评审记录由课程流程保存。关联 [第 3 课任务 #65](https://github.com/wendaining/cloudlet/issues/65) 与 [第 4 课任务 #309](https://github.com/wendaining/cloudlet/issues/309)。
 
 ## 业务问题与项目目标
 
@@ -70,9 +70,13 @@ flowchart LR
     Navigate --- Site
 ```
 
+## 分析模型
+
+分析模型源文件位于 [models/README.md](../../models/README.md)，说明见[第 4 课分析模型包](lesson-04-analysis-models.md)。类图覆盖系统内对象、成员角色与资源数据，状态图覆盖 Worker 版本、容器执行、浏览器会话与操作记录，顺序图对应 19 个核心用例。需求、用例与模型元素的对应关系见[追溯矩阵 v1](lesson-04-traceability.md)。
+
 ## 功能需求
 
-每条需求的完整 Given、When、Then 保存在[对应的用户故事 Issue](lesson-03-traceability.md)。下表列出评审中可以观察的结果。
+每条需求的完整 Given、When、Then 保存在[追溯矩阵 v1](lesson-04-traceability.md)所列的用户故事 Issue。下表列出评审中可以观察的结果。
 
 | 需求 ID | 用例 | 描述与验收标准 |
 | --- | --- | --- |
@@ -174,10 +178,11 @@ Webhook 是本项目的外部集成点（UC-23、FR-18）。部署失败、执�
 
 ## 评审、发布与变更
 
-教师逐项确认需求完整、可测试且前后一致，签字后将规约、用例图、[追溯矩阵 v0](lesson-03-traceability.md)和变更记录纳入课程基线。GitHub Release 标题使用 SRS v1.0。
+教师逐项确认需求完整、可测试且前后一致，评审记录由课程流程保存后将规约、用例图、[追溯矩阵 v1](lesson-04-traceability.md)、[分析模型包](lesson-04-analysis-models.md)和变更记录纳入课程基线。GitHub Release 标题使用 SRS v1.0，标签使用 `srs-v1.0`，发布步骤见 [SRS v1.0 发布说明](srs-v1.0-release.md)。
 
 需求变更先建 Issue，记录变更理由、受影响的需求与用例、来源和验收标准。经人工确认后，通过 PR 修改规约及追溯矩阵，记录评审结论，并在发布时附上变更记录。
 
 | 版本 | 状态 | 变更 |
 | --- | --- | --- |
 | 课前评审稿 | 待教师评审 | 将 24 条用户故事整理为功能与非功能需求，补充用例图、场景和追溯关系。 |
+| SRS v1.0 | 课程基线 | 建立课程基线，补充分析模型包与追溯矩阵 v1，确认 24 条需求可以追溯到模型元素。 |
