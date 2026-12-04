@@ -1,0 +1,36 @@
+stateDiagram-v2
+    state "已登记" as requested
+    state "启动中" as starting
+    state "可用" as ready
+    state "导航中" as navigating
+    state "截图中" as capturing
+    state "关闭中" as closing
+    state "清理待确认" as cleanup_pending
+    state "已关闭" as closed
+    state "已拒绝" as rejected
+    state "失败" as failed
+
+    [*] --> requested
+    requested --> starting : 容量预留成功
+    requested --> rejected : 容量不足或宿主能力缺失
+    starting --> ready : Chromium 与会话页面就绪
+    starting --> failed : 容器启动或就绪失败
+    ready --> navigating : 导航到 HTTP 或 HTTPS 页面
+    navigating --> ready : 返回最终地址与标题
+    navigating --> failed : 导航超时或页面崩溃
+    ready --> capturing : 请求截图
+    capturing --> ready : 生成 PNG 产物
+    capturing --> failed : 页面不可截图或超出上限
+    ready --> closing : 开发者关闭
+    ready --> closing : 到达绝对期限
+    failed --> closing : 回收容器
+    closing --> closed : 容器退出且容量释放
+    closing --> cleanup_pending : 容器删除或容量释放失败
+    cleanup_pending --> closing : 后续检查重试
+    closed --> [*]
+    rejected --> [*]
+
+    note right of ready
+        导航、截图与关闭共用会话期限
+        关闭后已保存产物仍可由项目成员下载
+    end note

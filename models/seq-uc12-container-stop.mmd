@@ -1,0 +1,29 @@
+sequenceDiagram
+    title UC-12 停止或删除容器
+    autonumber
+    actor D as 开发者
+    participant API as 管理API
+    participant O as 操作记录
+    participant R as 路由服务
+    participant G as Gateway
+    participant K as Docker
+    participant C as 容量服务
+
+    D->>API: 停止或删除容器
+    API->>O: 按幂等键登记操作
+    API->>R: 撤销容器公开路由
+    R->>G: 应用路由快照
+    G-->>R: 新请求不再进入容器
+    API->>K: 停止并删除容器
+    K-->>API: 容器已删除
+    API->>C: 确认清理后释放容量
+    C-->>API: 容量已释放
+    API->>O: 操作成功
+    API-->>D: 停止或删除结果
+    alt 删除并确认删除数据卷
+        API->>K: 删除声明的数据卷
+        K-->>API: 数据卷不存在
+    else 清理失败
+        API->>O: 保留待处理状态与容量
+        API-->>D: 使用同一幂等键重试
+    end

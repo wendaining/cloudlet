@@ -1,0 +1,29 @@
+sequenceDiagram
+    title UC-23 接收失败通知
+    autonumber
+    participant P as 事件发布器
+    participant O as 操作记录
+    participant S as Webhook订阅
+    participant E as Webhook事件
+    participant R as HTTPS接收端
+    participant Q as 重试队列
+    actor M as 项目成员
+    participant API as 管理API
+
+    P->>O: 读取失败或异常退出操作
+    P->>S: 读取启用端点与签名密钥标识
+    S-->>P: 端点与密钥标识
+    P->>E: 生成事件标识与签名
+    E->>R: POST 签名 JSON
+    alt 接收端返回 2xx
+        R-->>E: 已接收
+        E->>P: 记录投递成功
+    else 非 2xx 或超时
+        E->>Q: 使用同一事件标识安排重试
+        Q->>R: 再次投递
+        R-->>Q: 重试结果
+    end
+    M->>API: 查询投递状态
+    API->>P: 读取事件与重试结果
+    P-->>API: 投递状态
+    API-->>M: 事件标识与投递结果

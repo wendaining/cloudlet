@@ -1,0 +1,22 @@
+sequenceDiagram
+    title UC-03 查询项目资源状态
+    autonumber
+    actor M as 项目成员
+    participant API as 管理API
+    participant P as 项目存储
+    participant D as 元数据存储
+    participant O as 操作记录
+
+    M->>API: GET 项目 A 的资源
+    API->>P: 校验项目 A 成员关系
+    alt 项目 A 成员
+        P-->>API: 允许读取
+        API->>D: 读取目标状态与实际状态
+        D-->>API: 资源状态
+        API->>O: 读取最近操作
+        O-->>API: 最近操作
+        API-->>M: 200 目标状态、实际状态与最近操作
+    else 查询项目 B
+        API->>P: 校验项目 B 成员关系
+        API-->>M: 404 且不返回项目 B 详情
+    end

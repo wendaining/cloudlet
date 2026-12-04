@@ -1,0 +1,42 @@
+stateDiagram-v2
+    state "已接收" as received
+    state "已保存" as saved
+    state "预检中" as preflighting
+    state "准备执行" as preparing
+    state "候选就绪" as ready
+    state "激活中" as activating
+    state "活动版本" as active
+    state "排空中" as draining
+    state "已停止" as stopped
+    state "失败" as failed
+    state "恢复核对" as recovering
+
+    [*] --> received
+    received --> saved : 保存产物与不可变配置
+    saved --> preflighting : 校验模块、绑定与迁移
+    preflighting --> preparing : 预检通过
+    preflighting --> failed : 模块或绑定不兼容
+    preparing --> ready : 真实 workerd 就绪
+    preparing --> failed : 启动失败或就绪超时
+    ready --> activating : 开发者激活
+    activating --> active : 路由快照生效
+    activating --> failed : 发布序号冲突或快照失败
+    active --> draining : 新版本激活
+    draining --> stopped : 在途请求排空
+    active --> recovering : 控制器重启
+    preparing --> recovering : 控制器重启
+    recovering --> ready : 接管候选执行
+    recovering --> failed : 配置不一致或执行缺失
+    active --> active : 重复激活返回原结果
+    failed --> [*]
+    stopped --> [*]
+
+    note right of failed
+        失败版本保留失败原因
+        原活动版本与域名继续服务
+    end note
+
+    note right of active
+        同一项目的发布操作串行
+        激活事务校验活动版本与发布序号
+    end note

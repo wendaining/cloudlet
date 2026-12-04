@@ -1,0 +1,21 @@
+sequenceDiagram
+    title UC-08 读写 DO 状态
+    autonumber
+    actor D as 开发者
+    participant API as 管理API
+    participant W as Worker
+    participant O as DO 对象
+    participant S as 持久化存储
+
+    D->>API: 写入对象标识与键值
+    API->>W: 转发业务请求
+    W->>O: write(key, value)
+    O->>S: 提交事务
+    S-->>O: 已提交
+    D->>API: 读取同一对象标识
+    API->>W: 转发业务请求
+    W->>O: read(key)
+    O-->>W: 已提交值
+    W-->>API: 业务响应
+    API-->>D: 返回已提交值
+    note over O: 未提交事务对其他请求不可见，不同对象标识不共享状态

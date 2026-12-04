@@ -1,0 +1,53 @@
+stateDiagram-v2
+    state "已登记" as requested
+    state "容量已预留" as admitted
+    state "启动中" as starting
+    state "就绪探测" as probing
+    state "运行中" as running
+    state "停止中" as stopping
+    state "清理待确认" as cleanup_pending
+    state "已停止" as stopped
+    state "已拒绝" as rejected
+    state "已取消" as cancelled
+    state "失败" as failed
+    state "恢复核对" as recovering
+    state "异常退出处理" as recovering_after_exit
+    state "观测缺失" as absent
+
+    [*] --> requested
+    requested --> admitted : 主机与项目容量预留成功
+    requested --> rejected : 容量不足或归属冲突
+    admitted --> starting : 准备镜像并创建容器
+    admitted --> cancelled : 取消尚未就绪的启动
+    starting --> probing : Docker 容器运行
+    starting --> failed : 镜像准备或启动失败
+    starting --> cancelled : 取消尚未就绪的启动
+    probing --> running : HTTP 就绪且路由生效
+    probing --> failed : 探测超时、容器退出或端口未发布
+    probing --> cancelled : 取消尚未就绪的启动
+    running --> stopping : 停止或删除
+    stopping --> stopped : 容器删除且容量释放
+    stopping --> cleanup_pending : 容器删除或容量释放失败
+    cleanup_pending --> stopping : 使用同一幂等键重试
+    running --> recovering : 控制器重启
+    recovering --> running : 接管原容器
+    recovering --> failed : 配置不一致或执行缺失
+    running --> recovering_after_exit : 非零退出或内存超限
+    recovering_after_exit --> starting : 恢复预算内创建新执行
+    recovering_after_exit --> failed : 超出恢复预算
+    running --> absent : Docker 中观测不到容器
+    absent --> failed : 记录失败并释放容量
+    rejected --> [*]
+    cancelled --> [*]
+    failed --> [*]
+    stopped --> [*]
+
+    note right of running
+        可写数据卷只允许一个运行中的执行写入
+        只读卷可以与源容器同时挂载
+    end note
+
+    note right of cleanup_pending
+        清理结果未确认时保留容量
+        后续检查或重复请求继续清理
+    end note

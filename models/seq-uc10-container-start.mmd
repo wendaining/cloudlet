@@ -1,0 +1,45 @@
+sequenceDiagram
+    title UC-10 启动容器
+    autonumber
+    actor D as 开发者
+    participant API as 管理API
+    participant O as 操作记录
+    participant C as 容量服务
+    participant K as Docker
+    participant R as 路由服务
+    participant G as Gateway
+    actor U as 应用调用方
+
+    D->>API: POST 镜像摘要、端口、配额与数据卷声明
+    API->>O: 按幂等键登记操作
+    API->>API: 校验摘要、端口、域名与挂载声明
+    API->>C: 预留主机与项目容量
+    alt 容量预留成功
+        C-->>API: 预留成功
+        API->>K: 按摘要准备镜像
+        API->>K: 创建并启动容器
+        K-->>API: 容器运行并发布回环端点
+        API->>K: 执行 HTTP 就绪探测
+        alt 就绪成功
+            K-->>API: 200 至 399
+            API->>R: 事务登记活动执行与项目根路由
+            R->>G: 应用路由快照
+            G-->>R: 快照生效
+            API->>O: 操作成功
+            API-->>D: 容器标识与操作标识
+            U->>G: GET 项目域名
+            G->>K: 转发到容器
+            K-->>G: 容器响应
+            G-->>U: 返回响应
+        else 就绪失败
+            K-->>API: 探测失败
+            API->>K: 停止并删除已创建容器
+            API->>C: 确认清理后释放容量
+            API->>O: 操作失败
+            API-->>D: 失败原因与操作标识
+        end
+    else 容量预留失败
+        C-->>API: 容量不足
+        API->>O: 操作失败
+        API-->>D: 容量不足与操作标识
+    end

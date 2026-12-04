@@ -1,0 +1,32 @@
+sequenceDiagram
+    title UC-17 通过 MCP 操作资源
+    autonumber
+    actor A as 外部Agent
+    participant M as MCP服务
+    participant API as 管理API
+    participant P as 项目存储
+    participant O as 操作记录
+
+    A->>M: 查询项目资源
+    M->>API: 使用当前会话请求
+    API->>P: 校验项目成员关系
+    alt 成员或所有者
+        P-->>API: 允许读取
+        API-->>M: 资源列表
+        M-->>A: 资源与标识
+    else 观察者写入
+        API-->>M: 403
+    else 非成员
+        API-->>M: 404
+    end
+    A->>M: 发起部署
+    M->>API: POST 部署
+    API->>O: 按幂等键登记操作
+    API-->>M: 资源标识与操作标识
+    M-->>A: 资源标识与操作标识
+    A->>M: 查询同一操作
+    M->>API: GET 操作
+    API->>O: 读取终态
+    O-->>API: 成功或失败
+    API-->>M: 同一终态
+    M-->>A: 同一终态
