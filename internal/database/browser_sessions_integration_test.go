@@ -542,24 +542,23 @@ func verifyScreenshotModes(t *testing.T, store *database.Store, api *apigen.Clie
 
 func chromiumPage(t *testing.T, ctx context.Context, docker *client.Client) string {
 	t.Helper()
-	bridge, err := docker.NetworkInspect(ctx, "bridge", client.NetworkInspectOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var address string
-	for _, subnet := range bridge.Network.IPAM.Config {
-		if subnet.Gateway.Is4() {
-			address = subnet.Gateway.String()
-			break
+	address := os.Getenv("CLOUDLET_BROWSER_TEST_HOST")
+	if address == "" {
+		bridge, err := docker.NetworkInspect(ctx, "bridge", client.NetworkInspectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, subnet := range bridge.Network.IPAM.Config {
+			if subnet.Gateway.Is4() {
+				address = subnet.Gateway.String()
+				break
+			}
+		}
+		if address == "" {
+			t.Fatal("Docker bridge has no IPv4 gateway")
 		}
 	}
-	if address == "" {
-		t.Fatal("Docker bridge has no IPv4 gateway")
-	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort(address, "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener, baseURL := listenBrowserFixture(t, address)
 	server := &http.Server{
 		ReadHeaderTimeout: time.Second,
 		Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -595,7 +594,26 @@ throw new Error('console fixture exception');
 	}
 	go server.Serve(listener)
 	t.Cleanup(func() { server.Close() })
-	return "http://" + listener.Addr().String() + "/index.html"
+	return baseURL + "/index.html"
+}
+
+func listenBrowserFixture(t *testing.T, host string) (net.Listener, string) {
+	t.Helper()
+	bind := host
+	if host == os.Getenv("CLOUDLET_BROWSER_TEST_HOST") {
+		// Docker Desktop resolves the advertised host inside the container.
+		bind = "0.0.0.0"
+	}
+	listener, err := net.Listen("tcp4", net.JoinHostPort(bind, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		listener.Close()
+		t.Fatal(err)
+	}
+	return listener, "http://" + net.JoinHostPort(host, port)
 }
 
 func browserCounterPage(t *testing.T, existingFixture string) (string, *atomic.Int64) {
@@ -604,10 +622,7 @@ func browserCounterPage(t *testing.T, existingFixture string) (string, *atomic.I
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort(fixtureURL.Hostname(), "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener, baseURL := listenBrowserFixture(t, fixtureURL.Hostname())
 	var count atomic.Int64
 	server := &http.Server{
 		ReadHeaderTimeout: time.Second,
@@ -631,5 +646,5 @@ button.onclick = () => {
 	}
 	go server.Serve(listener)
 	t.Cleanup(func() { server.Close() })
-	return "http://" + listener.Addr().String() + "/index.html", &count
+	return baseURL + "/index.html", &count
 }

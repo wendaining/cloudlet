@@ -361,12 +361,8 @@ func (s *Store) ActivateContainer(ctx context.Context, container Container, exec
 			}
 			return ErrContainerAlreadyActive
 		}
-		var conflict bool
-		if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM project_routes WHERE host = ? AND (project_id <> ? OR path_prefix = '/'))", execution.Hostname, execution.ProjectID).Row().Scan(&conflict); err != nil {
-			return fmt.Errorf("check container host %q: %w", execution.Hostname, err)
-		}
-		if conflict {
-			return ErrRouteConflict
+		if err := checkContainerRoute(tx, execution.ProjectID, execution.Hostname, execution.PathPrefix); err != nil {
+			return err
 		}
 		result := tx.Model(&ContainerExecution{}).
 			Where("project_id = ? AND id = ? AND state = 'pending'", execution.ProjectID, execution.ID).
@@ -610,12 +606,8 @@ func (s *Store) UpdateContainerExecutionRuntime(ctx context.Context, container C
 			return fmt.Errorf("update container route target: %w", route.Error)
 		}
 		if route.RowsAffected == 0 {
-			var conflict bool
-			if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM project_routes WHERE host = ? AND (project_id <> ? OR path_prefix = '/'))", execution.Hostname, container.ProjectID).Row().Scan(&conflict); err != nil {
-				return fmt.Errorf("check container host %q: %w", execution.Hostname, err)
-			}
-			if conflict {
-				return ErrRouteConflict
+			if err := checkContainerRoute(tx, container.ProjectID, execution.Hostname, execution.PathPrefix); err != nil {
+				return err
 			}
 			restored := ProjectRoute{
 				ID:         uuid.NewString(),
@@ -697,4 +689,22 @@ func (s *Store) DeleteContainer(ctx context.Context, projectID, containerID uuid
 		}
 		return nil
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+}
+
+// CheckContainerRoute validates a prospective public route before starting Docker.
+func (s *Store) CheckContainerRoute(ctx context.Context, projectID uuid.UUID, host, prefix string) error {
+	return checkContainerRoute(s.DB.WithContext(ctx), projectID, host, prefix)
+}
+
+func checkContainerRoute(tx *gorm.DB, projectID uuid.UUID, host, prefix string) error {
+	var conflict bool
+	if err := tx.Raw(`
+		SELECT EXISTS (SELECT 1 FROM project_routes WHERE host = ? AND (project_id <> ? OR path_prefix = ?))`,
+		host, projectID, prefix).Row().Scan(&conflict); err != nil {
+		return fmt.Errorf("check container route %s%s: %w", host, prefix, err)
+	}
+	if conflict {
+		return ErrRouteConflict
+	}
+	return nil
 }

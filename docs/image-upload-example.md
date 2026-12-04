@@ -74,3 +74,14 @@ ORDER BY created_at DESC, id DESC;
 ```
 
 若对象存储写入失败，应用回滚元数据事务。若对象已写入且 PostgreSQL 明确回滚，应用删除该对象。提交结果不明确时，应用记录对象键并保留对象，以免误删实际已经提交的图片。发生此情况时，用日志中的对象键与数据库记录核对。
+
+## 通过 MCP 与 Browser Run 验收
+
+复用上文的应用镜像、测试项目、业务 PostgreSQL、S3 绑定和站点 ZIP。选择 Browser Run 容器也能解析并访问的 Gateway 域名。将 `site/config.js` 的 `apiOrigin` 和容器环境变量 `IMAGE_UPLOAD_ORIGIN` 都设为这个公开来源，包含实际协议和端口。重新打包上传 ZIP，记录返回的版本 ID。用项目所有者的会话连接 Cloudlet 的 `/mcp`。
+
+1. 调用 `publish_static_site_version`，传入 `project_id`、`site_name`、`version_id` 和无端口的 `hostname`。保留返回的公开 URL。
+2. 调用 `create_container`，传入同一 `project_id`、新的 `idempotency_key` 和 `container`。将上文创建容器的 JSON 用作 `container`，把 `hostname` 改成站点域名，并添加 `"path_prefix": "/images"`。Gateway 会把根路径交给站点，把 `/images` 和 `/images/<图片 ID>` 的原路径交给容器。
+3. 调用 `create_browser_session`，将返回的 `id` 用作 `session_id`，并用同一 `project_id` 调用 `navigate_browser_session`，访问发布返回的 URL。
+4. 调用 `capture_browser_screenshot`，用截图作为真实 PNG。调用 `attach_browser_artifact`，传入 `project_id`、`session_id`、同一个 `source_session_id`、截图的 `artifact_id`、`artifact_kind: "screenshot"` 和 `selector: "#image"`。
+5. 调用 `click_browser_page`，传入相同项目和会话，以及 `selector: "form button"`。调用 `wait_for_browser_page`，将 `wait` 设为 `{"condition":"text","text":"图片已上传"}`。再次导航到同一个 URL 模拟刷新，等待页面出现「已加载 1 张图片」（用空桶和空业务表运行）或实际图片数。
+6. 请求同一域名的 `GET /images`，用返回的图片 ID 核对业务 PostgreSQL 和 S3 对象。比对 S3 对象 SHA-256 与 `capture_browser_screenshot` 返回的 `artifact_digest`，然后调用 `close_browser_session`。在 PR 记录环境、操作、域名、图片 ID 和校验结果。

@@ -7,6 +7,7 @@ package containerpublish
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -121,6 +122,7 @@ type Request struct {
 	Image                string             `json:"image"`
 	Port                 uint16             `json:"port"`
 	Hostname             string             `json:"hostname"`
+	PathPrefix           string             `json:"path_prefix,omitempty"`
 	CPUMillis            int64              `json:"cpu_millis"`
 	MemoryBytes          int64              `json:"memory_bytes"`
 	User                 string             `json:"user,omitempty"`
@@ -190,8 +192,14 @@ func ValidateRequest(request Request) (Request, error) {
 	if len(request.Hostname) > 253 {
 		return Request{}, fmt.Errorf("container hostname exceeds 253 bytes: %w", fs.ErrInvalid)
 	}
-	if err := config.ValidateRoutes([]config.Route{{Host: request.Hostname, Target: "http://127.0.0.1:1"}}); err != nil {
-		return Request{}, fmt.Errorf("validate container hostname: %w: %w", fs.ErrInvalid, err)
+	if len(request.PathPrefix) > 253 {
+		return Request{}, fmt.Errorf("container path prefix exceeds 253 bytes: %w", fs.ErrInvalid)
+	}
+	if err := config.ValidateRoutes([]config.Route{{Host: request.Hostname, PathPrefix: request.PathPrefix, Target: "http://127.0.0.1:1"}}); err != nil {
+		return Request{}, fmt.Errorf("validate container route: %w: %w", fs.ErrInvalid, err)
+	}
+	if request.PathPrefix == "/" {
+		request.PathPrefix = ""
 	}
 	request.Hostname = gateway.CanonicalHost(request.Hostname)
 	if request.Command == nil {
@@ -653,7 +661,8 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 	} else if !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
 		return result, true, lookupErr
 	}
-	if err = s.checkHostConflict(ctx, projectID, prepared.Hostname); err != nil {
+	pathPrefix := cmp.Or(prepared.PathPrefix, "/")
+	if err = s.store.CheckContainerRoute(ctx, projectID, prepared.Hostname, pathPrefix); err != nil {
 		return result, true, err
 	}
 	if err = s.advance(ctx, &result, operations.Progress{Phase: operations.Saving, Outcome: operations.InProgress}); err != nil {
@@ -662,7 +671,7 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 	container, execution, err := s.store.CreateContainerExecution(ctx, prepared.Name, database.ContainerExecution{
 		ID: uuid.New(), ProjectID: projectID, OperationID: op.ID,
 		Image: prepared.Image, ImageDigest: prepared.imageDigest, Port: prepared.Port,
-		Hostname: prepared.Hostname, PathPrefix: "/", CPUMillis: prepared.CPUMillis,
+		Hostname: prepared.Hostname, PathPrefix: pathPrefix, CPUMillis: prepared.CPUMillis,
 		MemoryBytes: prepared.MemoryBytes, PIDs: containerPIDs, OpenFiles: containerOpenFiles,
 		UserName: prepared.User, Command: prepared.Command, Env: prepared.Env,
 		PostgresBindingName: binding.name, PostgresSecretVersionID: binding.secretVersionID,
@@ -738,7 +747,7 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, key string, r
 	if err != nil {
 		return result, true, err
 	}
-	if err := config.ValidateRoutes([]config.Route{{Host: prepared.Hostname, Target: target}}); err != nil {
+	if err := config.ValidateRoutes([]config.Route{{Host: prepared.Hostname, PathPrefix: pathPrefix, Target: target}}); err != nil {
 		return result, true, fmt.Errorf("validate container route target: %w: %w", fs.ErrInvalid, err)
 	}
 	if err = s.advance(ctx, &result, operations.Progress{Phase: operations.Activating, Outcome: operations.InProgress}); err != nil {
@@ -805,20 +814,6 @@ func (s *Service) resume(ctx context.Context, projectID uuid.UUID, result *Resul
 
 func (s *Service) ownership(result Result) containers.Ownership {
 	return s.executionOwnership(result.Container, result.Execution)
-}
-
-func (s *Service) checkHostConflict(ctx context.Context, projectID uuid.UUID, host string) error {
-	var conflict bool
-	if err := s.store.DB.WithContext(ctx).Raw(
-		"SELECT EXISTS (SELECT 1 FROM project_routes WHERE host = ? AND (project_id <> ? OR path_prefix = '/'))",
-		host, projectID,
-	).Row().Scan(&conflict); err != nil {
-		return fmt.Errorf("check container host %q: %w", host, err)
-	}
-	if conflict {
-		return database.ErrRouteConflict
-	}
-	return nil
 }
 
 func (s *Service) advance(ctx context.Context, result *Result, progress operations.Progress) error {
@@ -1105,7 +1100,7 @@ func (s *Service) launchContainerExecution(ctx context.Context, projectID uuid.U
 	if err != nil {
 		return result, err
 	}
-	if err := config.ValidateRoutes([]config.Route{{Host: previous.Hostname, Target: target}}); err != nil {
+	if err := config.ValidateRoutes([]config.Route{{Host: previous.Hostname, PathPrefix: previous.PathPrefix, Target: target}}); err != nil {
 		return result, fmt.Errorf("validate container route target: %w: %w", fs.ErrInvalid, err)
 	}
 	if result.Operation.Phase != operations.Activating {

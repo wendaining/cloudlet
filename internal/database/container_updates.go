@@ -128,13 +128,8 @@ func (s *Store) ActivateContainerUpdate(ctx context.Context, container Container
 			return fmt.Errorf("update container route target: %w", route.Error)
 		}
 		if route.RowsAffected == 0 {
-			var conflict bool
-			if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM project_routes WHERE host = ? AND (project_id <> ? OR path_prefix = '/'))",
-				next.Hostname, container.ProjectID).Row().Scan(&conflict); err != nil {
-				return fmt.Errorf("check container host %q: %w", next.Hostname, err)
-			}
-			if conflict {
-				return ErrRouteConflict
+			if err := checkContainerRoute(tx, container.ProjectID, next.Hostname, next.PathPrefix); err != nil {
+				return err
 			}
 			restored := ProjectRoute{
 				ID:         uuid.NewString(),
