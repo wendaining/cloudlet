@@ -440,7 +440,7 @@ type CreateContainerRequest struct {
 	// HealthCheckTimeoutMs 就绪探测的总截止时间。接受 200 至 399 的最终 HTTP 状态。
 	HealthCheckTimeoutMs *int64 `json:"health_check_timeout_ms,omitempty"`
 
-	// Hostname 无端口的公开域名，由 Gateway 提供根路径路由。
+	// Hostname 无端口的公开域名。
 	Hostname string `json:"hostname"`
 
 	// Image 包含不可变摘要的镜像引用，格式为 repository@sha256:digest。仅使用标签的引用会被拒绝。
@@ -451,6 +451,9 @@ type CreateContainerRequest struct {
 
 	// Name 项目内稳定的容器名称。
 	Name string `json:"name"`
+
+	// PathPrefix 公开路径前缀，省略时使用根路径。网关以原请求路径转发。
+	PathPrefix *string `json:"path_prefix,omitempty"`
 
 	// Port 容器内 HTTP 服务监听的 TCP 端口。
 	Port int `json:"port"`

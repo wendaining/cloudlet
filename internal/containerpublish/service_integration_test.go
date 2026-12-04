@@ -3,6 +3,7 @@
 package containerpublish_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -26,6 +27,7 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/google/uuid"
 	"github.com/moby/moby/client"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/wendaining/cloudlet/internal/apigen"
@@ -37,6 +39,7 @@ import (
 	"github.com/wendaining/cloudlet/internal/database"
 	"github.com/wendaining/cloudlet/internal/gateway"
 	"github.com/wendaining/cloudlet/internal/routes"
+	"github.com/wendaining/cloudlet/internal/staticdeploy"
 )
 
 func TestContainerPublicationHTTP(t *testing.T) {
@@ -159,7 +162,16 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	publisher, err := routes.NewPublisherWithSites(store, front, nil)
+	sites, err := staticdeploy.New(store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := sites.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	publisher, err := routes.NewPublisherWithSites(store, front, sites.Handler)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,9 +193,15 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		duplicate.Close()
 		t.Fatal("second container controller accepted")
 	}
-	handler, closeSessions := controlplane.NewHandlerWithContainers(store, config.Config{Instance: "container-test", PublicOrigin: "http://localhost"}, slog.Default(), service)
-	api := httptest.NewServer(handler)
 	public := httptest.NewServer(front)
+	api := httptest.NewUnstartedServer(nil)
+	cfg := config.Config{Instance: "container-test", PublicOrigin: "http://localhost", GatewayAddress: public.Listener.Addr().String()}
+	handler, closeSessions, err := controlplane.NewHandlerWithMCPWorkersAndContainers(store, sites, nil, cfg, slog.Default(), "http://"+api.Listener.Addr().String(), nil, publisher, service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api.Config.Handler = handler
+	api.Start()
 	t.Cleanup(func() {
 		api.Close()
 		public.Close()
@@ -1242,6 +1260,98 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatalf("deleted container retained capacity: %+v", usage.Used)
 	}
 	request(owner, http.MethodDelete, itemPath(project.ID, created.Id), "web-delete", nil, http.StatusNoContent)
+
+	t.Run("publish site and container paths through MCP", func(t *testing.T) {
+		const hostname = "shared-gallery.localhost"
+		const prefix = "/index.html"
+		var archive bytes.Buffer
+		zipper := zip.NewWriter(&archive)
+		index, err := zipper.Create("index.html")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(index, "gallery site root"); err != nil {
+			t.Fatal(err)
+		}
+		if err := zipper.Close(); err != nil {
+			t.Fatal(err)
+		}
+		version, err := sites.Upload(ctx, project.ID, "gallery", &archive, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		connect := func(httpClient *http.Client) *mcp.ClientSession {
+			t.Helper()
+			mcpClient := mcp.NewClient(&mcp.Implementation{Name: "gallery-integration", Version: "1.0.0"}, nil)
+			session, err := mcpClient.Connect(ctx, &mcp.StreamableClientTransport{
+				Endpoint: api.URL + "/mcp", HTTPClient: httpClient, DisableStandaloneSSE: true,
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := session.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			return session
+		}
+		call := func(session *mcp.ClientSession, name string, input map[string]any, wantError bool) *mcp.CallToolResult {
+			t.Helper()
+			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: input})
+			if err != nil || result.IsError != wantError {
+				t.Fatalf("call %s: %+v (%v)", name, result, err)
+			}
+			return result
+		}
+		ownerMCP, outsiderMCP := connect(owner), connect(outsider)
+		publish := map[string]any{"project_id": project.ID, "site_name": "gallery", "version_id": version.ID.String(), "hostname": hostname}
+		call(outsiderMCP, "publish_static_site_version", publish, true)
+		call(ownerMCP, "publish_static_site_version", publish, false)
+
+		container := apigen.CreateContainerRequest{
+			Name: "gallery-api", Image: images.ContainerHTTP, Port: 8080, Hostname: hostname, PathPrefix: new(prefix),
+			CpuMillis: 500, MemoryBytes: 128 << 20, User: new("101:101"),
+		}
+		deploy := map[string]any{"project_id": project.ID, "idempotency_key": "gallery-api", "container": container}
+		result := call(ownerMCP, "create_container", deploy, false)
+		if result.StructuredContent == nil {
+			t.Fatal("MCP did not return the container identity")
+		}
+		created, _, err := store.ContainerByName(ctx, uuid.MustParse(project.ID), container.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for routePath, want := range map[string]string{"/": "gallery site root", prefix: "Welcome to nginx"} {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, public.URL+routePath, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Host = hostname
+			response, err := public.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := io.ReadAll(response.Body)
+			response.Body.Close()
+			if err != nil || response.StatusCode != http.StatusOK || !strings.Contains(string(body), want) {
+				t.Fatalf("shared route %s: %d %q (%v)", routePath, response.StatusCode, body, err)
+			}
+		}
+		conflict := container
+		conflict.Name = "duplicate"
+		request(owner, http.MethodPost, path, "duplicate-prefix", conflict, http.StatusConflict)
+		foreign, err := store.CreateProject(ctx, outsiderUser.ID, "Foreign gallery")
+		if err != nil {
+			t.Fatal(err)
+		}
+		conflict.PathPrefix = new("/another")
+		request(outsider, http.MethodPost, collectionPath(foreign.ID), "foreign-prefix", conflict, http.StatusConflict)
+		request(owner, http.MethodDelete, itemPath(project.ID, created.ID), "delete-gallery-api", nil, http.StatusNoContent)
+		if err := sites.Unpublish(ctx, publisher, project.ID, "gallery"); err != nil {
+			t.Fatal(err)
+		}
+	})
 
 	failureProject, err := store.CreateProject(ctx, ownerUser.ID, "Container failure")
 	if err != nil {

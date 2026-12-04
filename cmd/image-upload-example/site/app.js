@@ -23,7 +23,7 @@ async function refresh() {
     return item;
   });
   list.replaceChildren(...items);
-  status.textContent = records.length ? '' : '还没有上传图片';
+  status.textContent = records.length ? `已加载 ${records.length} 张图片` : '还没有上传图片';
 }
 
 form.addEventListener('submit', async (event) => {

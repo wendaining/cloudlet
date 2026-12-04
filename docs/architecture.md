@@ -50,7 +50,7 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | internal/browser | 复用容器管理的 Playwright 会话 |
 | internal/evolution | 基于受控 Git 镜像与隔离 worktree 的功能演化探查、验证与双轨持久化 |
 | pkg/client | CLI 与其他客户端共享的 API 客户端 |
-| internal/mcpserver | MCP 项目查询、Worker 发布、Browser Run 会话创建与导航及操作查询，复用管理 API 会话权限 |
+| internal/mcpserver | MCP 项目与操作查询、Worker 和站点发布、容器部署及 Browser Run 操作，复用管理 API 会话权限 |
 
 PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭据、项目路由、容量预留、静态站点版本、浏览器会话、容器与执行记录以及 Worker 部署与执行记录。首个无状态 Worker 可以通过管理 API 发布并访问。具有 Durable Object 绑定的 Worker 可以通过同一管理 API 首次发布，PostgreSQL 记录命名空间、持久化数据卷和唯一执行所有者。
 
@@ -109,7 +109,7 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/projects/{projectID}/evolutions/{runID} | GET、DELETE | 查询双轨演化图与实测证据详情，或删除任务及镜像 |
 | /api/v1/projects/{projectID}/evolutions/{runID}/graph | PUT | 持久化抽象阶段工作线、提交线及 1 对 N 映射关系 |
 | /api/v1/projects/{projectID}/evolutions/{runID}/actions | POST | 执行演化探查与隔离操作（`history`、`checkout`、`inspect`、`verify`、`cleanup`） |
-| /mcp | MCP Streamable HTTP | 使用当前会话查询项目、发布 Worker、创建并导航 Browser Run 会话、查询项目操作及执行功能演化拆解 |
+| /mcp | MCP Streamable HTTP | 使用当前会话查询项目与操作、发布 Worker 和站点、部署容器、操作 Browser Run 及执行功能演化拆解 |
 
 PostgreSQL 绑定按项目和名称存储。登记时引用本项目不可变的 Secret 版本。只有实际验证成功才保存元数据和验证时间。凭据值使用含有 `username` 与 `password` 的 JSON 对象。登记时连接指定数据库并执行 Ping，默认校验服务器证书与主机名。开发环境可使用回环地址连接本地无 TLS PostgreSQL。
 
@@ -187,7 +187,7 @@ API 与 Gateway 使用 HTTP 头读取超时和空闲连接超时。收到 SIGTER
 
 `internal/containerpublish` 通过管理 API 创建 HTTP 容器。请求声明项目内名称、不可变镜像摘要、容器端口、公开域名、CPU 与内存，可选非 root 用户、命令、环境变量、就绪路径和一个数据卷声明。可写卷声明包含容器内绝对挂载路径和平台初始化的单段目录；只读卷声明包含挂载路径、`read_only` 和同项目源容器名称，卷名与源目录由平台从源容器派生，不接受客户端指定。可写卷名由实例、项目和容器名称确定性生成。镜像引用必须包含 `sha256` 摘要；标签引用、无效端口、无效域名、root 身份、越界就绪配置或无效数据卷在写入状态前返回 400。
 
-服务在登记幂等 Operation 后保存不可变执行配置，按摘要准备镜像，创建或核对声明卷，登记项目初始配额并预留主机与项目容量。容量不足时不创建容器。预留成功后创建并启动真实容器，按 Docker 实际发布的回环端点和声明截止时间执行 HTTP 就绪探测。200 至 399 的最终状态视为就绪；超时、容器退出或端口未发布时不注册路由。就绪后在同一事务中登记活动执行、Docker 容器标识与项目根路由，递增路由快照版本，再由共享 Gateway 发布器应用快照。快照生效后 Operation 才进入成功终态。
+服务在登记幂等 Operation 后保存不可变执行配置，按摘要准备镜像，创建或核对声明卷，登记项目初始配额并预留主机与项目容量。容量不足时不创建容器。预留成功后创建并启动真实容器，按 Docker 实际发布的回环端点和声明截止时间执行 HTTP 就绪探测。200 至 399 的最终状态视为就绪；超时、容器退出或端口未发布时不注册路由。就绪后在同一事务中登记活动执行、Docker 容器标识与项目路径路由，递增路由快照版本，再由共享 Gateway 发布器应用快照。快照生效后 Operation 才进入成功终态。
 
 项目成员可以查询容器配置、最近执行、最近一次 Operation 与 Docker 观测到的实际状态。实际状态在读取时按执行标识和归属标签向 Docker Engine 观测，Docker 中没有对应容器时报告 `absent`，归属不一致返回 409。容器状态不允许的生命周期请求在登记后立即记录失败终态，详情查询返回这条失败操作，相同幂等键重试返回相同拒绝结果。确定失败时先停止并删除已创建容器，确认清理后释放容量，再记录失败原因与终态；清理或释放失败时保留容量和待处理执行。重复的幂等请求复用原 Operation，预登记阶段发生的名称或域名冲突也保留失败结果，已提交活动执行后的快照同步失败可以通过重复原请求完成。容器名称、域名和路由冲突返回 409。
 
