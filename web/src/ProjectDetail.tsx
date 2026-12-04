@@ -24,6 +24,7 @@ import styles from './app.module.css';
 import { BrowserSession } from './BrowserSession';
 import { OperationList } from './OperationList';
 import { StaticSiteList } from './StaticSiteList';
+import { EvolutionSection } from './evolution/EvolutionSection';
 
 type RenameProjectValues = {
   name: string;
@@ -225,6 +226,12 @@ export function ProjectDetail() {
         />
       ) : null}
       <StaticSiteList
+        projectID={query.data.id}
+        accountID={account.data?.user.id}
+        sessionPending={account.isPending}
+        sessionError={account.error}
+      />
+      <EvolutionSection
         projectID={query.data.id}
         accountID={account.data?.user.id}
         sessionPending={account.isPending}

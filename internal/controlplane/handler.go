@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -22,6 +23,7 @@ import (
 	"github.com/wendaining/cloudlet/internal/config"
 	"github.com/wendaining/cloudlet/internal/containerpublish"
 	"github.com/wendaining/cloudlet/internal/database"
+	"github.com/wendaining/cloudlet/internal/evolution"
 	"github.com/wendaining/cloudlet/internal/mcpserver"
 	"github.com/wendaining/cloudlet/internal/routes"
 	"github.com/wendaining/cloudlet/internal/staticdeploy"
@@ -41,6 +43,7 @@ type handler struct {
 	logger     *slog.Logger
 	workers    *workerpublish.Service
 	containers *containerpublish.Service
+	evolutions *evolution.Service
 }
 
 func NewHandler(store *database.Store, cfg config.Config, logger *slog.Logger) (http.Handler, func()) {
@@ -81,7 +84,16 @@ func NewHandlerWithContainers(store *database.Store, cfg config.Config, logger *
 }
 
 func newHandler(store *database.Store, sites *staticdeploy.Service, browserService *browser.Service, cfg config.Config, logger *slog.Logger, mcpHandler http.Handler, publication *workerpublish.Service, siteRoutes *routes.Publisher, containers *containerpublish.Service) (http.Handler, func()) {
-	h := &handler{store: store, sites: sites, siteRoutes: siteRoutes, browser: browserService, config: cfg, logger: logger, workers: publication, containers: containers}
+	var evolutions *evolution.Service
+	if store != nil && cfg.SiteStorageDirectory != "" {
+		svc, err := evolution.NewService(store, filepath.Join(cfg.SiteStorageDirectory, "evolutions"))
+		if err != nil {
+			logger.Warn("evolution service unavailable", "error", err)
+		} else {
+			evolutions = svc
+		}
+	}
+	h := &handler{store: store, sites: sites, siteRoutes: siteRoutes, browser: browserService, config: cfg, logger: logger, workers: publication, containers: containers, evolutions: evolutions}
 	router := gin.New()
 	router.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
 	router.GET("/readyz", func(c *gin.Context) {

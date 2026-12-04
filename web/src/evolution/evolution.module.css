@@ -1,0 +1,208 @@
+.page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 16px 16px 32px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.toolbarLeft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.runMetaBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  margin-bottom: 12px;
+  background: #fafafa;
+  border: 1px solid #f0f0f0;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #595959;
+}
+
+.graphCard {
+  margin-bottom: 12px;
+}
+
+.graphWrapper {
+  overflow-x: auto;
+  border: 1px solid #f0f0f0;
+  border-radius: 6px;
+  background: #fcfcfd;
+}
+
+.graphCanvas {
+  position: relative;
+}
+
+.trackLabelStage {
+  position: absolute;
+  top: 6px;
+  left: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #531dab;
+  pointer-events: none;
+}
+
+.trackLabelCommit {
+  position: absolute;
+  top: 124px;
+  left: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #006d75;
+  pointer-events: none;
+}
+
+.svgLayer {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.nodeButton {
+  position: absolute;
+  border-radius: 6px;
+  padding: 6px 8px;
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease,
+    opacity 0.12s ease;
+}
+
+.stageNode {
+  border: 1px solid #d3adf7;
+  background: #f9f0ff;
+}
+
+.stageNodeActive {
+  border-color: #722ed1;
+  box-shadow: 0 0 0 2px rgba(114, 46, 209, 0.2);
+}
+
+.commitNode {
+  border: 1px solid #87e8de;
+  background: #e6fffb;
+}
+
+.commitNodeActive {
+  border-color: #08979c;
+  box-shadow: 0 0 0 2px rgba(8, 151, 156, 0.22);
+}
+
+.dimmed {
+  opacity: 0.42;
+}
+
+.nodeTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1f1f1f;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nodeSub {
+  font-size: 11px;
+  color: #595959;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.nodeTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.roleBadge {
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #e6f4ff;
+  color: #0958d9;
+  white-space: nowrap;
+}
+
+.verifyDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.verifyPassed {
+  background: #52c41a;
+}
+
+.verifyFailed {
+  background: #ff4d4f;
+}
+
+.verifyTimedOut {
+  background: #faad14;
+}
+
+.statsPlus {
+  color: #237804;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.statsMinus {
+  color: #cf1322;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.logPre {
+  background: #141414;
+  color: #e8e8e8;
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-x: auto;
+  max-height: 220px;
+  margin: 0;
+}
+
+.promptPre {
+  background: #fafafa;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  padding: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  margin: 0;
+}

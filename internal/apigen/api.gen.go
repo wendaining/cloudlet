@@ -483,6 +483,17 @@ type CreateDataVolumeRequest struct {
 	SourceContainer *string `json:"source_container,omitempty"`
 }
 
+// CreateEvolutionRunRequest defines model for CreateEvolutionRunRequest.
+type CreateEvolutionRunRequest struct {
+	DefaultVerifyCommand *[]string `json:"default_verify_command,omitempty"`
+	FeatureQuery         *string   `json:"feature_query,omitempty"`
+	RepoUrl              string    `json:"repo_url"`
+
+	// Source web | mcp | api
+	Source *string `json:"source,omitempty"`
+	Title  string  `json:"title"`
+}
+
 // CreateProjectRequest defines model for CreateProjectRequest.
 type CreateProjectRequest struct {
 	// Name 服务端去除首尾空白后必须包含 1 至 100 个 Unicode 字符；原始字符串可以包含首尾空白。
@@ -527,6 +538,179 @@ type Environment struct {
 // Error defines model for Error.
 type Error struct {
 	Message string `json:"message"`
+}
+
+// EvolutionActionRequest defines model for EvolutionActionRequest.
+type EvolutionActionRequest struct {
+	// Action history | checkout | inspect | verify | cleanup
+	Action         string    `json:"action"`
+	BaseRef        *string   `json:"base_ref,omitempty"`
+	Command        *[]string `json:"command,omitempty"`
+	CommitRef      *string   `json:"commit_ref,omitempty"`
+	MaxCount       *int      `json:"max_count,omitempty"`
+	Path           *string   `json:"path,omitempty"`
+	PathFilter     *string   `json:"path_filter,omitempty"`
+	Query          *string   `json:"query,omitempty"`
+	TimeoutSeconds *int      `json:"timeout_seconds,omitempty"`
+}
+
+// EvolutionActionResult defines model for EvolutionActionResult.
+type EvolutionActionResult struct {
+	Action       string                   `json:"action"`
+	Checkout     *EvolutionCheckout       `json:"checkout,omitempty"`
+	CleanedCount *int                     `json:"cleaned_count,omitempty"`
+	History      *[]EvolutionHistoryEntry `json:"history,omitempty"`
+	Inspect      *EvolutionInspectResult  `json:"inspect,omitempty"`
+	Verification *EvolutionVerification   `json:"verification,omitempty"`
+}
+
+// EvolutionCheckout defines model for EvolutionCheckout.
+type EvolutionCheckout struct {
+	CleanedAt *time.Time         `json:"cleaned_at,omitempty"`
+	CommitSha string             `json:"commit_sha"`
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+	ProjectId openapi_types.UUID `json:"project_id"`
+	RunId     openapi_types.UUID `json:"run_id"`
+	ShortSha  string             `json:"short_sha"`
+
+	// State active | cleaned
+	State string `json:"state"`
+}
+
+// EvolutionCommit defines model for EvolutionCommit.
+type EvolutionCommit struct {
+	Author             string                 `json:"author"`
+	ChangeSummary      string                 `json:"change_summary"`
+	CommitSha          string                 `json:"commit_sha"`
+	CommittedAt        *time.Time             `json:"committed_at,omitempty"`
+	Deletions          int                    `json:"deletions"`
+	DiffFiles          []EvolutionDiffFile    `json:"diff_files"`
+	FilesChanged       int                    `json:"files_changed"`
+	Id                 openapi_types.UUID     `json:"id"`
+	Insertions         int                    `json:"insertions"`
+	LatestVerification *EvolutionVerification `json:"latest_verification,omitempty"`
+	Ordinal            int                    `json:"ordinal"`
+	ProjectId          openapi_types.UUID     `json:"project_id"`
+
+	// Role minimal_intro | evolution | current
+	Role     string             `json:"role"`
+	RunId    openapi_types.UUID `json:"run_id"`
+	ShortSha string             `json:"short_sha"`
+	StageKey string             `json:"stage_key"`
+	Subject  string             `json:"subject"`
+}
+
+// EvolutionCommitInput defines model for EvolutionCommitInput.
+type EvolutionCommitInput struct {
+	ChangeSummary *string `json:"change_summary,omitempty"`
+	CommitRef     string  `json:"commit_ref"`
+
+	// Role minimal_intro | evolution | current
+	Role     string `json:"role"`
+	StageKey string `json:"stage_key"`
+}
+
+// EvolutionDiffFile defines model for EvolutionDiffFile.
+type EvolutionDiffFile struct {
+	Deletions  int    `json:"deletions"`
+	Insertions int    `json:"insertions"`
+	Path       string `json:"path"`
+}
+
+// EvolutionHistoryEntry defines model for EvolutionHistoryEntry.
+type EvolutionHistoryEntry struct {
+	Author       string    `json:"author"`
+	CommitSha    string    `json:"commit_sha"`
+	CommittedAt  time.Time `json:"committed_at"`
+	Deletions    int       `json:"deletions"`
+	FilesChanged int       `json:"files_changed"`
+	Insertions   int       `json:"insertions"`
+	ShortSha     string    `json:"short_sha"`
+	Subject      string    `json:"subject"`
+}
+
+// EvolutionInspectResult defines model for EvolutionInspectResult.
+type EvolutionInspectResult struct {
+	BaseSha   *string   `json:"base_sha,omitempty"`
+	CommitSha string    `json:"commit_sha"`
+	Content   *string   `json:"content,omitempty"`
+	Files     *[]string `json:"files,omitempty"`
+
+	// Mode tree | file | diff
+	Mode      string  `json:"mode"`
+	Path      *string `json:"path,omitempty"`
+	Truncated bool    `json:"truncated"`
+}
+
+// EvolutionRunDetail defines model for EvolutionRunDetail.
+type EvolutionRunDetail struct {
+	Checkouts     []EvolutionCheckout     `json:"checkouts"`
+	Commits       []EvolutionCommit       `json:"commits"`
+	Run           EvolutionRunSummary     `json:"run"`
+	Stages        []EvolutionStage        `json:"stages"`
+	Verifications []EvolutionVerification `json:"verifications"`
+}
+
+// EvolutionRunSummary defines model for EvolutionRunSummary.
+type EvolutionRunSummary struct {
+	ActiveCheckoutCount  int                `json:"active_checkout_count"`
+	CommitCount          int                `json:"commit_count"`
+	CreatedAt            time.Time          `json:"created_at"`
+	CreatedBy            openapi_types.UUID `json:"created_by"`
+	DefaultVerifyCommand []string           `json:"default_verify_command"`
+	FeatureQuery         string             `json:"feature_query"`
+	Id                   openapi_types.UUID `json:"id"`
+	MirrorReady          bool               `json:"mirror_ready"`
+	ProjectId            openapi_types.UUID `json:"project_id"`
+	RepoUrl              string             `json:"repo_url"`
+
+	// Source web | mcp | api
+	Source     string `json:"source"`
+	StageCount int    `json:"stage_count"`
+
+	// Status pending | in_progress | ready | failed
+	Status    string    `json:"status"`
+	Summary   string    `json:"summary"`
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// EvolutionStage defines model for EvolutionStage.
+type EvolutionStage struct {
+	Goal      string             `json:"goal"`
+	Id        openapi_types.UUID `json:"id"`
+	Ordinal   int                `json:"ordinal"`
+	ProjectId openapi_types.UUID `json:"project_id"`
+	RunId     openapi_types.UUID `json:"run_id"`
+	StageKey  string             `json:"stage_key"`
+	Summary   string             `json:"summary"`
+	Title     string             `json:"title"`
+}
+
+// EvolutionStageInput defines model for EvolutionStageInput.
+type EvolutionStageInput struct {
+	Goal     *string `json:"goal,omitempty"`
+	StageKey string  `json:"stage_key"`
+	Summary  *string `json:"summary,omitempty"`
+	Title    string  `json:"title"`
+}
+
+// EvolutionVerification defines model for EvolutionVerification.
+type EvolutionVerification struct {
+	Command    []string           `json:"command"`
+	CommitSha  string             `json:"commit_sha"`
+	CreatedAt  time.Time          `json:"created_at"`
+	DurationMs int64              `json:"duration_ms"`
+	ExitCode   int                `json:"exit_code"`
+	Id         openapi_types.UUID `json:"id"`
+	Output     string             `json:"output"`
+	ProjectId  openapi_types.UUID `json:"project_id"`
+	RunId      openapi_types.UUID `json:"run_id"`
+
+	// Status passed | failed | timed_out
+	Status    string `json:"status"`
+	Truncated bool   `json:"truncated"`
 }
 
 // LoginRequest defines model for LoginRequest.
@@ -670,6 +854,16 @@ type S3BindingInput struct {
 	Name            string             `json:"name"`
 	Region          string             `json:"region"`
 	SecretVersionId openapi_types.UUID `json:"secret_version_id"`
+}
+
+// SaveEvolutionGraphRequest defines model for SaveEvolutionGraphRequest.
+type SaveEvolutionGraphRequest struct {
+	Commits []EvolutionCommitInput `json:"commits"`
+	Stages  []EvolutionStageInput  `json:"stages"`
+
+	// Status in_progress | ready | failed
+	Status  *string `json:"status,omitempty"`
+	Summary *string `json:"summary,omitempty"`
 }
 
 // Session defines model for Session.
@@ -1016,6 +1210,15 @@ type CreateContainerJSONRequestBody = CreateContainerRequest
 // UpdateContainerJSONRequestBody defines body for UpdateContainer for application/json ContentType.
 type UpdateContainerJSONRequestBody = UpdateContainerRequest
 
+// CreateEvolutionRunJSONRequestBody defines body for CreateEvolutionRun for application/json ContentType.
+type CreateEvolutionRunJSONRequestBody = CreateEvolutionRunRequest
+
+// RunEvolutionActionJSONRequestBody defines body for RunEvolutionAction for application/json ContentType.
+type RunEvolutionActionJSONRequestBody = EvolutionActionRequest
+
+// SaveEvolutionGraphJSONRequestBody defines body for SaveEvolutionGraph for application/json ContentType.
+type SaveEvolutionGraphJSONRequestBody = SaveEvolutionGraphRequest
+
 // UpsertProjectMemberJSONRequestBody defines body for UpsertProjectMember for application/json ContentType.
 type UpsertProjectMemberJSONRequestBody = UpsertProjectMemberRequest
 
@@ -1327,6 +1530,57 @@ type ClientInterface interface {
 	//
 	// 所有者或开发者停止容器，先撤销公开路由，再停止并删除 Docker 容器，确认清理后释放容量。同一幂等键重试返回停止状态。.
 	StopContainer(ctx context.Context, projectID string, containerID string, params *StopContainerParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListEvolutionRuns performs a GET /api/v1/projects/{projectID}/evolutions (the `ListEvolutionRuns` operationId) request.
+	//
+	// 列出项目的功能演化拆解任务。.
+	ListEvolutionRuns(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateEvolutionRunWithBody performs a POST /api/v1/projects/{projectID}/evolutions (the `CreateEvolutionRun` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 创建功能演化拆解任务并克隆受控 Git 镜像。.
+	CreateEvolutionRunWithBody(ctx context.Context, projectID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateEvolutionRun performs a POST /api/v1/projects/{projectID}/evolutions (the `CreateEvolutionRun` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 创建功能演化拆解任务并克隆受控 Git 镜像。.
+	CreateEvolutionRun(ctx context.Context, projectID string, body CreateEvolutionRunJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteEvolutionRun performs a DELETE /api/v1/projects/{projectID}/evolutions/{runID} (the `DeleteEvolutionRun` operationId) request.
+	//
+	// 删除功能演化拆解任务并清理镜像与临时工作区。.
+	DeleteEvolutionRun(ctx context.Context, projectID string, runID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetEvolutionRun performs a GET /api/v1/projects/{projectID}/evolutions/{runID} (the `GetEvolutionRun` operationId) request.
+	//
+	// 查询功能演化拆解任务的双轨图与验证证据详情。.
+	GetEvolutionRun(ctx context.Context, projectID string, runID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RunEvolutionActionWithBody performs a POST /api/v1/projects/{projectID}/evolutions/{runID}/actions (the `RunEvolutionAction` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 执行演化探查与隔离操作（history、checkout、inspect、verify、cleanup）。.
+	RunEvolutionActionWithBody(ctx context.Context, projectID string, runID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RunEvolutionAction performs a POST /api/v1/projects/{projectID}/evolutions/{runID}/actions (the `RunEvolutionAction` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 执行演化探查与隔离操作（history、checkout、inspect、verify、cleanup）。.
+	RunEvolutionAction(ctx context.Context, projectID string, runID string, body RunEvolutionActionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveEvolutionGraphWithBody performs a PUT /api/v1/projects/{projectID}/evolutions/{runID}/graph (the `SaveEvolutionGraph` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 保存抽象阶段工作线、提交线及 1 对 N 映射关系。.
+	SaveEvolutionGraphWithBody(ctx context.Context, projectID string, runID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveEvolutionGraph performs a PUT /api/v1/projects/{projectID}/evolutions/{runID}/graph (the `SaveEvolutionGraph` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 保存抽象阶段工作线、提交线及 1 对 N 映射关系。.
+	SaveEvolutionGraph(ctx context.Context, projectID string, runID string, body SaveEvolutionGraphJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListProjectMembers performs a GET /api/v1/projects/{projectID}/members (the `ListProjectMembers` operationId) request.
 	//
@@ -2229,6 +2483,147 @@ func (c *Client) RestartContainer(ctx context.Context, projectID string, contain
 // 所有者或开发者停止容器，先撤销公开路由，再停止并删除 Docker 容器，确认清理后释放容量。同一幂等键重试返回停止状态。.
 func (c *Client) StopContainer(ctx context.Context, projectID string, containerID string, params *StopContainerParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewStopContainerRequest(c.Server, projectID, containerID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListEvolutionRuns performs a GET /api/v1/projects/{projectID}/evolutions (the `ListEvolutionRuns` operationId) request.
+//
+// 列出项目的功能演化拆解任务。.
+func (c *Client) ListEvolutionRuns(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListEvolutionRunsRequest(c.Server, projectID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateEvolutionRunWithBody performs a POST /api/v1/projects/{projectID}/evolutions (the `CreateEvolutionRun` operationId) request,
+// with any type of body and a specified content type.
+//
+// 创建功能演化拆解任务并克隆受控 Git 镜像。.
+func (c *Client) CreateEvolutionRunWithBody(ctx context.Context, projectID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateEvolutionRunRequestWithBody(c.Server, projectID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateEvolutionRun performs a POST /api/v1/projects/{projectID}/evolutions (the `CreateEvolutionRun` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 创建功能演化拆解任务并克隆受控 Git 镜像。.
+func (c *Client) CreateEvolutionRun(ctx context.Context, projectID string, body CreateEvolutionRunJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateEvolutionRunRequest(c.Server, projectID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteEvolutionRun performs a DELETE /api/v1/projects/{projectID}/evolutions/{runID} (the `DeleteEvolutionRun` operationId) request.
+//
+// 删除功能演化拆解任务并清理镜像与临时工作区。.
+func (c *Client) DeleteEvolutionRun(ctx context.Context, projectID string, runID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteEvolutionRunRequest(c.Server, projectID, runID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetEvolutionRun performs a GET /api/v1/projects/{projectID}/evolutions/{runID} (the `GetEvolutionRun` operationId) request.
+//
+// 查询功能演化拆解任务的双轨图与验证证据详情。.
+func (c *Client) GetEvolutionRun(ctx context.Context, projectID string, runID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetEvolutionRunRequest(c.Server, projectID, runID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RunEvolutionActionWithBody performs a POST /api/v1/projects/{projectID}/evolutions/{runID}/actions (the `RunEvolutionAction` operationId) request,
+// with any type of body and a specified content type.
+//
+// 执行演化探查与隔离操作（history、checkout、inspect、verify、cleanup）。.
+func (c *Client) RunEvolutionActionWithBody(ctx context.Context, projectID string, runID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRunEvolutionActionRequestWithBody(c.Server, projectID, runID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RunEvolutionAction performs a POST /api/v1/projects/{projectID}/evolutions/{runID}/actions (the `RunEvolutionAction` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 执行演化探查与隔离操作（history、checkout、inspect、verify、cleanup）。.
+func (c *Client) RunEvolutionAction(ctx context.Context, projectID string, runID string, body RunEvolutionActionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRunEvolutionActionRequest(c.Server, projectID, runID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SaveEvolutionGraphWithBody performs a PUT /api/v1/projects/{projectID}/evolutions/{runID}/graph (the `SaveEvolutionGraph` operationId) request,
+// with any type of body and a specified content type.
+//
+// 保存抽象阶段工作线、提交线及 1 对 N 映射关系。.
+func (c *Client) SaveEvolutionGraphWithBody(ctx context.Context, projectID string, runID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveEvolutionGraphRequestWithBody(c.Server, projectID, runID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SaveEvolutionGraph performs a PUT /api/v1/projects/{projectID}/evolutions/{runID}/graph (the `SaveEvolutionGraph` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 保存抽象阶段工作线、提交线及 1 对 N 映射关系。.
+func (c *Client) SaveEvolutionGraph(ctx context.Context, projectID string, runID string, body SaveEvolutionGraphJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveEvolutionGraphRequest(c.Server, projectID, runID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4646,6 +5041,277 @@ func NewStopContainerRequest(server string, projectID string, containerID string
 	return req, nil
 }
 
+// NewListEvolutionRunsRequest constructs an http.Request for the ListEvolutionRuns method
+func NewListEvolutionRunsRequest(server string, projectID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/evolutions", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateEvolutionRunRequest calls the generic CreateEvolutionRun builder with application/json body
+func NewCreateEvolutionRunRequest(server string, projectID string, body CreateEvolutionRunJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateEvolutionRunRequestWithBody(server, projectID, "application/json", bodyReader)
+}
+
+// NewCreateEvolutionRunRequestWithBody constructs an http.Request for the CreateEvolutionRun method, with any body, and a specified content type
+func NewCreateEvolutionRunRequestWithBody(server string, projectID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/evolutions", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteEvolutionRunRequest constructs an http.Request for the DeleteEvolutionRun method
+func NewDeleteEvolutionRunRequest(server string, projectID string, runID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "runID", runID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/evolutions/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetEvolutionRunRequest constructs an http.Request for the GetEvolutionRun method
+func NewGetEvolutionRunRequest(server string, projectID string, runID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "runID", runID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/evolutions/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRunEvolutionActionRequest calls the generic RunEvolutionAction builder with application/json body
+func NewRunEvolutionActionRequest(server string, projectID string, runID string, body RunEvolutionActionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRunEvolutionActionRequestWithBody(server, projectID, runID, "application/json", bodyReader)
+}
+
+// NewRunEvolutionActionRequestWithBody constructs an http.Request for the RunEvolutionAction method, with any body, and a specified content type
+func NewRunEvolutionActionRequestWithBody(server string, projectID string, runID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "runID", runID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/evolutions/%s/actions", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewSaveEvolutionGraphRequest calls the generic SaveEvolutionGraph builder with application/json body
+func NewSaveEvolutionGraphRequest(server string, projectID string, runID string, body SaveEvolutionGraphJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSaveEvolutionGraphRequestWithBody(server, projectID, runID, "application/json", bodyReader)
+}
+
+// NewSaveEvolutionGraphRequestWithBody constructs an http.Request for the SaveEvolutionGraph method, with any body, and a specified content type
+func NewSaveEvolutionGraphRequestWithBody(server string, projectID string, runID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "runID", runID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/evolutions/%s/graph", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListProjectMembersRequest constructs an http.Request for the ListProjectMembers method
 func NewListProjectMembersRequest(server string, projectID string) (*http.Request, error) {
 	var err error
@@ -6463,6 +7129,69 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	StopContainerWithResponse(ctx context.Context, projectID string, containerID string, params *StopContainerParams, reqEditors ...RequestEditorFn) (*StopContainerResponse, error)
+
+	// ListEvolutionRunsWithResponse performs a GET /api/v1/projects/{projectID}/evolutions (the `ListEvolutionRuns` operationId) request.
+	//
+	// 列出项目的功能演化拆解任务。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListEvolutionRunsWithResponse(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*ListEvolutionRunsResponse, error)
+
+	// CreateEvolutionRunWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/evolutions (the `CreateEvolutionRun` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 创建功能演化拆解任务并克隆受控 Git 镜像。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateEvolutionRunWithBodyWithResponse(ctx context.Context, projectID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateEvolutionRunResponse, error)
+
+	// CreateEvolutionRunWithResponse performs a POST /api/v1/projects/{projectID}/evolutions (the `CreateEvolutionRun` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 创建功能演化拆解任务并克隆受控 Git 镜像。.
+	CreateEvolutionRunWithResponse(ctx context.Context, projectID string, body CreateEvolutionRunJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateEvolutionRunResponse, error)
+
+	// DeleteEvolutionRunWithResponse performs a DELETE /api/v1/projects/{projectID}/evolutions/{runID} (the `DeleteEvolutionRun` operationId) request.
+	//
+	// 删除功能演化拆解任务并清理镜像与临时工作区。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteEvolutionRunWithResponse(ctx context.Context, projectID string, runID string, reqEditors ...RequestEditorFn) (*DeleteEvolutionRunResponse, error)
+
+	// GetEvolutionRunWithResponse performs a GET /api/v1/projects/{projectID}/evolutions/{runID} (the `GetEvolutionRun` operationId) request.
+	//
+	// 查询功能演化拆解任务的双轨图与验证证据详情。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetEvolutionRunWithResponse(ctx context.Context, projectID string, runID string, reqEditors ...RequestEditorFn) (*GetEvolutionRunResponse, error)
+
+	// RunEvolutionActionWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/evolutions/{runID}/actions (the `RunEvolutionAction` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 执行演化探查与隔离操作（history、checkout、inspect、verify、cleanup）。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RunEvolutionActionWithBodyWithResponse(ctx context.Context, projectID string, runID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RunEvolutionActionResponse, error)
+
+	// RunEvolutionActionWithResponse performs a POST /api/v1/projects/{projectID}/evolutions/{runID}/actions (the `RunEvolutionAction` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 执行演化探查与隔离操作（history、checkout、inspect、verify、cleanup）。.
+	RunEvolutionActionWithResponse(ctx context.Context, projectID string, runID string, body RunEvolutionActionJSONRequestBody, reqEditors ...RequestEditorFn) (*RunEvolutionActionResponse, error)
+
+	// SaveEvolutionGraphWithBodyWithResponse performs a PUT /api/v1/projects/{projectID}/evolutions/{runID}/graph (the `SaveEvolutionGraph` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 保存抽象阶段工作线、提交线及 1 对 N 映射关系。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SaveEvolutionGraphWithBodyWithResponse(ctx context.Context, projectID string, runID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveEvolutionGraphResponse, error)
+
+	// SaveEvolutionGraphWithResponse performs a PUT /api/v1/projects/{projectID}/evolutions/{runID}/graph (the `SaveEvolutionGraph` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 保存抽象阶段工作线、提交线及 1 对 N 映射关系。.
+	SaveEvolutionGraphWithResponse(ctx context.Context, projectID string, runID string, body SaveEvolutionGraphJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveEvolutionGraphResponse, error)
 
 	// ListProjectMembersWithResponse performs a GET /api/v1/projects/{projectID}/members (the `ListProjectMembers` operationId) request.
 	//
@@ -9073,6 +9802,287 @@ func (r StopContainerResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r StopContainerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListEvolutionRunsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]EvolutionRunSummary
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListEvolutionRunsResponse) GetJSON200() *[]EvolutionRunSummary {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListEvolutionRunsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListEvolutionRunsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListEvolutionRunsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListEvolutionRunsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListEvolutionRunsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateEvolutionRunResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *EvolutionRunSummary
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateEvolutionRunResponse) GetJSON201() *EvolutionRunSummary {
+	return r.JSON201
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreateEvolutionRunResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateEvolutionRunResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateEvolutionRunResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateEvolutionRunResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateEvolutionRunResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteEvolutionRunResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteEvolutionRunResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteEvolutionRunResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteEvolutionRunResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteEvolutionRunResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteEvolutionRunResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetEvolutionRunResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EvolutionRunDetail
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetEvolutionRunResponse) GetJSON200() *EvolutionRunDetail {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetEvolutionRunResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetEvolutionRunResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetEvolutionRunResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetEvolutionRunResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetEvolutionRunResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RunEvolutionActionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EvolutionActionResult
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RunEvolutionActionResponse) GetJSON200() *EvolutionActionResult {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RunEvolutionActionResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RunEvolutionActionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RunEvolutionActionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RunEvolutionActionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RunEvolutionActionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SaveEvolutionGraphResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EvolutionRunDetail
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SaveEvolutionGraphResponse) GetJSON200() *EvolutionRunDetail {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r SaveEvolutionGraphResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SaveEvolutionGraphResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SaveEvolutionGraphResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SaveEvolutionGraphResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SaveEvolutionGraphResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -12117,6 +13127,123 @@ func (c *ClientWithResponses) StopContainerWithResponse(ctx context.Context, pro
 	return ParseStopContainerResponse(rsp)
 }
 
+// ListEvolutionRunsWithResponse performs a GET /api/v1/projects/{projectID}/evolutions (the `ListEvolutionRuns` operationId) request.
+//
+// 列出项目的功能演化拆解任务。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListEvolutionRunsWithResponse(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*ListEvolutionRunsResponse, error) {
+	rsp, err := c.ListEvolutionRuns(ctx, projectID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListEvolutionRunsResponse(rsp)
+}
+
+// CreateEvolutionRunWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/evolutions (the `CreateEvolutionRun` operationId) request,
+// with any type of body and a specified content type.
+//
+// 创建功能演化拆解任务并克隆受控 Git 镜像。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateEvolutionRunWithBodyWithResponse(ctx context.Context, projectID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateEvolutionRunResponse, error) {
+	rsp, err := c.CreateEvolutionRunWithBody(ctx, projectID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateEvolutionRunResponse(rsp)
+}
+
+// CreateEvolutionRunWithResponse performs a POST /api/v1/projects/{projectID}/evolutions (the `CreateEvolutionRun` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 创建功能演化拆解任务并克隆受控 Git 镜像。.
+func (c *ClientWithResponses) CreateEvolutionRunWithResponse(ctx context.Context, projectID string, body CreateEvolutionRunJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateEvolutionRunResponse, error) {
+	rsp, err := c.CreateEvolutionRun(ctx, projectID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateEvolutionRunResponse(rsp)
+}
+
+// DeleteEvolutionRunWithResponse performs a DELETE /api/v1/projects/{projectID}/evolutions/{runID} (the `DeleteEvolutionRun` operationId) request.
+//
+// 删除功能演化拆解任务并清理镜像与临时工作区。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteEvolutionRunWithResponse(ctx context.Context, projectID string, runID string, reqEditors ...RequestEditorFn) (*DeleteEvolutionRunResponse, error) {
+	rsp, err := c.DeleteEvolutionRun(ctx, projectID, runID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteEvolutionRunResponse(rsp)
+}
+
+// GetEvolutionRunWithResponse performs a GET /api/v1/projects/{projectID}/evolutions/{runID} (the `GetEvolutionRun` operationId) request.
+//
+// 查询功能演化拆解任务的双轨图与验证证据详情。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetEvolutionRunWithResponse(ctx context.Context, projectID string, runID string, reqEditors ...RequestEditorFn) (*GetEvolutionRunResponse, error) {
+	rsp, err := c.GetEvolutionRun(ctx, projectID, runID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetEvolutionRunResponse(rsp)
+}
+
+// RunEvolutionActionWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/evolutions/{runID}/actions (the `RunEvolutionAction` operationId) request,
+// with any type of body and a specified content type.
+//
+// 执行演化探查与隔离操作（history、checkout、inspect、verify、cleanup）。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RunEvolutionActionWithBodyWithResponse(ctx context.Context, projectID string, runID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RunEvolutionActionResponse, error) {
+	rsp, err := c.RunEvolutionActionWithBody(ctx, projectID, runID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRunEvolutionActionResponse(rsp)
+}
+
+// RunEvolutionActionWithResponse performs a POST /api/v1/projects/{projectID}/evolutions/{runID}/actions (the `RunEvolutionAction` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 执行演化探查与隔离操作（history、checkout、inspect、verify、cleanup）。.
+func (c *ClientWithResponses) RunEvolutionActionWithResponse(ctx context.Context, projectID string, runID string, body RunEvolutionActionJSONRequestBody, reqEditors ...RequestEditorFn) (*RunEvolutionActionResponse, error) {
+	rsp, err := c.RunEvolutionAction(ctx, projectID, runID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRunEvolutionActionResponse(rsp)
+}
+
+// SaveEvolutionGraphWithBodyWithResponse performs a PUT /api/v1/projects/{projectID}/evolutions/{runID}/graph (the `SaveEvolutionGraph` operationId) request,
+// with any type of body and a specified content type.
+//
+// 保存抽象阶段工作线、提交线及 1 对 N 映射关系。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SaveEvolutionGraphWithBodyWithResponse(ctx context.Context, projectID string, runID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveEvolutionGraphResponse, error) {
+	rsp, err := c.SaveEvolutionGraphWithBody(ctx, projectID, runID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveEvolutionGraphResponse(rsp)
+}
+
+// SaveEvolutionGraphWithResponse performs a PUT /api/v1/projects/{projectID}/evolutions/{runID}/graph (the `SaveEvolutionGraph` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 保存抽象阶段工作线、提交线及 1 对 N 映射关系。.
+func (c *ClientWithResponses) SaveEvolutionGraphWithResponse(ctx context.Context, projectID string, runID string, body SaveEvolutionGraphJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveEvolutionGraphResponse, error) {
+	rsp, err := c.SaveEvolutionGraph(ctx, projectID, runID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveEvolutionGraphResponse(rsp)
+}
+
 // ListProjectMembersWithResponse performs a GET /api/v1/projects/{projectID}/members (the `ListProjectMembers` operationId) request.
 //
 // 返回项目成员及其角色，项目成员可以读取。.
@@ -14515,6 +15642,200 @@ func ParseStopContainerResponse(rsp *http.Response) (*StopContainerResponse, err
 	return response, nil
 }
 
+// ParseListEvolutionRunsResponse parses an HTTP response from a ListEvolutionRunsWithResponse call
+func ParseListEvolutionRunsResponse(rsp *http.Response) (*ListEvolutionRunsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListEvolutionRunsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []EvolutionRunSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateEvolutionRunResponse parses an HTTP response from a CreateEvolutionRunWithResponse call
+func ParseCreateEvolutionRunResponse(rsp *http.Response) (*CreateEvolutionRunResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateEvolutionRunResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest EvolutionRunSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteEvolutionRunResponse parses an HTTP response from a DeleteEvolutionRunWithResponse call
+func ParseDeleteEvolutionRunResponse(rsp *http.Response) (*DeleteEvolutionRunResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteEvolutionRunResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetEvolutionRunResponse parses an HTTP response from a GetEvolutionRunWithResponse call
+func ParseGetEvolutionRunResponse(rsp *http.Response) (*GetEvolutionRunResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetEvolutionRunResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EvolutionRunDetail
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRunEvolutionActionResponse parses an HTTP response from a RunEvolutionActionWithResponse call
+func ParseRunEvolutionActionResponse(rsp *http.Response) (*RunEvolutionActionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RunEvolutionActionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EvolutionActionResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSaveEvolutionGraphResponse parses an HTTP response from a SaveEvolutionGraphWithResponse call
+func ParseSaveEvolutionGraphResponse(rsp *http.Response) (*SaveEvolutionGraphResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SaveEvolutionGraphResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EvolutionRunDetail
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListProjectMembersResponse parses an HTTP response from a ListProjectMembersWithResponse call
 func ParseListProjectMembersResponse(rsp *http.Response) (*ListProjectMembersResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -16688,6 +18009,24 @@ type ServerInterface interface {
 	// (POST /api/v1/projects/{projectID}/containers/{containerID}/stop)
 	StopContainer(c *gin.Context, projectID string, containerID string, params StopContainerParams)
 
+	// (GET /api/v1/projects/{projectID}/evolutions)
+	ListEvolutionRuns(c *gin.Context, projectID string)
+
+	// (POST /api/v1/projects/{projectID}/evolutions)
+	CreateEvolutionRun(c *gin.Context, projectID string)
+
+	// (DELETE /api/v1/projects/{projectID}/evolutions/{runID})
+	DeleteEvolutionRun(c *gin.Context, projectID string, runID string)
+
+	// (GET /api/v1/projects/{projectID}/evolutions/{runID})
+	GetEvolutionRun(c *gin.Context, projectID string, runID string)
+
+	// (POST /api/v1/projects/{projectID}/evolutions/{runID}/actions)
+	RunEvolutionAction(c *gin.Context, projectID string, runID string)
+
+	// (PUT /api/v1/projects/{projectID}/evolutions/{runID}/graph)
+	SaveEvolutionGraph(c *gin.Context, projectID string, runID string)
+
 	// (GET /api/v1/projects/{projectID}/members)
 	ListProjectMembers(c *gin.Context, projectID string)
 
@@ -18084,6 +19423,192 @@ func (siw *ServerInterfaceWrapper) StopContainer(c *gin.Context) {
 	siw.Handler.StopContainer(c, projectID, containerID, params)
 }
 
+// ListEvolutionRuns operation middleware
+func (siw *ServerInterfaceWrapper) ListEvolutionRuns(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListEvolutionRuns(c, projectID)
+}
+
+// CreateEvolutionRun operation middleware
+func (siw *ServerInterfaceWrapper) CreateEvolutionRun(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateEvolutionRun(c, projectID)
+}
+
+// DeleteEvolutionRun operation middleware
+func (siw *ServerInterfaceWrapper) DeleteEvolutionRun(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "runID" -------------
+	var runID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runID", c.Param("runID"), &runID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter runID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteEvolutionRun(c, projectID, runID)
+}
+
+// GetEvolutionRun operation middleware
+func (siw *ServerInterfaceWrapper) GetEvolutionRun(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "runID" -------------
+	var runID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runID", c.Param("runID"), &runID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter runID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetEvolutionRun(c, projectID, runID)
+}
+
+// RunEvolutionAction operation middleware
+func (siw *ServerInterfaceWrapper) RunEvolutionAction(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "runID" -------------
+	var runID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runID", c.Param("runID"), &runID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter runID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RunEvolutionAction(c, projectID, runID)
+}
+
+// SaveEvolutionGraph operation middleware
+func (siw *ServerInterfaceWrapper) SaveEvolutionGraph(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "runID" -------------
+	var runID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runID", c.Param("runID"), &runID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter runID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SaveEvolutionGraph(c, projectID, runID)
+}
+
 // ListProjectMembers operation middleware
 func (siw *ServerInterfaceWrapper) ListProjectMembers(c *gin.Context) {
 
@@ -19309,4 +20834,10 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/s3-bindings/:name", wrapper.GetS3Binding)
 	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID/s3-bindings/:name", wrapper.RotateS3BindingCredential)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID/activate", wrapper.ActivateWorkerDeployment)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/evolutions", wrapper.ListEvolutionRuns)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/evolutions", wrapper.CreateEvolutionRun)
+	router.DELETE(options.BaseURL+"/api/v1/projects/:projectID/evolutions/:runID", wrapper.DeleteEvolutionRun)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/evolutions/:runID", wrapper.GetEvolutionRun)
+	router.PUT(options.BaseURL+"/api/v1/projects/:projectID/evolutions/:runID/graph", wrapper.SaveEvolutionGraph)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/evolutions/:runID/actions", wrapper.RunEvolutionAction)
 }
