@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/moby/moby/client"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/wendaining/cloudlet/internal/apigen"
 	"github.com/wendaining/cloudlet/internal/browser"
 	"github.com/wendaining/cloudlet/internal/config"
 	"github.com/wendaining/cloudlet/internal/controlplane"
@@ -231,6 +232,55 @@ func TestMCPBrowserSessionAndNavigation(t *testing.T) {
 		t.Fatalf("navigate_browser_session = %+v, want url=%q title=%q", navigated, targetURL, "Cloudlet Browser Run")
 	}
 	t.Logf("MCP navigate_browser_session: url=%s title=%q", navigated.URL, navigated.Title)
+
+	t.Run("capture and submit project image through MCP", func(t *testing.T) {
+		args := map[string]any{"project_id": owner.ID, "session_id": created.ID}
+		var screenshot struct {
+			ID     string `json:"id"`
+			Digest string `json:"artifact_digest"`
+		}
+		decode(call(ownerSession, "capture_browser_screenshot", args), &screenshot)
+		if _, err := uuid.Parse(screenshot.ID); err != nil || len(screenshot.Digest) != 64 {
+			t.Fatalf("screenshot result: %+v (%v)", screenshot, err)
+		}
+		if capture := call(otherSession, "capture_browser_screenshot", args); !capture.IsError {
+			t.Fatal("non-member captured a project screenshot")
+		}
+		formURL, received := browserUploadForm(t, fixture)
+		navigation := map[string]any{"project_id": owner.ID, "session_id": created.ID, "url": formURL}
+		decode(call(ownerSession, "navigate_browser_session", navigation), &navigated)
+		var action struct {
+			Completed bool `json:"completed"`
+		}
+		decode(call(ownerSession, "attach_browser_artifact", map[string]any{
+			"project_id": owner.ID, "session_id": created.ID, "source_session_id": created.ID,
+			"artifact_kind": "screenshot", "artifact_id": screenshot.ID, "selector": "#file",
+		}), &action)
+		if !action.Completed {
+			t.Fatal("project image was not attached")
+		}
+		decode(call(ownerSession, "click_browser_page", map[string]any{
+			"project_id": owner.ID, "session_id": created.ID, "selector": "#submit",
+		}), &action)
+		select {
+		case receipt := <-received:
+			if receipt.filename != "screenshot.png" || receipt.digest != screenshot.Digest {
+				t.Fatalf("unexpected submitted screenshot: %+v", receipt)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("upload form received no file")
+		}
+		decode(call(ownerSession, "navigate_browser_session", navigation), &navigated)
+		if navigated.Title != "Browser Upload" {
+			t.Fatalf("reload did not return to the upload form: %+v", navigated)
+		}
+		decode(call(ownerSession, "wait_for_browser_page", map[string]any{
+			"project_id": owner.ID, "session_id": created.ID, "wait": apigen.WaitForBrowserPageRequest{Condition: apigen.BrowserWaitReady},
+		}), &action)
+		if !action.Completed {
+			t.Fatal("reloaded page did not become ready")
+		}
+	})
 
 	for _, tc := range []struct {
 		label   string

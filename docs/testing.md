@@ -297,6 +297,8 @@ Node 测试验证不同调用目录的产物字节一致，配置外入口在写
 
 ## Browser Run 验证
 
+Docker Desktop 的网桥地址可能位于独立虚拟机内。在 WSL 运行数据库包的 Browser Run 测试时，可设置 `CLOUDLET_BROWSER_TEST_HOST=host.docker.internal`，让 Chromium 通过 Docker Desktop 的主机名访问本次启动的测试页面。
+
 在 Node.js 24 和本机 Linux Docker Engine 下执行：
 
 ```sh

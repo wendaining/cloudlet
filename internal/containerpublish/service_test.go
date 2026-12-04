@@ -54,6 +54,21 @@ func TestValidateRequestCanonicalizesHostAndImage(t *testing.T) {
 	}
 }
 
+func TestValidateRequestNormalizesContainerPathPrefix(t *testing.T) {
+	for _, prefix := range []string{"", "/", "/images"} {
+		request := validRequest()
+		request.PathPrefix = prefix
+		normalized, err := ValidateRequest(request)
+		want := prefix
+		if prefix == "/" {
+			want = ""
+		}
+		if err != nil || normalized.PathPrefix != want {
+			t.Fatalf("path prefix %q normalized to %q, want %q: %v", prefix, normalized.PathPrefix, want, err)
+		}
+	}
+}
+
 func TestValidateRequestAcceptsReadOnlyVolume(t *testing.T) {
 	request := validRequest()
 	request.User = "pwuser"
@@ -77,6 +92,8 @@ func TestValidateRequestRejectsInvalidInput(t *testing.T) {
 		"missing image":        func(r *Request) { r.Image = "" },
 		"missing port":         func(r *Request) { r.Port = 0 },
 		"hostname with port":   func(r *Request) { r.Hostname = "app.localhost:8080" },
+		"relative prefix":      func(r *Request) { r.PathPrefix = "images" },
+		"unclean prefix":       func(r *Request) { r.PathPrefix = "/images/../gallery" },
 		"empty hostname":       func(r *Request) { r.Hostname = "" },
 		"long hostname":        func(r *Request) { r.Hostname = strings.Repeat("a", 254) },
 		"zero cpu":             func(r *Request) { r.CPUMillis = 0 },

@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"testing"
@@ -17,20 +16,16 @@ import (
 	"github.com/wendaining/cloudlet/internal/apigen"
 )
 
-func verifyBrowserUpload(t *testing.T, ctx context.Context, owner *apigen.ClientWithResponses, project string,
-	sessionID, sourceID uuid.UUID, artifact *apigen.BrowserScreenshot, downloaded *apigen.BrowserDownload, fixture string,
-) {
+type browserUploadReceipt struct{ filename, digest string }
+
+func browserUploadForm(t *testing.T, fixture string) (string, <-chan browserUploadReceipt) {
 	t.Helper()
 	gateway, err := url.Parse(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort(gateway.Hostname(), "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	type receipt struct{ filename, digest string }
-	received := make(chan receipt, 1)
+	listener, baseURL := listenBrowserFixture(t, gateway.Hostname())
+	received := make(chan browserUploadReceipt, 1)
 	server := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			fmt.Fprint(w, `<!doctype html><title>Browser Upload</title>
@@ -55,15 +50,23 @@ func verifyBrowserUpload(t *testing.T, ctx context.Context, owner *apigen.Client
 			return
 		}
 		select {
-		case received <- receipt{header.Filename, fmt.Sprintf("%x", digest.Sum(nil))}:
+		case received <- browserUploadReceipt{header.Filename, fmt.Sprintf("%x", digest.Sum(nil))}:
 		default:
 		}
 		fmt.Fprint(w, "<title>Uploaded</title>")
 	})}
 	go server.Serve(listener)
 	t.Cleanup(func() { server.Close() })
+	return baseURL + "/", received
+}
+
+func verifyBrowserUpload(t *testing.T, ctx context.Context, owner *apigen.ClientWithResponses, project string,
+	sessionID, sourceID uuid.UUID, artifact *apigen.BrowserScreenshot, downloaded *apigen.BrowserDownload, fixture string,
+) {
+	t.Helper()
+	formURL, received := browserUploadForm(t, fixture)
 	navigation, err := owner.NavigateBrowserSessionWithResponse(ctx, project, sessionID, apigen.NavigateBrowserSessionJSONRequestBody{
-		Url: "http://" + listener.Addr().String() + "/",
+		Url: formURL,
 	})
 	if err != nil || navigation.StatusCode() != http.StatusOK {
 		t.Fatalf("navigate to upload form: %v (%v)", navigation, err)
@@ -107,7 +110,7 @@ func verifyBrowserUpload(t *testing.T, ctx context.Context, owner *apigen.Client
 			t.Fatal("local server did not receive uploaded file")
 		}
 		navigation, err := owner.NavigateBrowserSessionWithResponse(ctx, project, sessionID,
-			apigen.NavigateBrowserSessionJSONRequestBody{Url: "http://" + listener.Addr().String() + "/"})
+			apigen.NavigateBrowserSessionJSONRequestBody{Url: formURL})
 		if err != nil || navigation.StatusCode() != http.StatusOK {
 			t.Fatalf("reload upload form: %v (%v)", navigation, err)
 		}

@@ -2938,7 +2938,11 @@ components:
         hostname:
           type: string
           maxLength: 253
-          description: 无端口的公开域名，由 Gateway 提供根路径路由。
+          description: 无端口的公开域名。
+        path_prefix:
+          type: string
+          maxLength: 253
+          description: 公开路径前缀，省略时使用根路径。网关以原请求路径转发。
         cpu_millis:
           type: integer
           format: int64

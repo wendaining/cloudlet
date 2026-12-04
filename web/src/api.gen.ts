@@ -1370,8 +1370,10 @@ export interface components {
             image: string;
             /** @description 容器内 HTTP 服务监听的 TCP 端口。 */
             port: number;
-            /** @description 无端口的公开域名，由 Gateway 提供根路径路由。 */
+            /** @description 无端口的公开域名。 */
             hostname: string;
+            /** @description 公开路径前缀，省略时使用根路径。网关以原请求路径转发。 */
+            path_prefix?: string;
             /**
              * Format: int64
              * @description 申请并限制的 CPU 毫核。

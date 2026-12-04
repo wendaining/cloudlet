@@ -11,7 +11,7 @@ import (
 	"github.com/wendaining/cloudlet/internal/apigen"
 )
 
-func (c *Client) browserAPI() (*apigen.ClientWithResponses, error) {
+func (c *Client) runtimeAPI() (*apigen.ClientWithResponses, error) {
 	transport := *c.apiHTTP
 	transport.Timeout = 95 * time.Second
 	return apigen.NewClientWithResponses(c.endpoint.String(), apigen.WithHTTPClient(&transport), apigen.WithRequestEditorFn(c.addSessionCookie))
@@ -23,7 +23,7 @@ func (c *Client) CreateBrowserSession(ctx context.Context, projectID string) (ap
 	if err != nil {
 		return apigen.BrowserSession{}, err
 	}
-	api, err := c.browserAPI()
+	api, err := c.runtimeAPI()
 	if err != nil {
 		return apigen.BrowserSession{}, fmt.Errorf("create browser API client: %w", err)
 	}
@@ -52,7 +52,7 @@ func (c *Client) NavigateBrowserSession(ctx context.Context, projectID string, s
 	if pageID != nil && *pageID == uuid.Nil {
 		return apigen.BrowserNavigation{}, errors.New("page ID must be a nonzero UUID")
 	}
-	api, err := c.browserAPI()
+	api, err := c.runtimeAPI()
 	if err != nil {
 		return apigen.BrowserNavigation{}, fmt.Errorf("create browser API client: %w", err)
 	}
@@ -78,7 +78,7 @@ func (c *Client) CloseBrowserSession(ctx context.Context, projectID string, sess
 	if sessionID == uuid.Nil {
 		return apigen.BrowserSession{}, errors.New("session ID must be a nonzero UUID")
 	}
-	api, err := c.browserAPI()
+	api, err := c.runtimeAPI()
 	if err != nil {
 		return apigen.BrowserSession{}, fmt.Errorf("create browser API client: %w", err)
 	}
