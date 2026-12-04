@@ -62,7 +62,7 @@ func (s *Store) SwitchStaticSiteVersion(ctx context.Context, projectID string, s
 		err := tx.Raw(`UPDATE project_routes
             SET static_site_version_id = ?, updated_at = GREATEST(statement_timestamp(), CAST(? AS timestamptz) + INTERVAL '1 microsecond')
             WHERE project_id = ? AND resource = ? AND static_site_version_id IS NOT NULL
-              AND EXISTS (SELECT 1 FROM static_site_versions WHERE id = ? AND site_id = ?)
+              AND EXISTS (SELECT 1 FROM static_site_versions WHERE id = ? AND site_id = ? AND NOT cleanup_pending)
             RETURNING updated_at`, versionID, active.UpdatedAt, projectID, siteID.String(), versionID, siteID).Row().Scan(&publication.Revision)
 		if errors.Is(err, sql.ErrNoRows) {
 			return gorm.ErrRecordNotFound

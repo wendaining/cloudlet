@@ -23,7 +23,7 @@ func (s *Store) ActivateStaticSiteVersion(ctx context.Context, projectID string,
 		var verified uuid.UUID
 		if err := tx.Raw(`SELECT v.id FROM static_site_versions AS v
 			JOIN static_sites AS s ON s.id = v.site_id
-			WHERE s.project_id = ? AND s.id = ? AND v.id = ?`, projectID, siteID, versionID).Row().Scan(&verified); err != nil {
+			WHERE s.project_id = ? AND s.id = ? AND v.id = ? AND NOT v.cleanup_pending`, projectID, siteID, versionID).Row().Scan(&verified); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return gorm.ErrRecordNotFound
 			}
