@@ -26,7 +26,7 @@ Cloudlet 是一台服务器就能运行的 **Agentic Serverless 平台**。项�
 
 ## 本地运行
 
-需要 Go 1.27.4、Node.js 24 及以上版本、Docker Compose、Git、Make 和 ShellCheck。Windows 成员在 WSL2 中开发。
+需要 Go 1.27.5、Node.js 24 及以上版本、Docker Compose、Git、Make 和 ShellCheck。Windows 成员在 WSL2 中开发。
 
 ```sh
 make setup

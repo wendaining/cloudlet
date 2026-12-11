@@ -8,7 +8,7 @@
 
 ## 准备环境
 
-安装 Go 1.27.4、Node.js 24 及以上版本、Docker Compose、Git、Make 和 ShellCheck。Windows 使用 WSL2。操作 GitHub 时安装并登录 GitHub CLI。
+安装 Go 1.27.5、Node.js 24 及以上版本、Docker Compose、Git、Make 和 ShellCheck。Windows 使用 WSL2。操作 GitHub 时安装并登录 GitHub CLI。
 
 ```sh
 git clone https://github.com/wendaining/cloudlet.git
