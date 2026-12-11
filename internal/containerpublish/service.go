@@ -68,7 +68,7 @@ const (
 	ActualStateRemoving   = "removing"
 	ActualStateExited     = "exited"
 	ActualStateDead       = "dead"
-	ActualStateAbsent     = "absent"
+	ActualStateAbsent     = containers.ActualStateAbsent
 )
 
 var (
@@ -473,6 +473,29 @@ func (s *Service) monitorController() {
 	}
 }
 
+// List returns every container of one project along with its active or latest
+// execution, most recent operation and live Docker actual state.
+func (s *Service) List(ctx context.Context, projectID uuid.UUID) ([]Result, error) {
+	if projectID == uuid.Nil {
+		return nil, fmt.Errorf("查询容器列表需要项目标识: %w", fs.ErrInvalid)
+	}
+	records, err := s.store.ProjectContainerResources(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]Result, 0, len(records))
+	for _, record := range records {
+		result := Result{Container: record.Container, Execution: record.Execution, Operation: record.Operation}
+		actual, err := s.observe(ctx, result)
+		if err != nil {
+			return nil, err
+		}
+		result.ActualState = actual
+		results = append(results, result)
+	}
+	return results, nil
+}
+
 // Get describes one container: its immutable configuration, the current or
 // latest execution, the most recent operation of the container and the actual
 // state observed from Docker Engine. Docker is inspected after the project and
@@ -523,15 +546,7 @@ func (s *Service) observe(ctx context.Context, result Result) (string, error) {
 // engine failure stay errors so the caller never reports a state it did not
 // observe.
 func observationState(observation containers.Observation, err error) (string, error) {
-	switch {
-	case errors.Is(err, containers.ErrNotFound):
-		return ActualStateAbsent, nil
-	case errors.Is(err, containers.ErrNotOwned):
-		return "", fmt.Errorf("%w: %w", containers.ErrNotOwned, err)
-	case err != nil:
-		return "", fmt.Errorf("%w: %w", ErrObserveUnavailable, err)
-	}
-	return observation.Status, nil
+	return containers.ObservationState(observation, err, ErrObserveUnavailable)
 }
 
 // Create admits and starts one real container, waits for its HTTP readiness and

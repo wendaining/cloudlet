@@ -205,6 +205,9 @@ func TestGetRejectsMissingContainerIdentity(t *testing.T) {
 	if _, err := service.Get(t.Context(), uuid.New(), uuid.Nil); !errors.Is(err, fs.ErrInvalid) {
 		t.Fatalf("missing container = %v", err)
 	}
+	if _, err := service.List(t.Context(), uuid.Nil); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("missing list project = %v", err)
+	}
 }
 
 func TestObservationStateReportsDockerState(t *testing.T) {

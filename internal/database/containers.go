@@ -212,6 +212,44 @@ func (s *Store) ContainerExists(ctx context.Context, projectID, containerID uuid
 
 // ContainerResult reads one container with its active execution, or the latest
 // execution when no execution is active after a failure.
+// ContainerResourceRecord pairs a project container with its active or latest
+// execution and most recent operation.
+type ContainerResourceRecord struct {
+	Container Container
+	Execution ContainerExecution
+	Operation operations.Operation
+}
+
+// ProjectContainerResources returns every container in one project ordered by
+// creation time along with its active or latest execution and most recent
+// operation.
+func (s *Store) ProjectContainerResources(ctx context.Context, projectID uuid.UUID) ([]ContainerResourceRecord, error) {
+	if projectID == uuid.Nil {
+		return nil, fmt.Errorf("查询项目容器列表需要项目标识: %w", fs.ErrInvalid)
+	}
+	var list []Container
+	if err := s.DB.WithContext(ctx).Where("project_id = ?", projectID).Order("created_at, id").Find(&list).Error; err != nil {
+		return nil, fmt.Errorf("查询项目 %s 的容器列表: %w", projectID, err)
+	}
+	records := make([]ContainerResourceRecord, 0, len(list))
+	for _, item := range list {
+		container, execution, err := s.containerExecution(ctx, item)
+		if err != nil {
+			return nil, fmt.Errorf("读取容器 %s 执行记录: %w", item.ID, err)
+		}
+		op, err := s.LatestContainerOperation(ctx, container)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, ContainerResourceRecord{
+			Container: container,
+			Execution: execution,
+			Operation: op,
+		})
+	}
+	return records, nil
+}
+
 func (s *Store) ContainerResult(ctx context.Context, projectID, containerID uuid.UUID) (Container, ContainerExecution, error) {
 	var container Container
 	if err := s.DB.WithContext(ctx).Where("project_id = ? AND id = ?", projectID, containerID).Take(&container).Error; err != nil {

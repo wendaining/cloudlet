@@ -161,14 +161,24 @@ func workerDeploymentResponse(result workerpublish.Result) apigen.WorkerDeployme
 		CompatibilityFlags: d.CompatibilityFlags, Hostname: d.Hostname, CpuMillis: d.CPUMillis, MemoryBytes: d.MemoryBytes, State: d.State, Failure: d.Failure,
 		ContainerId: e.ContainerID, ExecutionState: e.State, Generation: int64(e.Generation),
 		OperationPhase: string(o.Phase), OperationOutcome: string(o.Outcome), CreatedAt: d.CreatedAt,
-	}
-	if e.LastExit.ObservedAt != nil {
-		response.LastExit = &apigen.WorkerExecutionExit{
-			Reason: e.LastExit.Reason, ExitCode: e.LastExit.Code, ObservedAt: *e.LastExit.ObservedAt, FinishedAt: e.LastExit.FinishedAt,
-		}
-		if e.LastExit.Detail != "" {
-			response.LastExit.Detail = &e.LastExit.Detail
-		}
+		LastExit: workerExecutionExitResponse(e.LastExit),
 	}
 	return response
+}
+
+func workerExecutionExitResponse(lastExit database.WorkerExit) *apigen.WorkerExecutionExit {
+	if lastExit.ObservedAt == nil {
+		return nil
+	}
+	exit := &apigen.WorkerExecutionExit{
+		Reason:     lastExit.Reason,
+		ExitCode:   lastExit.Code,
+		ObservedAt: *lastExit.ObservedAt,
+		FinishedAt: lastExit.FinishedAt,
+	}
+	if lastExit.Detail != "" {
+		detail := lastExit.Detail
+		exit.Detail = &detail
+	}
+	return exit
 }
