@@ -27,6 +27,10 @@ const (
 )
 
 // ValidateRepoURL ensures only HTTPS or loopback HTTP Git repository URLs are accepted.
+// Loopback HTTP (localhost / 127.0.0.1 / ::1) is intentionally permitted for local
+// development and test Git repositories. Evolution clone/verify actions are trusted-member
+// (owner/developer) capabilities and are not isolated from host-local loopback services in
+// multi-tenant deployments.
 func ValidateRepoURL(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || len(trimmed) > 512 || strings.HasPrefix(trimmed, "-") {
@@ -73,6 +77,45 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+var allowedVerifyExecutables = map[string]struct{}{
+	"go":      {},
+	"make":    {},
+	"npm":     {},
+	"npx":     {},
+	"node":    {},
+	"pnpm":    {},
+	"yarn":    {},
+	"cargo":   {},
+	"pytest":  {},
+	"python":  {},
+	"python3": {},
+	"mvn":     {},
+	"gradle":  {},
+	"dotnet":  {},
+	"ctest":   {},
+	"cmake":   {},
+	"git":     {},
+}
+
+var verifyEnvAllowlist = []string{
+	"PATH",
+	"HOME",
+	"USER",
+	"LANG",
+	"LC_ALL",
+	"LC_CTYPE",
+	"GOPATH",
+	"GOMODCACHE",
+	"GOCACHE",
+	"GOROOT",
+	"GOTOOLCHAIN",
+	"CARGO_HOME",
+	"RUSTUP_HOME",
+	"NODE_ENV",
+	"NO_PROXY",
+	"no_proxy",
+}
+
 func validateCommand(argv []string) ([]string, error) {
 	if len(argv) == 0 || len(argv) > 32 {
 		return nil, fmt.Errorf("%w: 验证命令参数数量必须在 1 到 32 之间", ErrInvalidInput)
@@ -84,7 +127,29 @@ func validateCommand(argv []string) ([]string, error) {
 		}
 		cleaned = append(cleaned, item)
 	}
+	exe := cleaned[0]
+	if strings.ContainsAny(exe, `/\`) {
+		return nil, fmt.Errorf("%w: 验证命令可执行文件不允许包含路径分隔符", ErrInvalidInput)
+	}
+	if _, ok := allowedVerifyExecutables[exe]; !ok {
+		return nil, fmt.Errorf("%w: 验证命令可执行文件 %q 不在允许的构建/测试工具白名单内", ErrInvalidInput, exe)
+	}
 	return cleaned, nil
+}
+
+func buildVerifyEnv(scratchDir string) []string {
+	env := make([]string, 0, len(verifyEnvAllowlist)+4)
+	for _, key := range verifyEnvAllowlist {
+		if val, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+val)
+		}
+	}
+	return append(env,
+		"TMPDIR="+scratchDir,
+		"TEMP="+scratchDir,
+		"TMP="+scratchDir,
+		"GIT_TERMINAL_PROMPT=0",
+	)
 }
 
 func validateRelPath(raw string) (string, error) {
@@ -465,10 +530,7 @@ func RunVerification(ctx context.Context, worktreeDir, tmpRoot string, argv []st
 
 	cmd := exec.CommandContext(runCtx, cleaned[0], cleaned[1:]...)
 	cmd.Dir = worktreeDir
-	cmd.Env = append(os.Environ(),
-		"TMPDIR="+scratchDir,
-		"GIT_TERMINAL_PROMPT=0",
-	)
+	cmd.Env = buildVerifyEnv(scratchDir)
 	var outBuf bytes.Buffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &outBuf

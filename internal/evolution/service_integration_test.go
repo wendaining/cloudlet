@@ -54,17 +54,17 @@ func setupIntegrationGitRepo(t *testing.T) (string, []string) {
 	}
 
 	run("", "init", "-b", "main", work)
-	if err := os.WriteFile(filepath.Join(work, "router.sh"), []byte("#!/bin/sh\necho minimal\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "router.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"minimal\")\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run(work, "add", "router.sh")
+	run(work, "add", "router.go")
 	run(work, "commit", "-m", "feat(router): minimal router implementation")
 	c1 := run(work, "rev-parse", "HEAD")
 
-	if err := os.WriteFile(filepath.Join(work, "router.sh"), []byte("#!/bin/sh\necho minimal\necho validation\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "router.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"minimal\")\n\tfmt.Println(\"validation\")\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run(work, "add", "router.sh")
+	run(work, "add", "router.go")
 	run(work, "commit", "-m", "fix(router): add validation check")
 	c2 := run(work, "rev-parse", "HEAD")
 
@@ -234,7 +234,7 @@ func TestEvolutionEndToEndViaMCPAndPermissions(t *testing.T) {
 		"title":                  "Router Evolution",
 		"repo_url":               repoURL,
 		"feature_query":          "router",
-		"default_verify_command": []string{"sh", "router.sh"},
+		"default_verify_command": []string{"go", "run", "router.go"},
 	}, &created)
 	if created.Source != "mcp" || !created.MirrorReady {
 		t.Fatalf("unexpected created run: %+v", created)
@@ -267,10 +267,10 @@ func TestEvolutionEndToEndViaMCPAndPermissions(t *testing.T) {
 		"project_id": project.ID,
 		"run_id":     created.Id.String(),
 		"commit_ref": commits[1],
-		"path":       "router.sh",
+		"path":       "router.go",
 		"base_ref":   commits[0],
 	}, &inspected)
-	if inspected.Mode != "diff" || inspected.Content == nil || !strings.Contains(*inspected.Content, "+echo validation") {
+	if inspected.Mode != "diff" || inspected.Content == nil || !strings.Contains(*inspected.Content, "+	fmt.Println(\"validation\")") {
 		t.Fatalf("unexpected inspect diff: %+v", inspected)
 	}
 

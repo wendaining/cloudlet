@@ -23,20 +23,18 @@ function createLocalHTTPGitRepo() {
 
   git(["init", "-b", "main", workDir]);
   writeFileSync(
-    path.join(workDir, "router.sh"),
-    "#!/bin/sh\necho minimal-router-ok\n",
-    { mode: 0o755 },
+    path.join(workDir, "router.mjs"),
+    'console.log("minimal-router-ok");\n',
   );
-  git(["add", "router.sh"], workDir);
+  git(["add", "router.mjs"], workDir);
   git(["commit", "-m", "feat(router): minimal prototype"], workDir);
   const c1 = git(["rev-parse", "HEAD"], workDir);
 
   writeFileSync(
-    path.join(workDir, "router.sh"),
-    "#!/bin/sh\necho minimal-router-ok\necho validation-ok\n",
-    { mode: 0o755 },
+    path.join(workDir, "router.mjs"),
+    'console.log("minimal-router-ok");\nconsole.log("validation-ok");\n',
   );
-  git(["add", "router.sh"], workDir);
+  git(["add", "router.mjs"], workDir);
   git(["commit", "-m", "fix(router): add input validation"], workDir);
   const c2 = git(["rev-parse", "HEAD"], workDir);
 
@@ -167,7 +165,7 @@ test("MCP 直连写入双轨演化 DAG 并在独立前端页面联动展示与�
         title: "MCP 路由演化拆解",
         repo_url: gitRepo.repoURL,
         feature_query: "router",
-        default_verify_command: ["sh", "router.sh"],
+        default_verify_command: ["node", "router.mjs"],
       },
     });
     expect(createdRun.source).toBe("mcp");
@@ -196,10 +194,10 @@ test("MCP 直连写入双轨演化 DAG 并在独立前端页面联动展示与�
         run_id: runID,
         commit_ref: gitRepo.commits[1],
         base_ref: gitRepo.commits[0],
-        path: "router.sh",
+        path: "router.mjs",
       },
     });
-    expect(inspected.content).toContain("+echo validation-ok");
+    expect(inspected.content).toContain('+console.log("validation-ok");');
 
     const verified = await callMCP(config.api, cookie, 6, "tools/call", {
       name: "verify_evolution_commit",

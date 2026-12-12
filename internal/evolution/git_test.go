@@ -93,24 +93,24 @@ func setupHTTPGitRepo(t *testing.T) (string, []string) {
 	}
 
 	run("", "init", "-b", "main", work)
-	if err := os.WriteFile(filepath.Join(work, "router.sh"), []byte("#!/bin/sh\necho minimal\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "router.go"), []byte("package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tfmt.Println(\"minimal\")\n\tif v := os.Getenv(\"CLOUDLET_SECRET_KEY\"); v != \"\" {\n\t\tfmt.Println(\"LEAKED=\" + v)\n\t}\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run(work, "add", "router.sh")
+	run(work, "add", "router.go")
 	run(work, "commit", "-m", "feat(router): minimal router implementation")
 	c1 := run(work, "rev-parse", "HEAD")
 
-	if err := os.WriteFile(filepath.Join(work, "router.sh"), []byte("#!/bin/sh\necho minimal\necho validation\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "router.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"minimal\")\n\tfmt.Println(\"validation\")\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run(work, "add", "router.sh")
+	run(work, "add", "router.go")
 	run(work, "commit", "-m", "fix(router): add validation check")
 	c2 := run(work, "rev-parse", "HEAD")
 
-	if err := os.WriteFile(filepath.Join(work, "fail.sh"), []byte("#!/bin/sh\necho boom >&2\nexit 2\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "fail.go"), []byte("package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tfmt.Fprintln(os.Stderr, \"boom\")\n\tos.Exit(2)\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run(work, "add", "fail.sh")
+	run(work, "add", "fail.go")
 	run(work, "commit", "-m", "feat(router): add failure probe")
 	c3 := run(work, "rev-parse", "HEAD")
 
@@ -154,31 +154,35 @@ func TestGitMirrorHistoryWorktreeInspectVerifyAndCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InspectWorktree tree: %v", err)
 	}
-	if treeRes.Mode != "tree" || len(treeRes.Files) != 1 || treeRes.Files[0] != "router.sh" {
+	if treeRes.Mode != "tree" || len(treeRes.Files) != 1 || treeRes.Files[0] != "router.go" {
 		t.Fatalf("unexpected tree inspect result: %+v", treeRes)
 	}
 
-	diffRes, err := InspectWorktree(ctx, mirrorDir, wt2, commits[2], "router.sh", commits[0])
+	diffRes, err := InspectWorktree(ctx, mirrorDir, wt2, commits[2], "router.go", commits[0])
 	if err != nil {
 		t.Fatalf("InspectWorktree diff: %v", err)
 	}
-	if diffRes.Mode != "diff" || !strings.Contains(diffRes.Content, "+echo validation") {
+	if diffRes.Mode != "diff" || !strings.Contains(diffRes.Content, "+	fmt.Println(\"validation\")") {
 		t.Fatalf("unexpected diff result: %+v", diffRes)
 	}
 
-	passRes, err := RunVerification(ctx, wt1, filepath.Join(root, "tmp"), []string{"sh", "router.sh"}, 15)
+	t.Setenv("CLOUDLET_SECRET_KEY", "should-not-leak")
+	passRes, err := RunVerification(ctx, wt1, filepath.Join(root, "tmp"), []string{"go", "run", "router.go"}, 30)
 	if err != nil {
 		t.Fatalf("RunVerification pass: %v", err)
 	}
 	if passRes.Status != VerificationPassed || passRes.ExitCode != 0 || !strings.Contains(passRes.Output, "minimal") {
 		t.Fatalf("unexpected pass verify result: %+v", passRes)
 	}
+	if strings.Contains(passRes.Output, "should-not-leak") {
+		t.Fatalf("expected CLOUDLET_SECRET_KEY not to leak to verification subprocess, output: %q", passRes.Output)
+	}
 
-	failRes, err := RunVerification(ctx, wt2, filepath.Join(root, "tmp"), []string{"sh", "fail.sh"}, 15)
+	failRes, err := RunVerification(ctx, wt2, filepath.Join(root, "tmp"), []string{"go", "run", "fail.go"}, 30)
 	if err != nil {
 		t.Fatalf("RunVerification fail: %v", err)
 	}
-	if failRes.Status != VerificationFailed || failRes.ExitCode != 2 || !strings.Contains(failRes.Output, "boom") {
+	if failRes.Status != VerificationFailed || failRes.ExitCode != 1 || !strings.Contains(failRes.Output, "boom") {
 		t.Fatalf("unexpected fail verify result: %+v", failRes)
 	}
 
@@ -190,5 +194,32 @@ func TestGitMirrorHistoryWorktreeInspectVerifyAndCleanup(t *testing.T) {
 	}
 	if _, err := os.Stat(wt1); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected wt1 removed, got %v", err)
+	}
+}
+
+func TestValidateCommandAllowlist(t *testing.T) {
+	allowed := [][]string{
+		{"go", "test", "./..."},
+		{"npm", "test"},
+		{"node", "--test", "a.test.mjs"},
+		{"cargo", "test"},
+	}
+	for _, argv := range allowed {
+		if _, err := validateCommand(argv); err != nil {
+			t.Fatalf("expected command %v to be allowed, got %v", argv, err)
+		}
+	}
+
+	rejected := [][]string{
+		{"sh", "-c", "id"},
+		{"bash", "script.sh"},
+		{"/bin/sh", "script.sh"},
+		{"./router.sh"},
+		{"curl", "http://127.0.0.1:8080"},
+	}
+	for _, argv := range rejected {
+		if _, err := validateCommand(argv); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for command %v, got %v", argv, err)
+		}
 	}
 }
