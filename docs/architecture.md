@@ -48,6 +48,7 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | internal/containers | Docker Engine 镜像摘要准备、容器生命周期、项目隔离 bridge 网络与可写数据卷管理、受管理容器列举与按环境观测、回环端口或内部网络端点观测、HTTP 就绪探测、有字节与时间范围上限的日志读取与流式跟随、Docker 事件订阅与宿主配额支持报告 |
 | internal/containerpublish | 容器创建、配置更新、停止、再次启动与删除，数据卷声明与持久化、容量准入、真实启动、HTTP 就绪、项目域名路由激活、取消尚未就绪的启动、容器日志查询与跟随日志流 |
 | internal/browser | 复用容器管理的 Playwright 会话 |
+| internal/evolution | 基于受控 Git 镜像与隔离 worktree 的功能演化探查、验证与双轨持久化 |
 | pkg/client | CLI 与其他客户端共享的 API 客户端 |
 | internal/mcpserver | MCP 项目与操作查询、Worker 和站点发布、容器部署及 Browser Run 操作，复用管理 API 会话权限 |
 
@@ -105,7 +106,11 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/projects/{projectID}/workers/{name}/deployments | POST | 所有者或开发者发布首个无状态 Worker，或准备候选版本，按 Idempotency-Key 复用操作 |
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID} | GET | 项目成员查询版本、产物摘要、执行与 Operation 结果 |
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/activate | POST | 所有者或开发者切换到就绪版本，同一版本重复提交返回原激活 Operation |
-| /mcp | MCP Streamable HTTP | 使用当前会话查询项目与操作、发布 Worker 和站点、部署容器及操作 Browser Run |
+| /api/v1/projects/{projectID}/evolutions | GET、POST | 查询项目功能演化任务，或登记受控 Git 仓库创建演化任务 |
+| /api/v1/projects/{projectID}/evolutions/{runID} | GET、DELETE | 查询双轨演化图与实测证据详情，或删除任务及镜像 |
+| /api/v1/projects/{projectID}/evolutions/{runID}/graph | PUT | 持久化抽象阶段工作线、提交线及 1 对 N 映射关系 |
+| /api/v1/projects/{projectID}/evolutions/{runID}/actions | POST | 执行演化探查与隔离操作（`history`、`checkout`、`inspect`、`verify`、`cleanup`） |
+| /mcp | MCP Streamable HTTP | 使用当前会话查询项目与操作、发布 Worker 和站点、部署容器、操作 Browser Run 及执行功能演化拆解 |
 
 PostgreSQL 绑定按项目和名称存储。登记时引用本项目不可变的 Secret 版本。只有实际验证成功才保存元数据和验证时间。凭据值使用含有 `username` 与 `password` 的 JSON 对象。登记时连接指定数据库并执行 Ping，默认校验服务器证书与主机名。开发环境可使用回环地址连接本地无 TLS PostgreSQL。
 
@@ -116,6 +121,8 @@ S3 绑定按项目和名称存储。登记时引用本项目不可变的 Secret 
 项目所有者创建应用容器时可用 `s3_binding` 引用同项目存储桶。容器从 `CLOUDLET_S3_CONFIG_FILE` 指向的只读 JSON 文件获取 `endpoint`、`region`、`bucket`、`access_key_id`、`secret_access_key` 和可选 `session_token`。端点需要从容器网络通过可信 HTTPS 访问。请在存储服务上为应用签发仅授权目标桶的凭据，由该服务执行桶和对象权限检查。执行记录与管理接口返回绑定名称和授权的 Secret 版本，重启复用该版本。
 
 [全栈图片上传示例](image-upload-example.md)通过静态站点和带有这两种绑定的应用容器上传、存储和读取图片。
+
+功能演化拆解（`internal/evolution`）的写操作与隔离验证属于项目可信成员（`owner`/`developer`）能力。`verify` 动作仅允许调用常见构建与测试工具白名单（禁止直接调用通用 shell 或包含路径分隔符的可执行文件），并裁剪宿主敏感环境变量（不继承平台密钥与数据库凭据）。仓库地址放行本地回环 HTTP 仅用于本地开发与测试仓库场景，不提供多租户回环网络隔离。
 
 两组监听端口完成初始化后才开始接受请求。管理环境启动前验证数据库连接和迁移版本，就绪接口同时检查数据库连接，数据库不可用时返回 503。
 

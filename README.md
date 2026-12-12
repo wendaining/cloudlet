@@ -22,6 +22,7 @@ Cloudlet 是一台服务器就能运行的 **Agentic Serverless 平台**。项�
 | Workers | 通过管理 API 发布首个无状态 Worker，保存不可变版本并经 Gateway 访问 |
 | Durable Objects | workerd 原生 SQLite 绑定，支持对象隔离与重启后的持久化 |
 | Browser Run | 通过管理 API 创建浏览器会话、导航、读取控制台与关闭会话，支持回收到期会话 |
+| 功能演化拆解 | 基于受控 Git 镜像与隔离 worktree，经管理 API 与 `/mcp` 提取最小引入到演进的双轨演化图并在前端展示 |
 | 协作与交付 | Issue 表单、标签、PR 检查、Agent 交接、CI、镜像交付与版本发布 |
 
 ## 本地运行
