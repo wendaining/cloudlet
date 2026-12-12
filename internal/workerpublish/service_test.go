@@ -32,6 +32,38 @@ func TestValidatePublicationRequest(t *testing.T) {
 		{name: "long name", worker: strings.Repeat("a", 64)},
 		{name: "long key", key: strings.Repeat("a", 257)},
 		{name: "blank key", key: " "},
+		{name: "secret invalid name", change: func(r *workerpublish.Request) {
+			r.Secrets = []workerpublish.SecretBinding{{Name: "1INVALID", SecretVersionID: uuid.NewString()}}
+		}},
+		{name: "secret duplicate name", change: func(r *workerpublish.Request) {
+			id := uuid.NewString()
+			r.Secrets = []workerpublish.SecretBinding{{Name: "TOKEN", SecretVersionID: id}, {Name: "TOKEN", SecretVersionID: id}}
+		}},
+		{name: "secret conflicts with environment", change: func(r *workerpublish.Request) {
+			r.Environment = map[string]string{"TOKEN": "text"}
+			r.Secrets = []workerpublish.SecretBinding{{Name: "TOKEN", SecretVersionID: uuid.NewString()}}
+		}},
+		{name: "secret missing version", change: func(r *workerpublish.Request) {
+			r.Secrets = []workerpublish.SecretBinding{{Name: "TOKEN"}}
+		}},
+		{name: "secret nil version", change: func(r *workerpublish.Request) {
+			r.Secrets = []workerpublish.SecretBinding{{Name: "TOKEN", SecretVersionID: uuid.Nil.String()}}
+		}},
+		{name: "secret malformed version", change: func(r *workerpublish.Request) {
+			r.Secrets = []workerpublish.SecretBinding{{Name: "TOKEN", SecretVersionID: "not-a-uuid"}}
+		}},
+		{name: "too many secrets", change: func(r *workerpublish.Request) {
+			for i := 0; i < 65; i++ {
+				r.Secrets = append(r.Secrets, workerpublish.SecretBinding{Name: "TOKEN_" + strings.Repeat("A", i), SecretVersionID: uuid.NewString()})
+			}
+		}},
+		{name: "environment plus secrets exceed limit", change: func(r *workerpublish.Request) {
+			r.Environment = make(map[string]string, 64)
+			for i := 0; i < 64; i++ {
+				r.Environment["ENV_"+strings.Repeat("A", i)] = "value"
+			}
+			r.Secrets = []workerpublish.SecretBinding{{Name: "TOKEN", SecretVersionID: uuid.NewString()}}
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			request, name, key := valid, "worker", "publication-1"
@@ -50,9 +82,11 @@ func TestValidatePublicationRequest(t *testing.T) {
 		})
 	}
 	valid.Module = strings.Repeat("x", workerpublish.MaxModuleBytes)
+	valid.Environment = map[string]string{"MODE": "test"}
+	valid.Secrets = []workerpublish.SecretBinding{{Name: "TOKEN", SecretVersionID: uuid.NewString()}}
 	prepared, err := workerpublish.ValidateRequest("worker", "publication", valid)
 	if err != nil || len(prepared.Module) != workerpublish.MaxModuleBytes {
-		t.Fatalf("module byte limit: %v", err)
+		t.Fatalf("module byte limit with secret binding: %v", err)
 	}
 }
 

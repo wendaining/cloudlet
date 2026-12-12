@@ -33,6 +33,7 @@ import (
 	"github.com/wendaining/cloudlet/internal/operations"
 	"github.com/wendaining/cloudlet/internal/routes"
 	"github.com/wendaining/cloudlet/internal/workers"
+	"gorm.io/gorm"
 )
 
 const MaxModuleBytes = 1 << 20
@@ -42,6 +43,8 @@ var (
 	ErrPublicationIncomplete = errors.New("Worker publication is incomplete")
 	ErrRuntimeNotReady       = errors.New("Worker execution is not ready")
 	ErrObserveUnavailable    = errors.New("Worker 实际状态不可用")
+	ErrSecretVersionNotFound = errors.New("项目凭据版本不存在")
+	ErrSecretKeyUnavailable  = errors.New("项目凭据解密密钥不可用")
 )
 
 type Request struct {
@@ -50,13 +53,47 @@ type Request struct {
 	Hostname           string                 `json:"hostname"`
 	CompatibilityFlags []string               `json:"compatibility_flags,omitempty"`
 	Environment        map[string]string      `json:"environment,omitempty"`
+	Secrets            []SecretBinding        `json:"secrets,omitempty"`
 	Stage              bool                   `json:"stage,omitempty"`
 	DurableObjects     []DurableObjectBinding `json:"durable_objects,omitempty"`
+}
+
+// SecretBinding selects a project secret version to inject into the Worker.
+// The deployment stores the version reference and never the plaintext.
+type SecretBinding struct {
+	Name            string `json:"name"`
+	SecretVersionID string `json:"secret_version_id"`
 }
 
 type DurableObjectBinding struct {
 	ClassName string   `json:"class_name"`
 	Bindings  []string `json:"bindings"`
+}
+
+// resolveSecrets decrypts each selected version inside the deploying project
+// and returns the combined binding values plus the immutable version references.
+func (s *Service) resolveSecrets(ctx context.Context, projectID uuid.UUID, environment map[string]string, bindings []SecretBinding) (map[string]string, []database.WorkerDeploymentSecret, error) {
+	values := make(map[string]string, len(environment)+len(bindings))
+	for name, value := range environment {
+		values[name] = value
+	}
+	refs := make([]database.WorkerDeploymentSecret, 0, len(bindings))
+	for _, binding := range bindings {
+		versionID := uuid.MustParse(binding.SecretVersionID)
+		secret, err := s.store.ProjectSecretValue(ctx, projectID.String(), versionID.String(), s.secretKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, fmt.Errorf("%w: %s", ErrSecretVersionNotFound, versionID)
+		}
+		if errors.Is(err, database.ErrSecretKeyMismatch) {
+			return nil, nil, fmt.Errorf("%w: %s", ErrSecretKeyUnavailable, versionID)
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("read Worker secret binding %q version %s: %w", binding.Name, versionID, err)
+		}
+		values[binding.Name] = secret.Value
+		refs = append(refs, database.WorkerDeploymentSecret{Name: binding.Name, SecretVersionID: versionID})
+	}
+	return values, refs, nil
 }
 
 func (r Request) namespaces(projectID uuid.UUID, worker string) ([]durableobjects.Namespace, error) {
@@ -89,11 +126,41 @@ func ValidateRequest(name, key string, request Request) (workers.RuntimeConfig, 
 	if err := config.ValidateRoutes([]config.Route{{Host: request.Hostname, Target: "http://127.0.0.1:8080"}}); err != nil {
 		return workers.RuntimeConfig{}, fmt.Errorf("validate Worker hostname: %w: %w", fs.ErrInvalid, err)
 	}
+	if err := validateSecretBindings(request.Environment, request.Secrets); err != nil {
+		return workers.RuntimeConfig{}, err
+	}
 	prepared, err := workers.PrepareModuleWithFlagsAndEnvironment([]byte(request.Module), request.CompatibilityDate, request.CompatibilityFlags, request.Environment)
 	if err != nil {
 		return prepared, fmt.Errorf("validate Worker module: %w: %w", fs.ErrInvalid, err)
 	}
 	return prepared, nil
+}
+
+func validateSecretBindings(environment map[string]string, bindings []SecretBinding) error {
+	if len(bindings) > workers.MaxEnvironmentBindings {
+		return fmt.Errorf("Worker supports up to %d secret bindings: %w", workers.MaxEnvironmentBindings, fs.ErrInvalid)
+	}
+	seen := make(map[string]struct{}, len(bindings))
+	for _, binding := range bindings {
+		if !workers.ValidEnvironmentName(binding.Name) {
+			return fmt.Errorf("invalid Worker secret binding name %q: %w", binding.Name, fs.ErrInvalid)
+		}
+		if _, exists := environment[binding.Name]; exists {
+			return fmt.Errorf("Worker secret binding %q conflicts with an environment variable: %w", binding.Name, fs.ErrInvalid)
+		}
+		if _, exists := seen[binding.Name]; exists {
+			return fmt.Errorf("duplicate Worker secret binding %q: %w", binding.Name, fs.ErrInvalid)
+		}
+		seen[binding.Name] = struct{}{}
+		id, err := uuid.Parse(binding.SecretVersionID)
+		if err != nil || id == uuid.Nil {
+			return fmt.Errorf("Worker secret binding %q has an invalid secret version ID: %w", binding.Name, fs.ErrInvalid)
+		}
+	}
+	if len(environment)+len(bindings) > workers.MaxEnvironmentBindings {
+		return fmt.Errorf("Worker supports up to %d environment and secret bindings: %w", workers.MaxEnvironmentBindings, fs.ErrInvalid)
+	}
+	return nil
 }
 
 type Result struct {
@@ -125,6 +192,7 @@ type Service struct {
 	publisher      *routes.Publisher
 	configuration  config.WorkerRuntime
 	instance       string
+	secretKey      []byte
 	image          string
 	controller     *sql.Conn
 	controlContext context.Context
@@ -135,9 +203,12 @@ type Service struct {
 
 // NewService verifies every configured dependency before enabling publication.
 // A PostgreSQL session lock allows only one Worker controller for the host.
-func NewService(ctx context.Context, store *database.Store, docker *client.Client, publisher *routes.Publisher, configuration config.WorkerRuntime, instance string) (service *Service, err error) {
+func NewService(ctx context.Context, store *database.Store, docker *client.Client, publisher *routes.Publisher, configuration config.WorkerRuntime, instance string, secretKey []byte) (service *Service, err error) {
 	if store == nil || docker == nil || publisher == nil {
 		return nil, fmt.Errorf("Worker publication requires database, Docker and Gateway: %w", fs.ErrInvalid)
+	}
+	if len(secretKey) != 32 {
+		return nil, fmt.Errorf("Worker publication requires a 32-byte project secret key: %w", fs.ErrInvalid)
 	}
 	if err := configuration.Validate(); err != nil {
 		return nil, err
@@ -163,7 +234,7 @@ func NewService(ctx context.Context, store *database.Store, docker *client.Clien
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{store: store, docker: docker, containers: runtime, artifacts: files, configuration: configuration, instance: instance, image: image.Reference, publisher: publisher}
+	s := &Service{store: store, docker: docker, containers: runtime, artifacts: files, configuration: configuration, instance: instance, secretKey: secretKey, image: image.Reference, publisher: publisher}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, s.Close())
@@ -315,12 +386,22 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 	if projectID == uuid.Nil || s.publisher.ReservedHost(request.Hostname) {
 		return result, false, fmt.Errorf("Worker project or hostname is unavailable: %w", fs.ErrInvalid)
 	}
+	environment, secretRefs, err := s.resolveSecrets(ctx, projectID, request.Environment, request.Secrets)
+	if err != nil {
+		return result, false, err
+	}
+	if len(request.Secrets) > 0 {
+		prepared, err = workers.PrepareModuleWithFlagsAndEnvironment([]byte(request.Module), request.CompatibilityDate, request.CompatibilityFlags, environment)
+		if err != nil {
+			return result, false, fmt.Errorf("validate Worker module: %w: %w", fs.ErrInvalid, err)
+		}
+	}
 	namespaces, err := request.namespaces(projectID, name)
 	if err != nil {
 		return result, false, err
 	}
 	if len(namespaces) > 0 {
-		prepared, err = workers.PrepareDurableModuleWithFlagsAndEnvironment(prepared.Module, prepared.CompatibilityDate, namespaces, prepared.CompatibilityFlags, request.Environment)
+		prepared, err = workers.PrepareDurableModuleWithFlagsAndEnvironment(prepared.Module, prepared.CompatibilityDate, namespaces, prepared.CompatibilityFlags, environment)
 		if err != nil {
 			return result, false, fmt.Errorf("validate Durable Object bindings: %w: %w", fs.ErrInvalid, err)
 		}
@@ -420,7 +501,7 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 	deployment, workerExecution, err := s.store.CreateWorkerDeployment(ctx, name, database.WorkerDeployment{
 		ID: uuid.New(), ProjectID: projectID, OperationID: op.ID, ArtifactDigest: moduleDigest, ConfigDigest: configDigest,
 		Entry: prepared.Entry, CompatibilityDate: prepared.CompatibilityDate, RuntimeVersion: workers.RuntimeVersion, RuntimeImage: s.image,
-		Hostname: request.Hostname, CompatibilityFlags: prepared.CompatibilityFlags, CPUMillis: 1000, MemoryBytes: 256 << 20, State: "pending",
+		Hostname: request.Hostname, CompatibilityFlags: prepared.CompatibilityFlags, Secrets: secretRefs, CPUMillis: 1000, MemoryBytes: 256 << 20, State: "pending",
 	}, request.Stage)
 	if err != nil {
 		return result, true, err

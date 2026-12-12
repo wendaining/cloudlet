@@ -58,6 +58,10 @@ func (h *handler) DeployWorker(c *gin.Context, projectID, name string, params ap
 		switch {
 		case errors.Is(err, fs.ErrInvalid):
 			c.JSON(http.StatusBadRequest, apigen.Error{Message: err.Error()})
+		case errors.Is(err, workerpublish.ErrSecretVersionNotFound):
+			c.JSON(http.StatusNotFound, apigen.Error{Message: err.Error()})
+		case errors.Is(err, workerpublish.ErrSecretKeyUnavailable):
+			c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: err.Error()})
 		case errors.Is(err, database.ErrWorkerAlreadyActive), errors.Is(err, database.ErrWorkerPublicationPending), errors.Is(err, database.ErrWorkerHostnameChanged), errors.Is(err, database.ErrWorkerDeploymentNotReady), errors.Is(err, database.ErrRouteConflict), errors.Is(err, operations.ErrIdempotencyConflict), errors.Is(err, workerpublish.ErrPublicationIncomplete):
 			c.JSON(http.StatusConflict, apigen.Error{Message: err.Error()})
 		default:
@@ -162,6 +166,15 @@ func workerDeploymentResponse(result workerpublish.Result) apigen.WorkerDeployme
 		ContainerId: e.ContainerID, ExecutionState: e.State, Generation: int64(e.Generation),
 		OperationPhase: string(o.Phase), OperationOutcome: string(o.Outcome), CreatedAt: d.CreatedAt,
 		LastExit: workerExecutionExitResponse(e.LastExit),
+		Secrets:  workerSecretBindingsResponse(d.Secrets),
+	}
+	return response
+}
+
+func workerSecretBindingsResponse(bindings []database.WorkerDeploymentSecret) []apigen.WorkerSecretBinding {
+	response := make([]apigen.WorkerSecretBinding, 0, len(bindings))
+	for _, binding := range bindings {
+		response = append(response, apigen.WorkerSecretBinding{Name: binding.Name, SecretVersionId: binding.SecretVersionID})
 	}
 	return response
 }

@@ -221,7 +221,7 @@ export default { async fetch(request, env) {
 	oldGateway.Close()
 
 	newFront, publisher := newGateway()
-	service, err := workerpublish.NewService(ctx, store, docker, publisher, cfg, instance)
+	service, err := workerpublish.NewService(ctx, store, docker, publisher, cfg, instance, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

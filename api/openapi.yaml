@@ -3302,6 +3302,12 @@ components:
             pattern: '^[A-Za-z_][A-Za-z0-9_]{0,127}$'
           additionalProperties:
             type: string
+        secrets:
+          type: array
+          maxItems: 64
+          description: 项目凭据版本绑定。名称须与 environment 不重复，每个版本须属于同一项目；凭据值只在部署时注入运行时，查询接口只返回名称与版本标识。
+          items:
+            $ref: "#/components/schemas/WorkerSecretBinding"
         compatibility_flags:
           type: array
           maxItems: 64
@@ -3340,6 +3346,19 @@ components:
           type: boolean
           default: false
           description: 现有 Worker 的候选版本使用 true，域名须与活动版本相同。候选版本就绪后需显式激活。
+    WorkerSecretBinding:
+      type: object
+      additionalProperties: false
+      required: [name, secret_version_id]
+      properties:
+        name:
+          type: string
+          pattern: '^[A-Za-z_][A-Za-z0-9_]{0,127}$'
+          description: 注入运行时的环境变量名称，须与同次部署的 environment 名称不重复。
+        secret_version_id:
+          type: string
+          format: uuid
+          description: 同项目中的项目凭据版本标识。部署会固定该版本，后续轮换不影响既有部署。
     WorkerDeployment:
       type: object
       required:
@@ -3353,6 +3372,7 @@ components:
         - entry
         - compatibility_date
         - compatibility_flags
+        - secrets
         - runtime_version
         - runtime_image
         - hostname
@@ -3395,6 +3415,12 @@ components:
           description: 该版本声明的兼容标志。成功版本的标志已由实际 workerd 验证。
           items:
             type: string
+        secrets:
+          type: array
+          maxItems: 64
+          description: 该版本固定绑定的项目凭据版本，仅包含名称与版本标识，不含明文。
+          items:
+            $ref: "#/components/schemas/WorkerSecretBinding"
         runtime_version:
           type: string
         runtime_image:
