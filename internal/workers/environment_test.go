@@ -45,7 +45,7 @@ func TestEnvironmentLimits(t *testing.T) {
 		{"a": "\x00"},
 		{"a": "\xff"},
 		{"a": strings.Repeat("a", maxEnvironmentValueBytes+1)},
-		many(maxEnvironmentBindings+1, 0),
+		many(MaxEnvironmentBindings+1, 0),
 		many(MaxEnvironmentBytes/maxEnvironmentValueBytes+1, maxEnvironmentValueBytes),
 	} {
 		if _, err := prepareEnvironment(values); err == nil {

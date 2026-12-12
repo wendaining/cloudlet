@@ -58,6 +58,10 @@ func (h *handler) DeployWorker(c *gin.Context, projectID, name string, params ap
 		switch {
 		case errors.Is(err, fs.ErrInvalid):
 			c.JSON(http.StatusBadRequest, apigen.Error{Message: err.Error()})
+		case errors.Is(err, workerpublish.ErrSecretVersionNotFound):
+			c.JSON(http.StatusNotFound, apigen.Error{Message: err.Error()})
+		case errors.Is(err, workerpublish.ErrSecretKeyUnavailable):
+			c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: err.Error()})
 		case errors.Is(err, database.ErrWorkerAlreadyActive), errors.Is(err, database.ErrWorkerPublicationPending), errors.Is(err, database.ErrWorkerHostnameChanged), errors.Is(err, database.ErrWorkerDeploymentNotReady), errors.Is(err, database.ErrRouteConflict), errors.Is(err, operations.ErrIdempotencyConflict), errors.Is(err, workerpublish.ErrPublicationIncomplete):
 			c.JSON(http.StatusConflict, apigen.Error{Message: err.Error()})
 		default:
@@ -161,14 +165,33 @@ func workerDeploymentResponse(result workerpublish.Result) apigen.WorkerDeployme
 		CompatibilityFlags: d.CompatibilityFlags, Hostname: d.Hostname, CpuMillis: d.CPUMillis, MemoryBytes: d.MemoryBytes, State: d.State, Failure: d.Failure,
 		ContainerId: e.ContainerID, ExecutionState: e.State, Generation: int64(e.Generation),
 		OperationPhase: string(o.Phase), OperationOutcome: string(o.Outcome), CreatedAt: d.CreatedAt,
-	}
-	if e.LastExit.ObservedAt != nil {
-		response.LastExit = &apigen.WorkerExecutionExit{
-			Reason: e.LastExit.Reason, ExitCode: e.LastExit.Code, ObservedAt: *e.LastExit.ObservedAt, FinishedAt: e.LastExit.FinishedAt,
-		}
-		if e.LastExit.Detail != "" {
-			response.LastExit.Detail = &e.LastExit.Detail
-		}
+		LastExit: workerExecutionExitResponse(e.LastExit),
+		Secrets:  workerSecretBindingsResponse(d.Secrets),
 	}
 	return response
+}
+
+func workerSecretBindingsResponse(bindings []database.WorkerDeploymentSecret) []apigen.WorkerSecretBinding {
+	response := make([]apigen.WorkerSecretBinding, 0, len(bindings))
+	for _, binding := range bindings {
+		response = append(response, apigen.WorkerSecretBinding{Name: binding.Name, SecretVersionId: binding.SecretVersionID})
+	}
+	return response
+}
+
+func workerExecutionExitResponse(lastExit database.WorkerExit) *apigen.WorkerExecutionExit {
+	if lastExit.ObservedAt == nil {
+		return nil
+	}
+	exit := &apigen.WorkerExecutionExit{
+		Reason:     lastExit.Reason,
+		ExitCode:   lastExit.Code,
+		ObservedAt: *lastExit.ObservedAt,
+		FinishedAt: lastExit.FinishedAt,
+	}
+	if lastExit.Detail != "" {
+		detail := lastExit.Detail
+		exit.Detail = &detail
+	}
+	return exit
 }

@@ -2194,6 +2194,35 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/resources:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getProjectResources
+      description: 查询项目内获授权 Worker 和容器资源的只读状态。
+      security:
+        - SessionCookie: []
+      responses:
+        default:
+          $ref: "#/components/responses/Error"
+        "200":
+          description: 项目内 Worker 和容器资源状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectResources"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
   /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/activate:
     parameters:
       - name: projectID
@@ -3433,6 +3462,12 @@ components:
             pattern: '^[A-Za-z_][A-Za-z0-9_]{0,127}$'
           additionalProperties:
             type: string
+        secrets:
+          type: array
+          maxItems: 64
+          description: 项目凭据版本绑定。名称须与 environment 不重复，每个版本须属于同一项目；凭据值只在部署时注入运行时，查询接口只返回名称与版本标识。
+          items:
+            $ref: "#/components/schemas/WorkerSecretBinding"
         compatibility_flags:
           type: array
           maxItems: 64
@@ -3471,6 +3506,19 @@ components:
           type: boolean
           default: false
           description: 现有 Worker 的候选版本使用 true，域名须与活动版本相同。候选版本就绪后需显式激活。
+    WorkerSecretBinding:
+      type: object
+      additionalProperties: false
+      required: [name, secret_version_id]
+      properties:
+        name:
+          type: string
+          pattern: '^[A-Za-z_][A-Za-z0-9_]{0,127}$'
+          description: 注入运行时的环境变量名称，须与同次部署的 environment 名称不重复。
+        secret_version_id:
+          type: string
+          format: uuid
+          description: 同项目中的项目凭据版本标识。部署会固定该版本，后续轮换不影响既有部署。
     WorkerDeployment:
       type: object
       required:
@@ -3484,6 +3532,7 @@ components:
         - entry
         - compatibility_date
         - compatibility_flags
+        - secrets
         - runtime_version
         - runtime_image
         - hostname
@@ -3526,6 +3575,12 @@ components:
           description: 该版本声明的兼容标志。成功版本的标志已由实际 workerd 验证。
           items:
             type: string
+        secrets:
+          type: array
+          maxItems: 64
+          description: 该版本固定绑定的项目凭据版本，仅包含名称与版本标识，不含明文。
+          items:
+            $ref: "#/components/schemas/WorkerSecretBinding"
         runtime_version:
           type: string
         runtime_image:
@@ -3879,6 +3934,156 @@ components:
         inspect: { $ref: '#/components/schemas/EvolutionInspectResult' }
         verification: { $ref: '#/components/schemas/EvolutionVerification' }
         cleaned_count: { type: integer }
+    ProjectResources:
+      type: object
+      required: [ project_id, workers, containers ]
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        workers:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkerResourceStatus"
+        containers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContainerResourceStatus"
+    WorkerResourceStatus:
+      type: object
+      required:
+        - id
+        - project_id
+        - name
+        - hostname
+        - latest_deployment_id
+        - desired_state
+        - execution_state
+        - actual_state
+        - failure
+        - operation_id
+        - operation_action
+        - operation_phase
+        - operation_outcome
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        hostname:
+          type: string
+        active_deployment_id:
+          type: string
+          format: uuid
+          description: 当前活动部署版本标识；尚未激活或首次部署失败时省略。
+        latest_deployment_id:
+          type: string
+          format: uuid
+          description: 最近一次部署版本标识。
+        desired_state:
+          type: string
+          description: Worker 目标状态，取值为 pending、ready、active 或 failed。
+        execution_state:
+          type: string
+          description: 平台记录的执行状态，取值为 pending、running 或 stopped。
+        actual_state:
+          type: string
+          description: 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。
+        failure:
+          type: string
+        operation_id:
+          type: string
+          format: uuid
+          description: 最近一次操作标识，取部署或激活中最新的一项。
+        operation_action:
+          type: string
+        operation_phase:
+          type: string
+        operation_outcome:
+          type: string
+        last_exit:
+          $ref: "#/components/schemas/WorkerExecutionExit"
+        created_at:
+          type: string
+          format: date-time
+    ContainerResourceStatus:
+      type: object
+      required:
+        - id
+        - project_id
+        - name
+        - image
+        - image_digest
+        - hostname
+        - path_prefix
+        - execution_id
+        - generation
+        - desired_state
+        - execution_state
+        - actual_state
+        - failure
+        - operation_id
+        - operation_action
+        - operation_phase
+        - operation_outcome
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        image:
+          type: string
+        image_digest:
+          type: string
+        hostname:
+          type: string
+        path_prefix:
+          type: string
+        active_execution_id:
+          type: string
+          format: uuid
+          description: 当前活动执行标识；容器已停止或失败时省略。
+        execution_id:
+          type: string
+          format: uuid
+          description: 当前活动或最近一次执行标识。
+        generation:
+          type: integer
+          format: int64
+        desired_state:
+          type: string
+          description: 容器目标状态，取值为 pending、active、stopped 或 failed。
+        execution_state:
+          type: string
+          description: 平台记录的执行状态，取值为 pending、running、stopped 或 failed。
+        actual_state:
+          type: string
+          description: 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。
+        failure:
+          type: string
+        operation_id:
+          type: string
+          format: uuid
+          description: 最近一次操作标识，取创建、更新、停止、再次启动、恢复或删除中最新的一项。
+        operation_action:
+          type: string
+        operation_phase:
+          type: string
+        operation_outcome:
+          type: string
+        created_at:
+          type: string
+          format: date-time
   responses:
     StaticSiteVersion:
       description: 不可变静态站点版本

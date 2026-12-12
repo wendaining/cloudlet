@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
+    "@commitlint/config-conventional": "21.3.0",
     "@commitlint/lint": "21.2.4",
     "@commitlint/load": "21.2.4",
     "@octokit/rest": "22.0.1",

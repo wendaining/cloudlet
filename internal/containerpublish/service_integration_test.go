@@ -772,6 +772,22 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	if inspect.Container.HostConfig.PidsLimit == nil || detail.Pids != *inspect.Container.HostConfig.PidsLimit {
 		t.Fatalf("detail process limit does not match docker inspect: %+v", detail)
 	}
+	var runningResources apigen.ProjectResources
+	_, runningResBody := request(viewer, http.MethodGet, "/api/v1/projects/"+project.ID+"/resources", "", nil, http.StatusOK)
+	if err := json.Unmarshal(runningResBody, &runningResources); err != nil {
+		t.Fatal(err)
+	}
+	if len(runningResources.Containers) != 1 || runningResources.Containers[0].Id != created.Id ||
+		runningResources.Containers[0].ActiveExecutionId == nil ||
+		*runningResources.Containers[0].ActiveExecutionId != created.ExecutionId ||
+		runningResources.Containers[0].DesiredState != "active" ||
+		runningResources.Containers[0].ExecutionState != "running" ||
+		runningResources.Containers[0].ActualState != "running" ||
+		runningResources.Containers[0].OperationId != created.OperationId ||
+		runningResources.Containers[0].OperationAction != "container.create:web" {
+		t.Fatalf("running project resources = %+v", runningResources.Containers)
+	}
+	request(outsider, http.MethodGet, "/api/v1/projects/"+project.ID+"/resources", "", nil, http.StatusNotFound)
 
 	publicClient := &http.Client{Timeout: 10 * time.Second}
 	t.Cleanup(publicClient.CloseIdleConnections)
@@ -1153,6 +1169,19 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	afterStop := decode(data)
 	if afterStop.State != "stopped" {
 		t.Fatal("stopped container is not readable")
+	}
+	var stoppedResources apigen.ProjectResources
+	_, stoppedResBody := request(viewer, http.MethodGet, "/api/v1/projects/"+project.ID+"/resources", "", nil, http.StatusOK)
+	if err := json.Unmarshal(stoppedResBody, &stoppedResources); err != nil {
+		t.Fatal(err)
+	}
+	if len(stoppedResources.Containers) != 1 || stoppedResources.Containers[0].ActiveExecutionId != nil ||
+		stoppedResources.Containers[0].DesiredState != "stopped" ||
+		stoppedResources.Containers[0].ExecutionState != "stopped" ||
+		stoppedResources.Containers[0].ActualState != "absent" ||
+		stoppedResources.Containers[0].OperationId != stopped.OperationId ||
+		stoppedResources.Containers[0].OperationAction != "container.stop:"+created.Id.String() {
+		t.Fatalf("stopped project resources = %+v", stoppedResources.Containers)
 	}
 	if afterStop.OperationId != stopped.OperationId || afterStop.OperationOutcome != "succeeded" {
 		t.Fatalf("detail after stop = %s/%s, want the stop operation", afterStop.OperationId, afterStop.OperationOutcome)

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --bypass-lock",
     "typecheck": "tsc --noEmit",
     "typecheck:watch": "tsc --noEmit --watch --preserveWatchOutput",
     "build": "tsc --noEmit && vite build",
@@ -15,7 +15,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.11",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
     "eslint": "10.15.0",
@@ -25,7 +25,7 @@
     "prettier": "3.10.1",
     "typescript": "7.0.2",
     "typescript-eslint": "8.72.2",
-    "vite": "8.3.8",
+    "vite": "8.4.1",
     "vitest": "5.1.1"
   },
   "dependencies": {

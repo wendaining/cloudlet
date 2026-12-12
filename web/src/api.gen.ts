@@ -996,6 +996,25 @@ export interface paths {
         patch: operations["rotateS3BindingCredential"];
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 查询项目内获授权 Worker 和容器资源的只读状态。 */
+        get: operations["getProjectResources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/worker-deployments/{deploymentID}/activate": {
         parameters: {
             query?: never;
@@ -1614,6 +1633,8 @@ export interface components {
             environment?: {
                 [key: string]: string;
             };
+            /** @description 项目凭据版本绑定。名称须与 environment 不重复，每个版本须属于同一项目；凭据值只在部署时注入运行时，查询接口只返回名称与版本标识。 */
+            secrets?: components["schemas"]["WorkerSecretBinding"][];
             /** @description 显式声明的 workerd 兼容标志，由部署采用的固定版本验证。 */
             compatibility_flags?: string[];
             /** @description SQLite Durable Object 类及其环境绑定，命名空间由项目和 Worker 自动分配。 */
@@ -1628,6 +1649,15 @@ export interface components {
              * @default false
              */
             stage: boolean;
+        };
+        WorkerSecretBinding: {
+            /** @description 注入运行时的环境变量名称，须与同次部署的 environment 名称不重复。 */
+            name: string;
+            /**
+             * Format: uuid
+             * @description 同项目中的项目凭据版本标识。部署会固定该版本，后续轮换不影响既有部署。
+             */
+            secret_version_id: string;
         };
         WorkerDeployment: {
             /** Format: uuid */
@@ -1646,6 +1676,8 @@ export interface components {
             compatibility_date: string;
             /** @description 该版本声明的兼容标志。成功版本的标志已由实际 workerd 验证。 */
             compatibility_flags: string[];
+            /** @description 该版本固定绑定的项目凭据版本，仅包含名称与版本标识，不含明文。 */
+            secrets: components["schemas"]["WorkerSecretBinding"][];
             runtime_version: string;
             runtime_image: string;
             hostname: string;
@@ -1913,6 +1945,88 @@ export interface components {
             inspect?: components["schemas"]["EvolutionInspectResult"];
             verification?: components["schemas"]["EvolutionVerification"];
             cleaned_count?: number;
+        };
+        ProjectResources: {
+            /** Format: uuid */
+            project_id: string;
+            workers: components["schemas"]["WorkerResourceStatus"][];
+            containers: components["schemas"]["ContainerResourceStatus"][];
+        };
+        WorkerResourceStatus: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            name: string;
+            hostname: string;
+            /**
+             * Format: uuid
+             * @description 当前活动部署版本标识；尚未激活或首次部署失败时省略。
+             */
+            active_deployment_id?: string;
+            /**
+             * Format: uuid
+             * @description 最近一次部署版本标识。
+             */
+            latest_deployment_id: string;
+            /** @description Worker 目标状态，取值为 pending、ready、active 或 failed。 */
+            desired_state: string;
+            /** @description 平台记录的执行状态，取值为 pending、running 或 stopped。 */
+            execution_state: string;
+            /** @description 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。 */
+            actual_state: string;
+            failure: string;
+            /**
+             * Format: uuid
+             * @description 最近一次操作标识，取部署或激活中最新的一项。
+             */
+            operation_id: string;
+            operation_action: string;
+            operation_phase: string;
+            operation_outcome: string;
+            last_exit?: components["schemas"]["WorkerExecutionExit"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ContainerResourceStatus: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            name: string;
+            image: string;
+            image_digest: string;
+            hostname: string;
+            path_prefix: string;
+            /**
+             * Format: uuid
+             * @description 当前活动执行标识；容器已停止或失败时省略。
+             */
+            active_execution_id?: string;
+            /**
+             * Format: uuid
+             * @description 当前活动或最近一次执行标识。
+             */
+            execution_id: string;
+            /** Format: int64 */
+            generation: number;
+            /** @description 容器目标状态，取值为 pending、active、stopped 或 failed。 */
+            desired_state: string;
+            /** @description 平台记录的执行状态，取值为 pending、running、stopped 或 failed。 */
+            execution_state: string;
+            /** @description 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。 */
+            actual_state: string;
+            failure: string;
+            /**
+             * Format: uuid
+             * @description 最近一次操作标识，取创建、更新、停止、再次启动、恢复或删除中最新的一项。
+             */
+            operation_id: string;
+            operation_action: string;
+            operation_phase: string;
+            operation_outcome: string;
+            /** Format: date-time */
+            created_at: string;
         };
     };
     responses: {
@@ -4201,6 +4315,33 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getProjectResources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 项目内 Worker 和容器资源状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectResources"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             503: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };

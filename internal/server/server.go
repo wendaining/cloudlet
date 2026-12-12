@@ -107,7 +107,7 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr er
 		defer func() { runErr = errors.Join(runErr, docker.Close()) }()
 		if cfg.Workers != nil {
 			startupCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-			publication, err = workerpublish.NewService(startupCtx, store, docker, publisher, *cfg.Workers, cfg.Instance)
+			publication, err = workerpublish.NewService(startupCtx, store, docker, publisher, *cfg.Workers, cfg.Instance, cfg.SecretKey)
 			cancel()
 			if err != nil {
 				return fmt.Errorf("configure Worker publication: %w", err)

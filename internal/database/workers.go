@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/wendaining/cloudlet/internal/operations"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -44,6 +46,15 @@ type WorkerDeployment struct {
 	State              string
 	Failure            string
 	CreatedAt          time.Time
+	Secrets            []WorkerDeploymentSecret `gorm:"-"`
+}
+
+// WorkerDeploymentSecret fixes a project secret version to one deployment.
+// Only the binding metadata is stored; the value stays in project_secret_versions.
+type WorkerDeploymentSecret struct {
+	DeploymentID    uuid.UUID `gorm:"primaryKey"`
+	Name            string    `gorm:"primaryKey"`
+	SecretVersionID uuid.UUID
 }
 
 type WorkerExecution struct {
@@ -130,15 +141,107 @@ func (s *Store) CreateWorkerDeployment(ctx context.Context, name string, deploym
 		if err := tx.Create(&deployment).Error; err != nil {
 			return fmt.Errorf("record Worker deployment %s: %w", deployment.ID, err)
 		}
+		if len(deployment.Secrets) > 0 {
+			bindings := make([]WorkerDeploymentSecret, len(deployment.Secrets))
+			for i, secret := range deployment.Secrets {
+				secret.DeploymentID = deployment.ID
+				bindings[i] = secret
+			}
+			if err := tx.Create(&bindings).Error; err != nil {
+				return fmt.Errorf("record Worker deployment %s secret bindings: %w", deployment.ID, err)
+			}
+			deployment.Secrets = bindings
+		}
 		return tx.Create(&execution).Error
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return deployment, execution, err
+}
+
+// WorkerResourceRecord pairs a project Worker with its active or latest
+// deployment, execution and most recent operation.
+type WorkerResourceRecord struct {
+	Worker             Worker
+	Deployment         WorkerDeployment
+	Execution          WorkerExecution
+	LatestDeploymentID uuid.UUID
+	Operation          operations.Operation
+}
+
+// ProjectWorkerResources returns every Worker in one project ordered by
+// creation time along with its active or latest deployment, execution and most
+// recent operation across deployments and activations.
+func (s *Store) ProjectWorkerResources(ctx context.Context, projectID uuid.UUID) ([]WorkerResourceRecord, error) {
+	if projectID == uuid.Nil {
+		return nil, fmt.Errorf("查询项目 Worker 列表需要项目标识: %w", fs.ErrInvalid)
+	}
+	var list []Worker
+	if err := s.DB.WithContext(ctx).Where("project_id = ?", projectID).Order("created_at, id").Find(&list).Error; err != nil {
+		return nil, fmt.Errorf("查询项目 %s 的 Worker 列表: %w", projectID, err)
+	}
+	records := make([]WorkerResourceRecord, 0, len(list))
+	for _, worker := range list {
+		var latestExecution WorkerExecution
+		if err := s.DB.WithContext(ctx).
+			Where("project_id = ? AND worker_id = ?", projectID, worker.ID).
+			Order("generation DESC, id DESC").
+			Take(&latestExecution).Error; err != nil {
+			return nil, fmt.Errorf("读取 Worker %s 最新执行记录: %w", worker.ID, err)
+		}
+		targetDeploymentID := latestExecution.DeploymentID
+		if worker.ActiveDeploymentID != nil {
+			targetDeploymentID = *worker.ActiveDeploymentID
+		}
+		deployment, execution, err := s.WorkerDeployment(ctx, projectID, targetDeploymentID)
+		if err != nil {
+			return nil, fmt.Errorf("读取 Worker %s 部署版本 %s: %w", worker.ID, targetDeploymentID, err)
+		}
+		op, err := s.LatestWorkerOperation(ctx, projectID, worker.ID)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, WorkerResourceRecord{
+			Worker:             worker,
+			Deployment:         deployment,
+			Execution:          execution,
+			LatestDeploymentID: latestExecution.DeploymentID,
+			Operation:          op,
+		})
+	}
+	return records, nil
+}
+
+// LatestWorkerOperation reads the most recent operation of one Worker across
+// its deployments and activations.
+func (s *Store) LatestWorkerOperation(ctx context.Context, projectID, workerID uuid.UUID) (operations.Operation, error) {
+	if projectID == uuid.Nil || workerID == uuid.Nil {
+		return operations.Operation{}, fmt.Errorf("读取 Worker 最近操作需要项目和 Worker 标识: %w", fs.ErrInvalid)
+	}
+	var op operations.Operation
+	err := s.DB.WithContext(ctx).Raw(`
+		SELECT * FROM operations
+		WHERE project_id = ?
+		  AND id IN (
+			SELECT operation_id FROM worker_deployments WHERE project_id = ? AND worker_id = ?
+			UNION
+			SELECT operation_id FROM worker_activations WHERE project_id = ? AND worker_id = ?
+		  )
+		ORDER BY created_at DESC, id DESC
+		LIMIT 1`,
+		projectID, projectID, workerID, projectID, workerID,
+	).Take(&op).Error
+	if err != nil {
+		return operations.Operation{}, fmt.Errorf("读取 Worker %s 的最近操作: %w", workerID, err)
+	}
+	return op, nil
 }
 
 func (s *Store) WorkerDeployment(ctx context.Context, projectID, deploymentID uuid.UUID) (WorkerDeployment, WorkerExecution, error) {
 	var deployment WorkerDeployment
 	if err := s.DB.WithContext(ctx).Where("project_id = ? AND id = ?", projectID, deploymentID).Take(&deployment).Error; err != nil {
 		return deployment, WorkerExecution{}, err
+	}
+	if err := s.DB.WithContext(ctx).Where("deployment_id = ?", deployment.ID).Order("name").Find(&deployment.Secrets).Error; err != nil {
+		return deployment, WorkerExecution{}, fmt.Errorf("read Worker deployment %s secret bindings: %w", deployment.ID, err)
 	}
 	var execution WorkerExecution
 	err := s.DB.WithContext(ctx).Where("project_id = ? AND deployment_id = ?", projectID, deploymentID).Take(&execution).Error

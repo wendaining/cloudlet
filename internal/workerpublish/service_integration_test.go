@@ -147,7 +147,8 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 	defer cancel()
 	store, docker := openWorkerIntegrationRuntime(t, ctx)
 	// Keep a host slot for the second project in the Durable Object isolation case.
-	configuration := config.WorkerRuntime{Directory: t.TempDir(), HostID: "publication-" + uuid.NewString(), HostBudget: config.ResourceBudget{CPUMillis: 11000, MemoryBytes: 4 << 30, Instances: 11}, ProjectQuota: config.ResourceBudget{CPUMillis: 3000, MemoryBytes: 1 << 30, Instances: 3}}
+	configuration := config.WorkerRuntime{Directory: t.TempDir(), HostID: "publication-" + uuid.NewString(), HostBudget: config.ResourceBudget{CPUMillis: 15000, MemoryBytes: 6 << 30, Instances: 15}, ProjectQuota: config.ResourceBudget{CPUMillis: 3000, MemoryBytes: 1 << 30, Instances: 3}}
+	secretKey := make([]byte, 32)
 	newFront := func() *gateway.Handler {
 		front, err := gateway.NewHandler(config.Config{APIAddress: "127.0.0.1:0", GatewayAddress: "127.0.0.1:0"}, slog.Default())
 		if err != nil {
@@ -165,15 +166,15 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 	}
 	front := newFront()
 	publisher := newPublisher(front)
-	publication, err := workerpublish.NewService(ctx, store, docker, publisher, configuration, "publication")
+	publication, err := workerpublish.NewService(ctx, store, docker, publisher, configuration, "publication", secretKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if duplicate, err := workerpublish.NewService(ctx, store, docker, publisher, configuration, "publication"); err == nil {
+	if duplicate, err := workerpublish.NewService(ctx, store, docker, publisher, configuration, "publication", secretKey); err == nil {
 		duplicate.Close()
 		t.Fatal("second controller accepted")
 	}
-	cfg := config.Config{Instance: "publication", PublicOrigin: "http://localhost"}
+	cfg := config.Config{Instance: "publication", PublicOrigin: "http://localhost", SecretKey: secretKey}
 	startManagement := func(publication *workerpublish.Service) (*httptest.Server, func()) {
 		t.Helper()
 		server := httptest.NewUnstartedServer(nil)
@@ -1001,6 +1002,21 @@ export default {
 		if _, err := docker.ContainerInspect(ctx, old.ContainerId, client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
 			t.Fatalf("retired Worker container was not removed: %v", err)
 		}
+		var resources apigen.ProjectResources
+		resourcesBody := request(outsider, http.MethodGet, "/api/v1/projects/"+activationProject.ID+"/resources", "", nil, http.StatusOK)
+		if err := json.Unmarshal(resourcesBody, &resources); err != nil {
+			t.Fatal(err)
+		}
+		if len(resources.Workers) != 1 || resources.Workers[0].ActiveDeploymentId == nil ||
+			*resources.Workers[0].ActiveDeploymentId != active.Id ||
+			resources.Workers[0].DesiredState != "active" ||
+			resources.Workers[0].ExecutionState != "running" ||
+			resources.Workers[0].ActualState != "running" ||
+			resources.Workers[0].OperationId != activated.Id ||
+			resources.Workers[0].OperationAction != "worker.activate" {
+			t.Fatalf("unexpected worker resources after switch: %+v", resources.Workers)
+		}
+		request(owner, http.MethodGet, "/api/v1/projects/"+activationProject.ID+"/resources", "", nil, http.StatusNotFound)
 		t.Logf("same-domain switch %s: version %s to %s, operation %s, old stream completed", hostname, retired.Id, active.Id, activated.Id)
 	})
 	t.Run("stream a Worker response and cancel through the Gateway", func(t *testing.T) {
@@ -1158,6 +1174,140 @@ export default {
 		}
 		t.Logf("Workers %s and %s retained their own text snapshots", first.Id, second.Id)
 	})
+	t.Run("pin project secret versions to Worker deployments", func(t *testing.T) {
+		secretProject, err := store.CreateProject(ctx, user.ID, "Worker secrets")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.DB.Exec("INSERT INTO capacity_project_quotas (project_id, cpu_millis, memory_bytes, instances) VALUES (?, 3000, 805306368, 3) ON CONFLICT (project_id) DO UPDATE SET cpu_millis = 3000, memory_bytes = 805306368, instances = 3", secretProject.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := store.UpsertProjectMember(ctx, secretProject.ID, viewerUser.ID, "viewer"); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.UpsertProjectMember(ctx, secretProject.ID, developerUser.ID, "developer"); err != nil {
+			t.Fatal(err)
+		}
+		firstVersion, err := store.CreateProjectSecretVersion(ctx, secretProject.ID, "TOKEN", "version-one", secretKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secondVersion, err := store.CreateProjectSecretVersion(ctx, secretProject.ID, "TOKEN", "version-two", secretKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		foreignVersion, err := store.CreateProjectSecretVersion(ctx, otherProject.ID, "TOKEN", "foreign-value", secretKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		oversizedVersion, err := store.CreateProjectSecretVersion(ctx, secretProject.ID, "OVERSIZED", strings.Repeat("x", 4097), secretKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bind := func(id string) []workerpublish.SecretBinding {
+			return []workerpublish.SecretBinding{{Name: "TOKEN", SecretVersionID: id}}
+		}
+		const secretModule = `export default { fetch(request, environment) { return new Response(environment.TOKEN); } };`
+		base := workerpublish.Request{Module: secretModule, CompatibilityDate: valid.CompatibilityDate, Hostname: "secret-a.localhost", Secrets: bind(firstVersion.ID)}
+		readSecret := func(host, want string) {
+			t.Helper()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, public.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Host = host
+			response, err := owner.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			body, err := io.ReadAll(response.Body)
+			if err != nil || response.StatusCode != http.StatusOK || string(body) != want {
+				t.Fatalf("secret binding at %s: HTTP %d body=%q err=%v, want %q", host, response.StatusCode, body, err, want)
+			}
+		}
+		firstBody := request(owner, http.MethodPost, deployPath(secretProject.ID, "secret-a"), "secret-a-v1", base, http.StatusCreated)
+		if bytes.Contains(firstBody, []byte("version-one")) {
+			t.Fatalf("deployment response exposed the secret value: %s", firstBody)
+		}
+		firstDeployment := decode(firstBody)
+		if len(firstDeployment.Secrets) != 1 || firstDeployment.Secrets[0].Name != "TOKEN" || firstDeployment.Secrets[0].SecretVersionId.String() != firstVersion.ID {
+			t.Fatalf("first deployment secret metadata: %+v", firstDeployment.Secrets)
+		}
+		readSecret("secret-a.localhost", "version-one")
+		replayed := decode(request(owner, http.MethodPost, deployPath(secretProject.ID, "secret-a"), "secret-a-v1", base, http.StatusOK))
+		if replayed.Id != firstDeployment.Id || len(replayed.Secrets) != 1 || replayed.Secrets[0].SecretVersionId.String() != firstVersion.ID {
+			t.Fatalf("idempotent replay changed secret binding: %+v", replayed)
+		}
+		secondRequest := base
+		secondRequest.Hostname = "secret-b.localhost"
+		secondRequest.Secrets = bind(secondVersion.ID)
+		secondBody := request(owner, http.MethodPost, deployPath(secretProject.ID, "secret-b"), "secret-b-v2", secondRequest, http.StatusCreated)
+		if bytes.Contains(secondBody, []byte("version-two")) {
+			t.Fatalf("second deployment response exposed the secret value: %s", secondBody)
+		}
+		secondDeployment := decode(secondBody)
+		if len(secondDeployment.Secrets) != 1 || secondDeployment.Secrets[0].SecretVersionId.String() != secondVersion.ID {
+			t.Fatalf("second deployment secret metadata: %+v", secondDeployment.Secrets)
+		}
+		readSecret("secret-b.localhost", "version-two")
+
+		candidateRequest := base
+		candidateRequest.Stage = true
+		candidateRequest.Secrets = bind(secondVersion.ID)
+		candidate := decode(request(owner, http.MethodPost, deployPath(secretProject.ID, "secret-a"), "secret-a-v2", candidateRequest, http.StatusCreated))
+		if candidate.State != "ready" || len(candidate.Secrets) != 1 || candidate.Secrets[0].SecretVersionId.String() != secondVersion.ID {
+			t.Fatalf("candidate deployment: state=%s secrets=%+v", candidate.State, candidate.Secrets)
+		}
+		readSecret("secret-a.localhost", "version-one")
+		request(owner, http.MethodPost, metadataPath(secretProject.ID, candidate.Id)+"/activate", "activate-secret-a-v2", nil, http.StatusOK)
+		readSecret("secret-a.localhost", "version-two")
+		retired := decode(request(owner, http.MethodGet, metadataPath(secretProject.ID, firstDeployment.Id), "", nil, http.StatusOK))
+		if retired.State != "retired" || len(retired.Secrets) != 1 || retired.Secrets[0].SecretVersionId.String() != firstVersion.ID {
+			t.Fatalf("retired deployment lost its pinned version: state=%s secrets=%+v", retired.State, retired.Secrets)
+		}
+		for digest, value := range map[string]string{firstDeployment.ConfigDigest: "version-one", candidate.ConfigDigest: "version-two"} {
+			valueDigest := fmt.Sprintf("%x", sha256.Sum256([]byte(value)))
+			configBytes, err := os.ReadFile(filepath.Join(configuration.Directory, digest))
+			if err != nil || !bytes.Contains(configBytes, []byte("environment/TOKEN-"+valueDigest+".txt")) {
+				t.Fatalf("deployment config did not retain secret %q: %s %v", value, configBytes, err)
+			}
+		}
+
+		developerRequest := base
+		developerRequest.Hostname = "secret-developer.localhost"
+		developerDeployment := decode(request(developer, http.MethodPost, deployPath(secretProject.ID, "secret-developer"), "secret-developer", developerRequest, http.StatusCreated))
+		if len(developerDeployment.Secrets) != 1 || developerDeployment.Secrets[0].SecretVersionId.String() != firstVersion.ID {
+			t.Fatalf("developer secret deployment: %+v", developerDeployment.Secrets)
+		}
+		readSecret("secret-developer.localhost", "version-one")
+		request(viewer, http.MethodPost, deployPath(secretProject.ID, "secret-viewer"), "secret-viewer", developerRequest, http.StatusForbidden)
+
+		foreignRequest := base
+		foreignRequest.Hostname = "secret-foreign.localhost"
+		foreignRequest.Secrets = bind(foreignVersion.ID)
+		foreignBody := request(owner, http.MethodPost, deployPath(secretProject.ID, "secret-foreign"), "secret-foreign", foreignRequest, http.StatusNotFound)
+		if bytes.Contains(foreignBody, []byte("foreign-value")) {
+			t.Fatalf("cross-project rejection exposed the secret value: %s", foreignBody)
+		}
+		unknownRequest := base
+		unknownRequest.Hostname = "secret-unknown.localhost"
+		unknownRequest.Secrets = bind(uuid.NewString())
+		request(owner, http.MethodPost, deployPath(secretProject.ID, "secret-unknown"), "secret-unknown", unknownRequest, http.StatusNotFound)
+		duplicateRequest := base
+		duplicateRequest.Hostname = "secret-duplicate.localhost"
+		duplicateRequest.Secrets = []workerpublish.SecretBinding{{Name: "TOKEN", SecretVersionID: firstVersion.ID}, {Name: "TOKEN", SecretVersionID: secondVersion.ID}}
+		request(owner, http.MethodPost, deployPath(secretProject.ID, "secret-duplicate"), "secret-duplicate", duplicateRequest, http.StatusBadRequest)
+		conflictRequest := base
+		conflictRequest.Hostname = "secret-conflict.localhost"
+		conflictRequest.Environment = map[string]string{"TOKEN": "text"}
+		request(owner, http.MethodPost, deployPath(secretProject.ID, "secret-conflict"), "secret-conflict", conflictRequest, http.StatusBadRequest)
+		oversizedRequest := base
+		oversizedRequest.Hostname = "secret-oversized.localhost"
+		oversizedRequest.Secrets = bind(oversizedVersion.ID)
+		request(owner, http.MethodPost, deployPath(secretProject.ID, "secret-oversized"), "secret-oversized", oversizedRequest, http.StatusBadRequest)
+		t.Logf("Workers %s and %s pinned project secret versions %s and %s", firstDeployment.Id, secondDeployment.Id, firstVersion.ID, secondVersion.ID)
+	})
 	t.Run("publish and track a Worker through MCP", func(t *testing.T) {
 		session := func(browser *http.Client) *mcp.ClientSession {
 			t.Helper()
@@ -1287,7 +1437,7 @@ export default {
 		t.Fatal(err)
 	}
 	front = newFront()
-	publication, err = workerpublish.NewService(ctx, store, docker, newPublisher(front), configuration, "publication")
+	publication, err = workerpublish.NewService(ctx, store, docker, newPublisher(front), configuration, "publication", secretKey)
 	if err != nil {
 		t.Fatal(err)
 	}
