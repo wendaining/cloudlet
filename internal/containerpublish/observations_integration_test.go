@@ -122,6 +122,14 @@ func TestContainerEventObservation(t *testing.T) {
 	if output, err := exec.CommandContext(ctx, "docker", "stop", created.Execution.DockerContainerID).CombinedOutput(); err != nil {
 		t.Fatalf("stop container outside the platform: %v\n%s", err, output)
 	}
+	listed, err := service.List(ctx, projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].Container.State != "active" ||
+		listed[0].Execution.State != "running" || listed[0].ActualState != containerpublish.ActualStateExited {
+		t.Fatalf("listed container after outside stop = %+v", listed)
+	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var execution database.ContainerExecution

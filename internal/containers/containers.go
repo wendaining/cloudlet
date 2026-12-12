@@ -37,7 +37,26 @@ const (
 	LabelVolume = "io.cloudlet.volume"
 
 	ComponentRuntime = "runtime"
+
+	// ActualStateAbsent indicates no Docker container exists for an execution.
+	ActualStateAbsent = "absent"
 )
+
+// ObservationState maps a Docker container observation or error into an actual
+// runtime status string. Missing containers report ActualStateAbsent, while
+// ownership mismatches and engine failures stay errors so callers never report
+// an unverified runtime state.
+func ObservationState(observation Observation, err, unavailableErr error) (string, error) {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return ActualStateAbsent, nil
+	case errors.Is(err, ErrNotOwned):
+		return "", fmt.Errorf("%w: %w", ErrNotOwned, err)
+	case err != nil:
+		return "", fmt.Errorf("%w: %w", unavailableErr, err)
+	}
+	return observation.Status, nil
+}
 
 const (
 	loopbackHost        = "127.0.0.1"

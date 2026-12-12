@@ -41,6 +41,7 @@ var (
 	namePattern              = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	ErrPublicationIncomplete = errors.New("Worker publication is incomplete")
 	ErrRuntimeNotReady       = errors.New("Worker execution is not ready")
+	ErrObserveUnavailable    = errors.New("Worker 实际状态不可用")
 )
 
 type Request struct {
@@ -99,6 +100,18 @@ type Result struct {
 	Deployment database.WorkerDeployment
 	Execution  database.WorkerExecution
 	Operation  operations.Operation
+}
+
+// ResourceStatus describes one Worker in a project with its active or latest
+// deployment, recorded execution state, live Docker actual state and most
+// recent operation.
+type ResourceStatus struct {
+	Worker             database.Worker
+	Deployment         database.WorkerDeployment
+	Execution          database.WorkerExecution
+	LatestDeploymentID uuid.UUID
+	Operation          operations.Operation
+	ActualState        string
 }
 
 type Service struct {
@@ -248,6 +261,34 @@ func (s *Service) monitorController() {
 			}
 		}
 	}
+}
+
+// List returns every Worker in one project along with its active or latest
+// deployment, most recent operation and live Docker actual state.
+func (s *Service) List(ctx context.Context, projectID uuid.UUID) ([]ResourceStatus, error) {
+	if projectID == uuid.Nil {
+		return nil, fmt.Errorf("查询 Worker 列表需要项目标识: %w", fs.ErrInvalid)
+	}
+	records, err := s.store.ProjectWorkerResources(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]ResourceStatus, 0, len(records))
+	for _, record := range records {
+		actual, err := s.observeActualState(ctx, record.Deployment, record.Execution)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, ResourceStatus{
+			Worker:             record.Worker,
+			Deployment:         record.Deployment,
+			Execution:          record.Execution,
+			LatestDeploymentID: record.LatestDeploymentID,
+			Operation:          record.Operation,
+			ActualState:        actual,
+		})
+	}
+	return results, nil
 }
 
 func (s *Service) Get(ctx context.Context, projectID, deploymentID uuid.UUID) (Result, error) {

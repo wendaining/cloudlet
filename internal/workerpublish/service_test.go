@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+	"github.com/wendaining/cloudlet/internal/containers"
+	"github.com/wendaining/cloudlet/internal/database"
 	"github.com/wendaining/cloudlet/internal/workerpublish"
 )
 
@@ -51,4 +54,22 @@ func TestValidatePublicationRequest(t *testing.T) {
 	if err != nil || len(prepared.Module) != workerpublish.MaxModuleBytes {
 		t.Fatalf("module byte limit: %v", err)
 	}
+}
+
+func TestListRejectsMissingProject(t *testing.T) {
+	service := &workerpublish.Service{}
+	if _, err := service.List(t.Context(), uuid.Nil); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("missing project = %v, want fs.ErrInvalid", err)
+	}
+}
+
+func TestObserveActualStateWithoutContainerReportsAbsent(t *testing.T) {
+	state, err := containers.ObservationState(containers.Observation{}, containers.ErrNotFound, workerpublish.ErrObserveUnavailable)
+	if err != nil || state != containers.ActualStateAbsent {
+		t.Fatalf("missing container state = %q (%v), want %q", state, err, containers.ActualStateAbsent)
+	}
+	if _, err := containers.ObservationState(containers.Observation{}, errors.New("docker down"), workerpublish.ErrObserveUnavailable); !errors.Is(err, workerpublish.ErrObserveUnavailable) {
+		t.Fatalf("engine error = %v, want ErrObserveUnavailable", err)
+	}
+	_ = database.WorkerExecution{}
 }

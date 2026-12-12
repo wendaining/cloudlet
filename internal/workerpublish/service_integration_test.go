@@ -1001,6 +1001,21 @@ export default {
 		if _, err := docker.ContainerInspect(ctx, old.ContainerId, client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
 			t.Fatalf("retired Worker container was not removed: %v", err)
 		}
+		var resources apigen.ProjectResources
+		resourcesBody := request(outsider, http.MethodGet, "/api/v1/projects/"+activationProject.ID+"/resources", "", nil, http.StatusOK)
+		if err := json.Unmarshal(resourcesBody, &resources); err != nil {
+			t.Fatal(err)
+		}
+		if len(resources.Workers) != 1 || resources.Workers[0].ActiveDeploymentId == nil ||
+			*resources.Workers[0].ActiveDeploymentId != active.Id ||
+			resources.Workers[0].DesiredState != "active" ||
+			resources.Workers[0].ExecutionState != "running" ||
+			resources.Workers[0].ActualState != "running" ||
+			resources.Workers[0].OperationId != activated.Id ||
+			resources.Workers[0].OperationAction != "worker.activate" {
+			t.Fatalf("unexpected worker resources after switch: %+v", resources.Workers)
+		}
+		request(owner, http.MethodGet, "/api/v1/projects/"+activationProject.ID+"/resources", "", nil, http.StatusNotFound)
 		t.Logf("same-domain switch %s: version %s to %s, operation %s, old stream completed", hostname, retired.Id, active.Id, activated.Id)
 	})
 	t.Run("stream a Worker response and cancel through the Gateway", func(t *testing.T) {

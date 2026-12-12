@@ -4,11 +4,31 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"time"
 
 	"github.com/wendaining/cloudlet/internal/containers"
 	"github.com/wendaining/cloudlet/internal/database"
 )
+
+const workerObserveTimeout = 5 * time.Second
+
+func (s *Service) observeActualState(ctx context.Context, deployment database.WorkerDeployment, execution database.WorkerExecution) (string, error) {
+	if execution.ContainerID == "" {
+		return containers.ActualStateAbsent, nil
+	}
+	if s.containers == nil {
+		return "", fmt.Errorf("观测 Worker %s 需要执行环境: %w", execution.ID, fs.ErrInvalid)
+	}
+	observeCtx, cancel := context.WithTimeout(ctx, workerObserveTimeout)
+	defer cancel()
+	observed, err := s.containers.Observe(observeCtx, s.ownership(Result{Deployment: deployment, Execution: execution}), execution.ContainerID)
+	state, stateErr := containers.ObservationState(observed, err, ErrObserveUnavailable)
+	if stateErr != nil {
+		return "", fmt.Errorf("观测 Worker %s: %w", execution.ID, stateErr)
+	}
+	return state, nil
+}
 
 func (s *Service) observeExecution(ctx context.Context, deployment database.WorkerDeployment, execution database.WorkerExecution) (database.WorkerExecution, error) {
 	observed, err := s.containers.Observe(ctx, s.ownership(Result{Deployment: deployment, Execution: execution}), execution.ContainerID)

@@ -416,6 +416,40 @@ type ContainerPostgresBinding struct {
 	SecretVersionId openapi_types.UUID `json:"secret_version_id"`
 }
 
+// ContainerResourceStatus defines model for ContainerResourceStatus.
+type ContainerResourceStatus struct {
+	// ActiveExecutionId 当前活动执行标识；容器已停止或失败时省略。
+	ActiveExecutionId *openapi_types.UUID `json:"active_execution_id,omitempty"`
+
+	// ActualState 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。
+	ActualState string    `json:"actual_state"`
+	CreatedAt   time.Time `json:"created_at"`
+
+	// DesiredState 容器目标状态，取值为 pending、active、stopped 或 failed。
+	DesiredState string `json:"desired_state"`
+
+	// ExecutionId 当前活动或最近一次执行标识。
+	ExecutionId openapi_types.UUID `json:"execution_id"`
+
+	// ExecutionState 平台记录的执行状态，取值为 pending、running、stopped 或 failed。
+	ExecutionState  string             `json:"execution_state"`
+	Failure         string             `json:"failure"`
+	Generation      int64              `json:"generation"`
+	Hostname        string             `json:"hostname"`
+	Id              openapi_types.UUID `json:"id"`
+	Image           string             `json:"image"`
+	ImageDigest     string             `json:"image_digest"`
+	Name            string             `json:"name"`
+	OperationAction string             `json:"operation_action"`
+
+	// OperationId 最近一次操作标识，取创建、更新、停止、再次启动、恢复或删除中最新的一项。
+	OperationId      openapi_types.UUID `json:"operation_id"`
+	OperationOutcome string             `json:"operation_outcome"`
+	OperationPhase   string             `json:"operation_phase"`
+	PathPrefix       string             `json:"path_prefix"`
+	ProjectId        openapi_types.UUID `json:"project_id"`
+}
+
 // ContainerS3Binding defines model for ContainerS3Binding.
 type ContainerS3Binding struct {
 	Name            string             `json:"name"`
@@ -603,6 +637,13 @@ type ProjectMember struct {
 
 // ProjectMemberRole defines model for ProjectMemberRole.
 type ProjectMemberRole string
+
+// ProjectResources defines model for ProjectResources.
+type ProjectResources struct {
+	Containers []ContainerResourceStatus `json:"containers"`
+	ProjectId  openapi_types.UUID        `json:"project_id"`
+	Workers    []WorkerResourceStatus    `json:"workers"`
+}
 
 // ProjectRole defines model for ProjectRole.
 type ProjectRole string
@@ -864,6 +905,37 @@ type WorkerExecutionExit struct {
 
 	// Reason 退出观察结果，包括正常退出、非零退出、内存超限、Docker 错误、容器缺失或容器未运行。
 	Reason string `json:"reason"`
+}
+
+// WorkerResourceStatus defines model for WorkerResourceStatus.
+type WorkerResourceStatus struct {
+	// ActiveDeploymentId 当前活动部署版本标识；尚未激活或首次部署失败时省略。
+	ActiveDeploymentId *openapi_types.UUID `json:"active_deployment_id,omitempty"`
+
+	// ActualState 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。
+	ActualState string    `json:"actual_state"`
+	CreatedAt   time.Time `json:"created_at"`
+
+	// DesiredState Worker 目标状态，取值为 pending、ready、active 或 failed。
+	DesiredState string `json:"desired_state"`
+
+	// ExecutionState 平台记录的执行状态，取值为 pending、running 或 stopped。
+	ExecutionState string               `json:"execution_state"`
+	Failure        string               `json:"failure"`
+	Hostname       string               `json:"hostname"`
+	Id             openapi_types.UUID   `json:"id"`
+	LastExit       *WorkerExecutionExit `json:"last_exit,omitempty"`
+
+	// LatestDeploymentId 最近一次部署版本标识。
+	LatestDeploymentId openapi_types.UUID `json:"latest_deployment_id"`
+	Name               string             `json:"name"`
+	OperationAction    string             `json:"operation_action"`
+
+	// OperationId 最近一次操作标识，取部署或激活中最新的一项。
+	OperationId      openapi_types.UUID `json:"operation_id"`
+	OperationOutcome string             `json:"operation_outcome"`
+	OperationPhase   string             `json:"operation_phase"`
+	ProjectId        openapi_types.UUID `json:"project_id"`
 }
 
 // BrowserProjectID defines model for BrowserProjectID.
@@ -1386,6 +1458,11 @@ type ClientInterface interface {
 	//
 	// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 	RotatePostgresBindingCredential(ctx context.Context, projectID string, name string, body RotatePostgresBindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetProjectResources performs a GET /api/v1/projects/{projectID}/resources (the `GetProjectResources` operationId) request.
+	//
+	// 查询项目内获授权 Worker 和容器资源的只读状态。.
+	GetProjectResources(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateS3BindingWithBody performs a POST /api/v1/projects/{projectID}/s3-bindings (the `CreateS3Binding` operationId) request,
 	// with any type of body and a specified content type.
@@ -2398,6 +2475,21 @@ func (c *Client) RotatePostgresBindingCredentialWithBody(ctx context.Context, pr
 // 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 func (c *Client) RotatePostgresBindingCredential(ctx context.Context, projectID string, name string, body RotatePostgresBindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRotatePostgresBindingCredentialRequest(c.Server, projectID, name, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetProjectResources performs a GET /api/v1/projects/{projectID}/resources (the `GetProjectResources` operationId) request.
+//
+// 查询项目内获授权 Worker 和容器资源的只读状态。.
+func (c *Client) GetProjectResources(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetProjectResourcesRequest(c.Server, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -4998,6 +5090,40 @@ func NewRotatePostgresBindingCredentialRequestWithBody(server string, projectID 
 	return req, nil
 }
 
+// NewGetProjectResourcesRequest constructs an http.Request for the GetProjectResources method
+func NewGetProjectResourcesRequest(server string, projectID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/resources", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewCreateS3BindingRequest calls the generic CreateS3Binding builder with application/json body
 func NewCreateS3BindingRequest(server string, projectID string, body CreateS3BindingJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -6538,6 +6664,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// 项目所有者在指定验证表执行并回滚业务读写后切换 PostgreSQL 绑定供新部署使用的凭据版本。已创建的执行继续引用各自的版本。.
 	RotatePostgresBindingCredentialWithResponse(ctx context.Context, projectID string, name string, body RotatePostgresBindingCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RotatePostgresBindingCredentialResponse, error)
+
+	// GetProjectResourcesWithResponse performs a GET /api/v1/projects/{projectID}/resources (the `GetProjectResources` operationId) request.
+	//
+	// 查询项目内获授权 Worker 和容器资源的只读状态。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetProjectResourcesWithResponse(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*GetProjectResourcesResponse, error)
 
 	// CreateS3BindingWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/s3-bindings (the `CreateS3Binding` operationId) request,
 	// with any type of body and a specified content type.
@@ -9708,6 +9841,82 @@ func (r RotatePostgresBindingCredentialResponse) ContentType() string {
 	return ""
 }
 
+type GetProjectResourcesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ProjectResources
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetProjectResourcesResponse) GetJSON200() *ProjectResources {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetProjectResourcesResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetProjectResourcesResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetProjectResourcesResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetProjectResourcesResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetProjectResourcesResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetProjectResourcesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetProjectResourcesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetProjectResourcesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetProjectResourcesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type CreateS3BindingResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -12256,6 +12465,19 @@ func (c *ClientWithResponses) RotatePostgresBindingCredentialWithResponse(ctx co
 		return nil, err
 	}
 	return ParseRotatePostgresBindingCredentialResponse(rsp)
+}
+
+// GetProjectResourcesWithResponse performs a GET /api/v1/projects/{projectID}/resources (the `GetProjectResources` operationId) request.
+//
+// 查询项目内获授权 Worker 和容器资源的只读状态。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetProjectResourcesWithResponse(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*GetProjectResourcesResponse, error) {
+	rsp, err := c.GetProjectResources(ctx, projectID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetProjectResourcesResponse(rsp)
 }
 
 // CreateS3BindingWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/s3-bindings (the `CreateS3Binding` operationId) request,
@@ -15027,6 +15249,67 @@ func ParseRotatePostgresBindingCredentialResponse(rsp *http.Response) (*RotatePo
 	return response, nil
 }
 
+// ParseGetProjectResourcesResponse parses an HTTP response from a GetProjectResourcesWithResponse call
+func ParseGetProjectResourcesResponse(rsp *http.Response) (*GetProjectResourcesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetProjectResourcesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProjectResources
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseCreateS3BindingResponse parses an HTTP response from a CreateS3BindingWithResponse call
 func ParseCreateS3BindingResponse(rsp *http.Response) (*CreateS3BindingResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -16712,6 +16995,9 @@ type ServerInterface interface {
 	// (PATCH /api/v1/projects/{projectID}/postgres-bindings/{name})
 	RotatePostgresBindingCredential(c *gin.Context, projectID string, name string)
 
+	// (GET /api/v1/projects/{projectID}/resources)
+	GetProjectResources(c *gin.Context, projectID string)
+
 	// (POST /api/v1/projects/{projectID}/s3-bindings)
 	CreateS3Binding(c *gin.Context, projectID string)
 
@@ -18347,6 +18633,31 @@ func (siw *ServerInterfaceWrapper) RotatePostgresBindingCredential(c *gin.Contex
 	siw.Handler.RotatePostgresBindingCredential(c, projectID, name)
 }
 
+// GetProjectResources operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectResources(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetProjectResources(c, projectID)
+}
+
 // CreateS3Binding operation middleware
 func (siw *ServerInterfaceWrapper) CreateS3Binding(c *gin.Context) {
 
@@ -19308,5 +19619,6 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/s3-bindings", wrapper.CreateS3Binding)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/s3-bindings/:name", wrapper.GetS3Binding)
 	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID/s3-bindings/:name", wrapper.RotateS3BindingCredential)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/resources", wrapper.GetProjectResources)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID/activate", wrapper.ActivateWorkerDeployment)
 }
