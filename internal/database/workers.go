@@ -46,6 +46,15 @@ type WorkerDeployment struct {
 	State              string
 	Failure            string
 	CreatedAt          time.Time
+	Secrets            []WorkerDeploymentSecret `gorm:"-"`
+}
+
+// WorkerDeploymentSecret fixes a project secret version to one deployment.
+// Only the binding metadata is stored; the value stays in project_secret_versions.
+type WorkerDeploymentSecret struct {
+	DeploymentID    uuid.UUID `gorm:"primaryKey"`
+	Name            string    `gorm:"primaryKey"`
+	SecretVersionID uuid.UUID
 }
 
 type WorkerExecution struct {
@@ -131,6 +140,17 @@ func (s *Store) CreateWorkerDeployment(ctx context.Context, name string, deploym
 		}
 		if err := tx.Create(&deployment).Error; err != nil {
 			return fmt.Errorf("record Worker deployment %s: %w", deployment.ID, err)
+		}
+		if len(deployment.Secrets) > 0 {
+			bindings := make([]WorkerDeploymentSecret, len(deployment.Secrets))
+			for i, secret := range deployment.Secrets {
+				secret.DeploymentID = deployment.ID
+				bindings[i] = secret
+			}
+			if err := tx.Create(&bindings).Error; err != nil {
+				return fmt.Errorf("record Worker deployment %s secret bindings: %w", deployment.ID, err)
+			}
+			deployment.Secrets = bindings
 		}
 		return tx.Create(&execution).Error
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -219,6 +239,9 @@ func (s *Store) WorkerDeployment(ctx context.Context, projectID, deploymentID uu
 	var deployment WorkerDeployment
 	if err := s.DB.WithContext(ctx).Where("project_id = ? AND id = ?", projectID, deploymentID).Take(&deployment).Error; err != nil {
 		return deployment, WorkerExecution{}, err
+	}
+	if err := s.DB.WithContext(ctx).Where("deployment_id = ?", deployment.ID).Order("name").Find(&deployment.Secrets).Error; err != nil {
+		return deployment, WorkerExecution{}, fmt.Errorf("read Worker deployment %s secret bindings: %w", deployment.ID, err)
 	}
 	var execution WorkerExecution
 	err := s.DB.WithContext(ctx).Where("project_id = ? AND deployment_id = ?", projectID, deploymentID).Take(&execution).Error

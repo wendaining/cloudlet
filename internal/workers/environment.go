@@ -13,10 +13,15 @@ import (
 const (
 	MaxEnvironmentBytes      = 64 << 10
 	maxEnvironmentValueBytes = 4 << 10
-	maxEnvironmentBindings   = 64
+	MaxEnvironmentBindings   = 64
 )
 
 var environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+
+// ValidEnvironmentName reports whether name can be used as a Worker binding.
+func ValidEnvironmentName(name string) bool {
+	return environmentName.MatchString(name)
+}
 
 // EnvironmentBinding is a text binding and the immutable value embedded by workerd.
 type EnvironmentBinding struct {
@@ -29,8 +34,8 @@ func (b EnvironmentBinding) FilePath() string {
 }
 
 func prepareEnvironment(values map[string]string) ([]EnvironmentBinding, error) {
-	if len(values) > maxEnvironmentBindings {
-		return nil, fmt.Errorf("at most %d Worker environment variables are allowed", maxEnvironmentBindings)
+	if len(values) > MaxEnvironmentBindings {
+		return nil, fmt.Errorf("at most %d Worker environment variables are allowed", MaxEnvironmentBindings)
 	}
 	var bindings []EnvironmentBinding
 	total := 0

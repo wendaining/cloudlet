@@ -1563,6 +1563,8 @@ export interface components {
             environment?: {
                 [key: string]: string;
             };
+            /** @description 项目凭据版本绑定。名称须与 environment 不重复，每个版本须属于同一项目；凭据值只在部署时注入运行时，查询接口只返回名称与版本标识。 */
+            secrets?: components["schemas"]["WorkerSecretBinding"][];
             /** @description 显式声明的 workerd 兼容标志，由部署采用的固定版本验证。 */
             compatibility_flags?: string[];
             /** @description SQLite Durable Object 类及其环境绑定，命名空间由项目和 Worker 自动分配。 */
@@ -1577,6 +1579,15 @@ export interface components {
              * @default false
              */
             stage: boolean;
+        };
+        WorkerSecretBinding: {
+            /** @description 注入运行时的环境变量名称，须与同次部署的 environment 名称不重复。 */
+            name: string;
+            /**
+             * Format: uuid
+             * @description 同项目中的项目凭据版本标识。部署会固定该版本，后续轮换不影响既有部署。
+             */
+            secret_version_id: string;
         };
         WorkerDeployment: {
             /** Format: uuid */
@@ -1595,6 +1606,8 @@ export interface components {
             compatibility_date: string;
             /** @description 该版本声明的兼容标志。成功版本的标志已由实际 workerd 验证。 */
             compatibility_flags: string[];
+            /** @description 该版本固定绑定的项目凭据版本，仅包含名称与版本标识，不含明文。 */
+            secrets: components["schemas"]["WorkerSecretBinding"][];
             runtime_version: string;
             runtime_image: string;
             hostname: string;

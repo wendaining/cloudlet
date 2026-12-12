@@ -550,6 +550,9 @@ type DeployWorkerRequest struct {
 
 	// Module 已打包的单文件 JavaScript ES Module，UTF-8 编码后最多 1048576 字节。入口固定为 index.mjs。
 	Module string `json:"module"`
+
+	// Secrets 项目凭据版本绑定。名称须与 environment 不重复，每个版本须属于同一项目；凭据值只在部署时注入运行时，查询接口只返回名称与版本标识。
+	Secrets *[]WorkerSecretBinding `json:"secrets,omitempty"`
 }
 
 // Environment defines model for Environment.
@@ -876,8 +879,11 @@ type WorkerDeployment struct {
 	ProjectId          openapi_types.UUID   `json:"project_id"`
 	RuntimeImage       string               `json:"runtime_image"`
 	RuntimeVersion     string               `json:"runtime_version"`
-	State              string               `json:"state"`
-	WorkerId           openapi_types.UUID   `json:"worker_id"`
+
+	// Secrets 该版本固定绑定的项目凭据版本，仅包含名称与版本标识，不含明文。
+	Secrets  []WorkerSecretBinding `json:"secrets"`
+	State    string                `json:"state"`
+	WorkerId openapi_types.UUID    `json:"worker_id"`
 }
 
 // WorkerDurableObjectBinding defines model for WorkerDurableObjectBinding.
@@ -936,6 +942,15 @@ type WorkerResourceStatus struct {
 	OperationOutcome string             `json:"operation_outcome"`
 	OperationPhase   string             `json:"operation_phase"`
 	ProjectId        openapi_types.UUID `json:"project_id"`
+}
+
+// WorkerSecretBinding defines model for WorkerSecretBinding.
+type WorkerSecretBinding struct {
+	// Name 注入运行时的环境变量名称，须与同次部署的 environment 名称不重复。
+	Name string `json:"name"`
+
+	// SecretVersionId 同项目中的项目凭据版本标识。部署会固定该版本，后续轮换不影响既有部署。
+	SecretVersionId openapi_types.UUID `json:"secret_version_id"`
 }
 
 // BrowserProjectID defines model for BrowserProjectID.
