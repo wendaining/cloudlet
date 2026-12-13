@@ -606,6 +606,15 @@ func (s *Store) Reserve(ctx context.Context, request Request) (Reservation, bool
 		created = true
 		return nil
 	})
+	// The rejected reservation transaction has rolled back. Persist its notification separately.
+	if errors.Is(err, ErrInsufficientCapacity) {
+		enqueueErr := s.db.WithContext(ctx).Exec(`INSERT INTO webhook_events(subscription_id,kind,resource,summary)
+   SELECT id,'capacity.exhausted',?,'主机或项目剩余容量不足' FROM webhook_subscriptions WHERE project_id = ?`,
+			request.ExecutionID.String(), request.ProjectID).Error
+		if enqueueErr != nil {
+			return Reservation{}, false, errors.Join(err, fmt.Errorf("记录容量通知: %w", enqueueErr))
+		}
+	}
 	if err != nil {
 		return Reservation{}, false, err
 	}

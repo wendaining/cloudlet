@@ -746,3 +746,11 @@ func checkContainerRoute(tx *gorm.DB, projectID uuid.UUID, host, prefix string) 
 	}
 	return nil
 }
+
+// NotifyContainerExit deduplicates repeated Docker observations of one execution.
+func (s *Store) NotifyContainerExit(ctx context.Context, projectID, containerID, executionID uuid.UUID, code int, oom bool) error {
+	return s.DB.WithContext(ctx).Exec(`INSERT INTO webhook_events(subscription_id,execution_id,kind,resource,summary)
+ SELECT id,?,'container.exited',?,? FROM webhook_subscriptions WHERE project_id=?
+ ON CONFLICT(subscription_id,execution_id) DO NOTHING`, executionID, containerID.String(),
+		fmt.Sprintf("容器异常退出，退出码 %d，OOM=%t", code, oom), projectID).Error
+}
