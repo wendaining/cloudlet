@@ -49,6 +49,12 @@ type WorkerDeployment struct {
 	Secrets            []WorkerDeploymentSecret `gorm:"-"`
 }
 
+// WorkerDeploymentCursor identifies a position in the Worker deployment order.
+type WorkerDeploymentCursor struct {
+	CreatedAt time.Time
+	ID        uuid.UUID
+}
+
 // WorkerDeploymentSecret fixes a project secret version to one deployment.
 // Only the binding metadata is stored; the value stays in project_secret_versions.
 type WorkerDeploymentSecret struct {
@@ -155,6 +161,29 @@ func (s *Store) CreateWorkerDeployment(ctx context.Context, name string, deploym
 		return tx.Create(&execution).Error
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return deployment, execution, err
+}
+
+// ListWorkerDeployments returns one project Worker and its immutable versions
+// newest first, starting after the given cursor position.
+func (s *Store) ListWorkerDeployments(ctx context.Context, projectID uuid.UUID, name string, after *WorkerDeploymentCursor, limit int) (Worker, []WorkerDeployment, error) {
+	var worker Worker
+	if err := s.DB.WithContext(ctx).
+		Select("id, project_id, name, active_deployment_id, created_at").
+		Where("project_id = ? AND name = ?", projectID, name).
+		Take(&worker).Error; err != nil {
+		return Worker{}, nil, fmt.Errorf("find Worker %q in project %s: %w", name, projectID, err)
+	}
+	items := make([]WorkerDeployment, 0)
+	query := s.DB.WithContext(ctx).
+		Select("id, project_id, worker_id, operation_id, artifact_digest, config_digest, entry, compatibility_date, compatibility_flags, runtime_version, runtime_image, hostname, cpu_millis, memory_bytes, state, failure, created_at").
+		Where("project_id = ? AND worker_id = ?", projectID, worker.ID)
+	if after != nil {
+		query = query.Where("(created_at, id) < (?, ?)", after.CreatedAt, after.ID)
+	}
+	if err := query.Order("created_at DESC, id DESC").Limit(limit).Find(&items).Error; err != nil {
+		return Worker{}, nil, fmt.Errorf("list deployments for Worker %s in project %s: %w", worker.ID, projectID, err)
+	}
+	return worker, items, nil
 }
 
 // WorkerResourceRecord pairs a project Worker with its active or latest

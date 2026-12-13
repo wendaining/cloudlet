@@ -886,6 +886,39 @@ type WorkerDeployment struct {
 	WorkerId openapi_types.UUID    `json:"worker_id"`
 }
 
+// WorkerDeploymentPage defines model for WorkerDeploymentPage.
+type WorkerDeploymentPage struct {
+	// ActiveDeploymentId Worker 当前活动版本标识。尚无活动版本时省略。
+	ActiveDeploymentId *openapi_types.UUID       `json:"active_deployment_id,omitempty"`
+	Deployments        []WorkerDeploymentSummary `json:"deployments"`
+
+	// NextCursor 有更多结果时返回，用于请求下一页。
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
+// WorkerDeploymentSummary defines model for WorkerDeploymentSummary.
+type WorkerDeploymentSummary struct {
+	ArtifactDigest     string    `json:"artifact_digest"`
+	CompatibilityDate  string    `json:"compatibility_date"`
+	CompatibilityFlags []string  `json:"compatibility_flags"`
+	ConfigDigest       string    `json:"config_digest"`
+	CpuMillis          int64     `json:"cpu_millis"`
+	CreatedAt          time.Time `json:"created_at"`
+	Entry              string    `json:"entry"`
+
+	// Failure 版本发布失败原因。未失败的版本省略。
+	Failure        *string            `json:"failure,omitempty"`
+	Hostname       string             `json:"hostname"`
+	Id             openapi_types.UUID `json:"id"`
+	MemoryBytes    int64              `json:"memory_bytes"`
+	OperationId    openapi_types.UUID `json:"operation_id"`
+	ProjectId      openapi_types.UUID `json:"project_id"`
+	RuntimeImage   string             `json:"runtime_image"`
+	RuntimeVersion string             `json:"runtime_version"`
+	State          string             `json:"state"`
+	WorkerId       openapi_types.UUID `json:"worker_id"`
+}
+
 // WorkerDurableObjectBinding defines model for WorkerDurableObjectBinding.
 type WorkerDurableObjectBinding struct {
 	Bindings []string `json:"bindings"`
@@ -970,6 +1003,12 @@ type StaticSitePageCursor = string
 
 // StaticSitePageLimit defines model for StaticSitePageLimit.
 type StaticSitePageLimit = int
+
+// WorkerDeploymentPageCursor defines model for WorkerDeploymentPageCursor.
+type WorkerDeploymentPageCursor = string
+
+// WorkerDeploymentPageLimit defines model for WorkerDeploymentPageLimit.
+type WorkerDeploymentPageLimit = int
 
 // ListBrowserSessionsParams defines parameters for ListBrowserSessions.
 type ListBrowserSessionsParams struct {
@@ -1060,6 +1099,14 @@ type ListStaticSiteVersionsParams struct {
 type UploadStaticSiteVersionParams struct {
 	// XCloudletSiteHeaders 版本的响应头配置，使用 JSON 对象字符串。支持 Cache-Control、Content-Security-Policy、Referrer-Policy、X-Content-Type-Options 和 X-Frame-Options。拒绝其他名称、重复名称和无效值。
 	XCloudletSiteHeaders *string `json:"X-Cloudlet-Site-Headers,omitempty"`
+}
+
+// ListWorkerDeploymentsParams defines parameters for ListWorkerDeployments.
+type ListWorkerDeploymentsParams struct {
+	Limit *WorkerDeploymentPageLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 同一个列表接口上一页返回的 next_cursor。首次查询时省略。
+	Cursor *WorkerDeploymentPageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // DeployWorkerParams defines parameters for DeployWorker.
@@ -1626,6 +1673,11 @@ type ClientInterface interface {
 	//
 	// 由项目所有者或开发者显式激活已就绪的候选版本。同一版本的重复激活返回原操作，域名保持不变。.
 	ActivateWorkerDeployment(ctx context.Context, projectID string, deploymentID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListWorkerDeployments performs a GET /api/v1/projects/{projectID}/workers/{name}/deployments (the `ListWorkerDeployments` operationId) request.
+	//
+	// 按创建时间和版本标识降序分页列出 Worker 的不可变版本，并返回当前活动版本标识。项目成员可以调用。.
+	ListWorkerDeployments(ctx context.Context, projectID string, name string, params *ListWorkerDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeployWorkerWithBody performs a POST /api/v1/projects/{projectID}/workers/{name}/deployments (the `DeployWorker` operationId) request,
 	// with any type of body and a specified content type.
@@ -2923,6 +2975,21 @@ func (c *Client) GetWorkerDeployment(ctx context.Context, projectID string, depl
 // 由项目所有者或开发者显式激活已就绪的候选版本。同一版本的重复激活返回原操作，域名保持不变。.
 func (c *Client) ActivateWorkerDeployment(ctx context.Context, projectID string, deploymentID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewActivateWorkerDeploymentRequest(c.Server, projectID, deploymentID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListWorkerDeployments performs a GET /api/v1/projects/{projectID}/workers/{name}/deployments (the `ListWorkerDeployments` operationId) request.
+//
+// 按创建时间和版本标识降序分页列出 Worker 的不可变版本，并返回当前活动版本标识。项目成员可以调用。.
+func (c *Client) ListWorkerDeployments(ctx context.Context, projectID string, name string, params *ListWorkerDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkerDeploymentsRequest(c.Server, projectID, name, params)
 	if err != nil {
 		return nil, err
 	}
@@ -6187,6 +6254,86 @@ func NewActivateWorkerDeploymentRequest(server string, projectID string, deploym
 	return req, nil
 }
 
+// NewListWorkerDeploymentsRequest constructs an http.Request for the ListWorkerDeployments method
+func NewListWorkerDeploymentsRequest(server string, projectID string, name string, params *ListWorkerDeploymentsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/workers/%s/deployments", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewDeployWorkerRequest calls the generic DeployWorker builder with application/json body
 func NewDeployWorkerRequest(server string, projectID string, name string, params *DeployWorkerParams, body DeployWorkerJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -6876,6 +7023,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ActivateWorkerDeploymentWithResponse(ctx context.Context, projectID string, deploymentID string, reqEditors ...RequestEditorFn) (*ActivateWorkerDeploymentResponse, error)
+
+	// ListWorkerDeploymentsWithResponse performs a GET /api/v1/projects/{projectID}/workers/{name}/deployments (the `ListWorkerDeployments` operationId) request.
+	//
+	// 按创建时间和版本标识降序分页列出 Worker 的不可变版本，并返回当前活动版本标识。项目成员可以调用。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWorkerDeploymentsWithResponse(ctx context.Context, projectID string, name string, params *ListWorkerDeploymentsParams, reqEditors ...RequestEditorFn) (*ListWorkerDeploymentsResponse, error)
 
 	// DeployWorkerWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/workers/{name}/deployments (the `DeployWorker` operationId) request,
 	// with any type of body and a specified content type.
@@ -11558,6 +11712,75 @@ func (r ActivateWorkerDeploymentResponse) ContentType() string {
 	return ""
 }
 
+type ListWorkerDeploymentsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkerDeploymentPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkerDeploymentsResponse) GetJSON200() *WorkerDeploymentPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListWorkerDeploymentsResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListWorkerDeploymentsResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListWorkerDeploymentsResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListWorkerDeploymentsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkerDeploymentsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkerDeploymentsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkerDeploymentsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkerDeploymentsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // DeployWorkerResponse200Headers the declared response headers of an HTTP 200 response for DeployWorker
 type DeployWorkerResponse200Headers struct {
 	Location *string
@@ -12845,6 +13068,19 @@ func (c *ClientWithResponses) ActivateWorkerDeploymentWithResponse(ctx context.C
 		return nil, err
 	}
 	return ParseActivateWorkerDeploymentResponse(rsp)
+}
+
+// ListWorkerDeploymentsWithResponse performs a GET /api/v1/projects/{projectID}/workers/{name}/deployments (the `ListWorkerDeployments` operationId) request.
+//
+// 按创建时间和版本标识降序分页列出 Worker 的不可变版本，并返回当前活动版本标识。项目成员可以调用。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWorkerDeploymentsWithResponse(ctx context.Context, projectID string, name string, params *ListWorkerDeploymentsParams, reqEditors ...RequestEditorFn) (*ListWorkerDeploymentsResponse, error) {
+	rsp, err := c.ListWorkerDeployments(ctx, projectID, name, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkerDeploymentsResponse(rsp)
 }
 
 // DeployWorkerWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/workers/{name}/deployments (the `DeployWorker` operationId) request,
@@ -16666,6 +16902,60 @@ func ParseActivateWorkerDeploymentResponse(rsp *http.Response) (*ActivateWorkerD
 	return response, nil
 }
 
+// ParseListWorkerDeploymentsResponse parses an HTTP response from a ListWorkerDeploymentsWithResponse call
+func ParseListWorkerDeploymentsResponse(rsp *http.Response) (*ListWorkerDeploymentsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkerDeploymentsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkerDeploymentPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseDeployWorkerResponse parses an HTTP response from a DeployWorkerWithResponse call
 func ParseDeployWorkerResponse(rsp *http.Response) (*DeployWorkerResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -17075,6 +17365,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/activate)
 	ActivateWorkerDeployment(c *gin.Context, projectID string, deploymentID string)
+
+	// (GET /api/v1/projects/{projectID}/workers/{name}/deployments)
+	ListWorkerDeployments(c *gin.Context, projectID string, name string, params ListWorkerDeploymentsParams)
 
 	// (POST /api/v1/projects/{projectID}/workers/{name}/deployments)
 	DeployWorker(c *gin.Context, projectID string, name string, params DeployWorkerParams)
@@ -19467,6 +19760,59 @@ func (siw *ServerInterfaceWrapper) ActivateWorkerDeployment(c *gin.Context) {
 	siw.Handler.ActivateWorkerDeployment(c, projectID, deploymentID)
 }
 
+// ListWorkerDeployments operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkerDeployments(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", c.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter name: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkerDeploymentsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", c.Request.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter cursor: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWorkerDeployments(c, projectID, name, params)
+}
+
 // DeployWorker operation middleware
 func (siw *ServerInterfaceWrapper) DeployWorker(c *gin.Context) {
 
@@ -19618,6 +19964,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/secrets", wrapper.CreateProjectSecretVersion)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/secrets/:name", wrapper.ListProjectSecretVersions)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/secrets/:name/versions/:version/value", wrapper.GetProjectSecretValue)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/workers/:name/deployments", wrapper.ListWorkerDeployments)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/workers/:name/deployments", wrapper.DeployWorker)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID", wrapper.GetWorkerDeployment)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/containers", wrapper.CreateContainer)
