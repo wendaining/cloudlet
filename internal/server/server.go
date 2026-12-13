@@ -21,6 +21,7 @@ import (
 	"github.com/wendaining/cloudlet/internal/gateway"
 	"github.com/wendaining/cloudlet/internal/routes"
 	"github.com/wendaining/cloudlet/internal/staticdeploy"
+	"github.com/wendaining/cloudlet/internal/webhook"
 	"github.com/wendaining/cloudlet/internal/workerpublish"
 )
 
@@ -146,6 +147,13 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr er
 		return fmt.Errorf("configure management API: %w", err)
 	}
 	defer closeSessions()
+	if store != nil && cfg.WebhookEndpoints != "" {
+		deliveryCtx, cancelDelivery := context.WithCancel(ctx)
+		done := make(chan struct{})
+		dispatcher := webhook.Dispatcher{DB: store.SQL, Master: cfg.SecretKey, Allowlist: cfg.WebhookEndpoints}
+		go func() { defer close(done); dispatcher.Run(deliveryCtx, logger) }()
+		defer func() { cancelDelivery(); <-done }()
+	}
 	if browserService != nil {
 		reaperCtx, cancelReaper := context.WithCancel(ctx)
 		reaperDone := make(chan struct{})

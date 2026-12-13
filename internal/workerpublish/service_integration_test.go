@@ -434,6 +434,9 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 	request(owner, http.MethodPost, path, "first-publication", changed, http.StatusConflict)
 	request(owner, http.MethodPost, path, "new-version", changed, http.StatusConflict)
 	getPublic()
+	if err := store.DB.Exec("INSERT INTO webhook_subscriptions(project_id,endpoint) VALUES(?,?)", project.ID, "https://receiver.invalid").Error; err != nil {
+		t.Fatal(err)
+	}
 	syntax := valid
 	syntax.Module = "export default {"
 	syntax.Hostname = "syntax.localhost"
@@ -444,6 +447,13 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 	failedRetry := decode(request(owner, http.MethodPost, deployPath(project.ID, "syntax"), "syntax", syntax, http.StatusOK))
 	if failedRetry.Id != failed.Id || failedRetry.OperationId != failed.OperationId || failedRetry.Failure != failed.Failure {
 		t.Fatal("repeated failed publication changed its recorded result")
+	}
+	var eventCount int
+	if err := store.SQL.QueryRowContext(ctx, "SELECT count(*) FROM webhook_events WHERE kind='deployment.failed' AND resource='worker.deploy:syntax'").Scan(&eventCount); err != nil {
+		t.Fatal(err)
+	}
+	if eventCount != 1 {
+		t.Fatalf("failed deployment events = %d, want 1", eventCount)
 	}
 	clientFailed, err := shared.PublishWorker(ctx, project.ID, "syntax", "syntax", sharedclient.WorkerPublicationRequest{Module: syntax.Module, Hostname: syntax.Hostname, CompatibilityDate: openapi_types.Date{Time: time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)}})
 	if err == nil || clientFailed.Id != failed.Id {

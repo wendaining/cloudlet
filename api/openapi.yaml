@@ -244,6 +244,76 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/webhook:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: {type: string}
+    put:
+      operationId: setProjectWebhook
+      description: 所有者配置允许的 HTTPS 地址。替换订阅会轮换密钥并删除原投递记录。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint]
+              properties:
+                endpoint: {type: string}
+      responses:
+        '200':
+          description: 当前订阅的签名密钥
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key]
+                properties:
+                  key: {type: string}
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteProjectWebhook
+      description: 所有者删除订阅及投递记录。
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: 已删除
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      operationId: listWebhookEvents
+      description: 项目成员查询最近 100 条投递记录。
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: 按时间倒序，attempts 记录各次响应码，0 表示连接失败。
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, project_id, kind, resource, summary, created_at, attempts, next_attempt]
+                  properties:
+                    id: {type: string}
+                    project_id: {type: string}
+                    kind: {type: string}
+                    resource: {type: string}
+                    summary: {type: string}
+                    created_at: {type: string, format: date-time}
+                    attempts:
+                      type: array
+                      items: {type: integer}
+                    next_attempt: {type: string, format: date-time, nullable: true}
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/capacity:
     parameters:
       - name: projectID

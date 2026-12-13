@@ -209,6 +209,7 @@ func (s *Service) recoverExitedContainer(ctx context.Context, container database
 	if (state != ActualStateExited && state != ActualStateDead) || !abnormalContainerExit(observation) {
 		return nil
 	}
+	s.notifyExit(ctx, current, currentExecution, observation)
 	budget := s.configuration.RestartBudget
 	if budget.MaxRestarts == 0 {
 		return nil
@@ -492,4 +493,10 @@ func (s *Service) exhaustRecoveryBudget(ctx context.Context, container database.
 		"attempts", decision.Used, "window_seconds", s.configuration.RestartBudget.WindowSeconds,
 		"exit_code", observation.ExitCode, "oom_killed", observation.OOMKilled)
 	return nil
+}
+
+func (s *Service) notifyExit(ctx context.Context, current database.Container, currentExecution database.ContainerExecution, observation containers.Observation) {
+	if err := s.store.NotifyContainerExit(ctx, current.ProjectID, current.ID, currentExecution.ID, observation.ExitCode, observation.OOMKilled); err != nil {
+		s.logger.Error("记录容器异常退出通知", "execution", currentExecution.ID, "error", err)
+	}
 }

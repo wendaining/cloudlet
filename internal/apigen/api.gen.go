@@ -1101,6 +1101,11 @@ type UploadStaticSiteVersionParams struct {
 	XCloudletSiteHeaders *string `json:"X-Cloudlet-Site-Headers,omitempty"`
 }
 
+// SetProjectWebhookJSONBody defines parameters for SetProjectWebhook.
+type SetProjectWebhookJSONBody struct {
+	Endpoint string `json:"endpoint"`
+}
+
 // ListWorkerDeploymentsParams defines parameters for ListWorkerDeployments.
 type ListWorkerDeploymentsParams struct {
 	Limit *WorkerDeploymentPageLimit `form:"limit,omitempty" json:"limit,omitempty"`
@@ -1176,6 +1181,9 @@ type ActivateStaticSiteVersionJSONRequestBody = StaticSiteActivationRequest
 
 // PublishStaticSiteVersionJSONRequestBody defines body for PublishStaticSiteVersion for application/json ContentType.
 type PublishStaticSiteVersionJSONRequestBody = StaticSitePublicationRequest
+
+// SetProjectWebhookJSONRequestBody defines body for SetProjectWebhook for application/json ContentType.
+type SetProjectWebhookJSONRequestBody SetProjectWebhookJSONBody
 
 // DeployWorkerJSONRequestBody defines body for DeployWorker for application/json ContentType.
 type DeployWorkerJSONRequestBody = DeployWorkerRequest
@@ -1663,6 +1671,28 @@ type ClientInterface interface {
 	//
 	// 项目所有者绑定域名并激活站点的首个就绪版本。重复相同请求返回同一发布结果。.
 	PublishStaticSiteVersion(ctx context.Context, projectID SiteProjectID, siteName SiteName, versionID string, body PublishStaticSiteVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteProjectWebhook performs a DELETE /api/v1/projects/{projectID}/webhook (the `DeleteProjectWebhook` operationId) request.
+	//
+	// 所有者删除订阅及投递记录。.
+	DeleteProjectWebhook(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListWebhookEvents performs a GET /api/v1/projects/{projectID}/webhook (the `ListWebhookEvents` operationId) request.
+	//
+	// 项目成员查询最近 100 条投递记录。.
+	ListWebhookEvents(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetProjectWebhookWithBody performs a PUT /api/v1/projects/{projectID}/webhook (the `SetProjectWebhook` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 所有者配置允许的 HTTPS 地址。替换订阅会轮换密钥并删除原投递记录。.
+	SetProjectWebhookWithBody(ctx context.Context, projectID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetProjectWebhook performs a PUT /api/v1/projects/{projectID}/webhook (the `SetProjectWebhook` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 所有者配置允许的 HTTPS 地址。替换订阅会轮换密钥并删除原投递记录。.
+	SetProjectWebhook(ctx context.Context, projectID string, body SetProjectWebhookJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetWorkerDeployment performs a GET /api/v1/projects/{projectID}/worker-deployments/{deploymentID} (the `GetWorkerDeployment` operationId) request.
 	//
@@ -2945,6 +2975,68 @@ func (c *Client) PublishStaticSiteVersionWithBody(ctx context.Context, projectID
 // 项目所有者绑定域名并激活站点的首个就绪版本。重复相同请求返回同一发布结果。.
 func (c *Client) PublishStaticSiteVersion(ctx context.Context, projectID SiteProjectID, siteName SiteName, versionID string, body PublishStaticSiteVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPublishStaticSiteVersionRequest(c.Server, projectID, siteName, versionID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteProjectWebhook performs a DELETE /api/v1/projects/{projectID}/webhook (the `DeleteProjectWebhook` operationId) request.
+//
+// 所有者删除订阅及投递记录。.
+func (c *Client) DeleteProjectWebhook(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteProjectWebhookRequest(c.Server, projectID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListWebhookEvents performs a GET /api/v1/projects/{projectID}/webhook (the `ListWebhookEvents` operationId) request.
+//
+// 项目成员查询最近 100 条投递记录。.
+func (c *Client) ListWebhookEvents(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWebhookEventsRequest(c.Server, projectID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetProjectWebhookWithBody performs a PUT /api/v1/projects/{projectID}/webhook (the `SetProjectWebhook` operationId) request,
+// with any type of body and a specified content type.
+//
+// 所有者配置允许的 HTTPS 地址。替换订阅会轮换密钥并删除原投递记录。.
+func (c *Client) SetProjectWebhookWithBody(ctx context.Context, projectID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetProjectWebhookRequestWithBody(c.Server, projectID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetProjectWebhook performs a PUT /api/v1/projects/{projectID}/webhook (the `SetProjectWebhook` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 所有者配置允许的 HTTPS 地址。替换订阅会轮换密钥并删除原投递记录。.
+func (c *Client) SetProjectWebhook(ctx context.Context, projectID string, body SetProjectWebhookJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetProjectWebhookRequest(c.Server, projectID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6172,6 +6264,121 @@ func NewPublishStaticSiteVersionRequestWithBody(server string, projectID SitePro
 	return req, nil
 }
 
+// NewDeleteProjectWebhookRequest constructs an http.Request for the DeleteProjectWebhook method
+func NewDeleteProjectWebhookRequest(server string, projectID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/webhook", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListWebhookEventsRequest constructs an http.Request for the ListWebhookEvents method
+func NewListWebhookEventsRequest(server string, projectID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/webhook", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSetProjectWebhookRequest calls the generic SetProjectWebhook builder with application/json body
+func NewSetProjectWebhookRequest(server string, projectID string, body SetProjectWebhookJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetProjectWebhookRequestWithBody(server, projectID, "application/json", bodyReader)
+}
+
+// NewSetProjectWebhookRequestWithBody constructs an http.Request for the SetProjectWebhook method, with any body, and a specified content type
+func NewSetProjectWebhookRequestWithBody(server string, projectID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/webhook", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetWorkerDeploymentRequest constructs an http.Request for the GetWorkerDeployment method
 func NewGetWorkerDeploymentRequest(server string, projectID string, deploymentID string) (*http.Request, error) {
 	var err error
@@ -7009,6 +7216,34 @@ type ClientWithResponsesInterface interface {
 	//
 	// 项目所有者绑定域名并激活站点的首个就绪版本。重复相同请求返回同一发布结果。.
 	PublishStaticSiteVersionWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, versionID string, body PublishStaticSiteVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*PublishStaticSiteVersionResponse, error)
+
+	// DeleteProjectWebhookWithResponse performs a DELETE /api/v1/projects/{projectID}/webhook (the `DeleteProjectWebhook` operationId) request.
+	//
+	// 所有者删除订阅及投递记录。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteProjectWebhookWithResponse(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*DeleteProjectWebhookResponse, error)
+
+	// ListWebhookEventsWithResponse performs a GET /api/v1/projects/{projectID}/webhook (the `ListWebhookEvents` operationId) request.
+	//
+	// 项目成员查询最近 100 条投递记录。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWebhookEventsWithResponse(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*ListWebhookEventsResponse, error)
+
+	// SetProjectWebhookWithBodyWithResponse performs a PUT /api/v1/projects/{projectID}/webhook (the `SetProjectWebhook` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 所有者配置允许的 HTTPS 地址。替换订阅会轮换密钥并删除原投递记录。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SetProjectWebhookWithBodyWithResponse(ctx context.Context, projectID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetProjectWebhookResponse, error)
+
+	// SetProjectWebhookWithResponse performs a PUT /api/v1/projects/{projectID}/webhook (the `SetProjectWebhook` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 所有者配置允许的 HTTPS 地址。替换订阅会轮换密钥并删除原投递记录。.
+	SetProjectWebhookWithResponse(ctx context.Context, projectID string, body SetProjectWebhookJSONRequestBody, reqEditors ...RequestEditorFn) (*SetProjectWebhookResponse, error)
 
 	// GetWorkerDeploymentWithResponse performs a GET /api/v1/projects/{projectID}/worker-deployments/{deploymentID} (the `GetWorkerDeployment` operationId) request.
 	//
@@ -11553,6 +11788,165 @@ func (r PublishStaticSiteVersionResponse) ContentType() string {
 	return ""
 }
 
+type DeleteProjectWebhookResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteProjectWebhookResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteProjectWebhookResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteProjectWebhookResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteProjectWebhookResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteProjectWebhookResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListWebhookEventsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]struct {
+		Attempts    []int     `json:"attempts"`
+		CreatedAt   time.Time `json:"created_at"`
+		Id          string    `json:"id"`
+		Kind        string    `json:"kind"`
+		NextAttempt time.Time `json:"next_attempt"`
+		ProjectId   string    `json:"project_id"`
+		Resource    string    `json:"resource"`
+		Summary     string    `json:"summary"`
+	}
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWebhookEventsResponse) GetJSON200() *[]struct {
+	Attempts    []int     `json:"attempts"`
+	CreatedAt   time.Time `json:"created_at"`
+	Id          string    `json:"id"`
+	Kind        string    `json:"kind"`
+	NextAttempt time.Time `json:"next_attempt"`
+	ProjectId   string    `json:"project_id"`
+	Resource    string    `json:"resource"`
+	Summary     string    `json:"summary"`
+} {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListWebhookEventsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWebhookEventsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWebhookEventsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWebhookEventsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWebhookEventsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SetProjectWebhookResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Key string `json:"key"`
+	}
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetProjectWebhookResponse) GetJSON200() *struct {
+	Key string `json:"key"`
+} {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r SetProjectWebhookResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SetProjectWebhookResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetProjectWebhookResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetProjectWebhookResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetProjectWebhookResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetWorkerDeploymentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -13042,6 +13436,58 @@ func (c *ClientWithResponses) PublishStaticSiteVersionWithResponse(ctx context.C
 		return nil, err
 	}
 	return ParsePublishStaticSiteVersionResponse(rsp)
+}
+
+// DeleteProjectWebhookWithResponse performs a DELETE /api/v1/projects/{projectID}/webhook (the `DeleteProjectWebhook` operationId) request.
+//
+// 所有者删除订阅及投递记录。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteProjectWebhookWithResponse(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*DeleteProjectWebhookResponse, error) {
+	rsp, err := c.DeleteProjectWebhook(ctx, projectID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteProjectWebhookResponse(rsp)
+}
+
+// ListWebhookEventsWithResponse performs a GET /api/v1/projects/{projectID}/webhook (the `ListWebhookEvents` operationId) request.
+//
+// 项目成员查询最近 100 条投递记录。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWebhookEventsWithResponse(ctx context.Context, projectID string, reqEditors ...RequestEditorFn) (*ListWebhookEventsResponse, error) {
+	rsp, err := c.ListWebhookEvents(ctx, projectID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWebhookEventsResponse(rsp)
+}
+
+// SetProjectWebhookWithBodyWithResponse performs a PUT /api/v1/projects/{projectID}/webhook (the `SetProjectWebhook` operationId) request,
+// with any type of body and a specified content type.
+//
+// 所有者配置允许的 HTTPS 地址。替换订阅会轮换密钥并删除原投递记录。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SetProjectWebhookWithBodyWithResponse(ctx context.Context, projectID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetProjectWebhookResponse, error) {
+	rsp, err := c.SetProjectWebhookWithBody(ctx, projectID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetProjectWebhookResponse(rsp)
+}
+
+// SetProjectWebhookWithResponse performs a PUT /api/v1/projects/{projectID}/webhook (the `SetProjectWebhook` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 所有者配置允许的 HTTPS 地址。替换订阅会轮换密钥并删除原投递记录。.
+func (c *ClientWithResponses) SetProjectWebhookWithResponse(ctx context.Context, projectID string, body SetProjectWebhookJSONRequestBody, reqEditors ...RequestEditorFn) (*SetProjectWebhookResponse, error) {
+	rsp, err := c.SetProjectWebhook(ctx, projectID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetProjectWebhookResponse(rsp)
 }
 
 // GetWorkerDeploymentWithResponse performs a GET /api/v1/projects/{projectID}/worker-deployments/{deploymentID} (the `GetWorkerDeployment` operationId) request.
@@ -16773,6 +17219,112 @@ func ParsePublishStaticSiteVersionResponse(rsp *http.Response) (*PublishStaticSi
 	return response, nil
 }
 
+// ParseDeleteProjectWebhookResponse parses an HTTP response from a DeleteProjectWebhookWithResponse call
+func ParseDeleteProjectWebhookResponse(rsp *http.Response) (*DeleteProjectWebhookResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteProjectWebhookResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListWebhookEventsResponse parses an HTTP response from a ListWebhookEventsWithResponse call
+func ParseListWebhookEventsResponse(rsp *http.Response) (*ListWebhookEventsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWebhookEventsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []struct {
+			Attempts    []int     `json:"attempts"`
+			CreatedAt   time.Time `json:"created_at"`
+			Id          string    `json:"id"`
+			Kind        string    `json:"kind"`
+			NextAttempt time.Time `json:"next_attempt"`
+			ProjectId   string    `json:"project_id"`
+			Resource    string    `json:"resource"`
+			Summary     string    `json:"summary"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSetProjectWebhookResponse parses an HTTP response from a SetProjectWebhookWithResponse call
+func ParseSetProjectWebhookResponse(rsp *http.Response) (*SetProjectWebhookResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetProjectWebhookResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Key string `json:"key"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetWorkerDeploymentResponse parses an HTTP response from a GetWorkerDeploymentWithResponse call
 func ParseGetWorkerDeploymentResponse(rsp *http.Response) (*GetWorkerDeploymentResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -17359,6 +17911,15 @@ type ServerInterface interface {
 
 	// (POST /api/v1/projects/{projectID}/sites/{siteName}/versions/{versionID}/publish)
 	PublishStaticSiteVersion(c *gin.Context, projectID SiteProjectID, siteName SiteName, versionID string)
+
+	// (DELETE /api/v1/projects/{projectID}/webhook)
+	DeleteProjectWebhook(c *gin.Context, projectID string)
+
+	// (GET /api/v1/projects/{projectID}/webhook)
+	ListWebhookEvents(c *gin.Context, projectID string)
+
+	// (PUT /api/v1/projects/{projectID}/webhook)
+	SetProjectWebhook(c *gin.Context, projectID string)
 
 	// (GET /api/v1/projects/{projectID}/worker-deployments/{deploymentID})
 	GetWorkerDeployment(c *gin.Context, projectID string, deploymentID string)
@@ -19692,6 +20253,81 @@ func (siw *ServerInterfaceWrapper) PublishStaticSiteVersion(c *gin.Context) {
 	siw.Handler.PublishStaticSiteVersion(c, projectID, siteName, versionID)
 }
 
+// DeleteProjectWebhook operation middleware
+func (siw *ServerInterfaceWrapper) DeleteProjectWebhook(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteProjectWebhook(c, projectID)
+}
+
+// ListWebhookEvents operation middleware
+func (siw *ServerInterfaceWrapper) ListWebhookEvents(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWebhookEvents(c, projectID)
+}
+
+// SetProjectWebhook operation middleware
+func (siw *ServerInterfaceWrapper) SetProjectWebhook(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetProjectWebhook(c, projectID)
+}
+
 // GetWorkerDeployment operation middleware
 func (siw *ServerInterfaceWrapper) GetWorkerDeployment(c *gin.Context) {
 
@@ -19925,6 +20561,9 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/operations/:operationID/cancel", wrapper.CancelContainerStart)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID", wrapper.GetProject)
 	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID", wrapper.RenameProject)
+	router.DELETE(options.BaseURL+"/api/v1/projects/:projectID/webhook", wrapper.DeleteProjectWebhook)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/webhook", wrapper.ListWebhookEvents)
+	router.PUT(options.BaseURL+"/api/v1/projects/:projectID/webhook", wrapper.SetProjectWebhook)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/capacity", wrapper.GetProjectCapacity)
 	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID/capacity", wrapper.UpdateProjectCapacity)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/members", wrapper.ListProjectMembers)
