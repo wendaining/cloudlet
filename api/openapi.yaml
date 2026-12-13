@@ -1291,6 +1291,29 @@ paths:
         required: true
         schema:
           type: string
+    get:
+      operationId: listWorkerDeployments
+      description: 按创建时间和版本标识降序分页列出 Worker 的不可变版本，并返回当前活动版本标识。项目成员可以调用。
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/WorkerDeploymentPageLimit'
+        - $ref: '#/components/parameters/WorkerDeploymentPageCursor'
+      responses:
+        default:
+          $ref: '#/components/responses/Error'
+        '200':
+          description: Worker 部署历史
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerDeploymentPage'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
     post:
       operationId: deployWorker
       description: 发布首个无状态 Worker 版本并激活域名，或通过 stage 准备后续版本。所有者和开发者可以调用。同一幂等键复用操作。
@@ -2292,6 +2315,22 @@ components:
         type: string
         minLength: 1
         maxLength: 63
+    WorkerDeploymentPageLimit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    WorkerDeploymentPageCursor:
+      name: cursor
+      in: query
+      description: 同一个列表接口上一页返回的 next_cursor。首次查询时省略。
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 32
     SiteProjectID:
       name: projectID
       in: path
@@ -3453,6 +3492,85 @@ components:
         created_at:
           type: string
           format: date-time
+    WorkerDeploymentSummary:
+      type: object
+      required:
+        - id
+        - project_id
+        - worker_id
+        - operation_id
+        - artifact_digest
+        - config_digest
+        - entry
+        - compatibility_date
+        - compatibility_flags
+        - runtime_version
+        - runtime_image
+        - hostname
+        - state
+        - cpu_millis
+        - memory_bytes
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        operation_id:
+          type: string
+          format: uuid
+        artifact_digest:
+          type: string
+        config_digest:
+          type: string
+        entry:
+          type: string
+        compatibility_date:
+          type: string
+        compatibility_flags:
+          type: array
+          items:
+            type: string
+        runtime_version:
+          type: string
+        runtime_image:
+          type: string
+        hostname:
+          type: string
+        state:
+          type: string
+        failure:
+          type: string
+          description: 版本发布失败原因。未失败的版本省略。
+        cpu_millis:
+          type: integer
+          format: int64
+        memory_bytes:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+    WorkerDeploymentPage:
+      type: object
+      required: [ deployments ]
+      properties:
+        deployments:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkerDeploymentSummary'
+        active_deployment_id:
+          type: string
+          format: uuid
+          description: Worker 当前活动版本标识。尚无活动版本时省略。
+        next_cursor:
+          type: string
+          description: 有更多结果时返回，用于请求下一页。
     PostgresBindingCredentialRotation:
       type: object
       additionalProperties: false
