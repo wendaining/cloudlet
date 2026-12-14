@@ -169,6 +169,30 @@ func (e WaitForBrowserPageRequestCondition) Valid() bool {
 	}
 }
 
+// Defines values for WorkerDurableObjectNamespaceMigrationStatus.
+const (
+	Active    WorkerDurableObjectNamespaceMigrationStatus = "active"
+	Migrating WorkerDurableObjectNamespaceMigrationStatus = "migrating"
+	Stale     WorkerDurableObjectNamespaceMigrationStatus = "stale"
+	Unowned   WorkerDurableObjectNamespaceMigrationStatus = "unowned"
+)
+
+// Valid indicates whether the value is a known member of the WorkerDurableObjectNamespaceMigrationStatus enum.
+func (e WorkerDurableObjectNamespaceMigrationStatus) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case Migrating:
+		return true
+	case Stale:
+		return true
+	case Unowned:
+		return true
+	default:
+		return false
+	}
+}
+
 // AttachBrowserArtifactRequest defines model for AttachBrowserArtifactRequest.
 type AttachBrowserArtifactRequest struct {
 	ArtifactId   openapi_types.UUID                       `json:"artifact_id"`
@@ -928,6 +952,38 @@ type WorkerDurableObjectBinding struct {
 
 	// Stage 现有 Worker 的候选版本使用 true，域名须与活动版本相同。候选版本就绪后需显式激活。
 	Stage *bool `json:"stage,omitempty"`
+}
+
+// WorkerDurableObjectNamespace defines model for WorkerDurableObjectNamespace.
+type WorkerDurableObjectNamespace struct {
+	// ClassName 声明该命名空间的 Durable Object 类名。
+	ClassName string `json:"class_name"`
+
+	// Id 由项目、Worker 名与类名稳定推导的命名空间标识，跨代码版本保持不变。
+	Id openapi_types.UUID `json:"id"`
+
+	// MigrationStatus unowned 表示没有执行持有存储；migrating 表示候选执行已声明所有权但尚未成为活动版本； active 表示活动版本正在持有存储；stale 表示所有者执行已停止或其版本不再服务。
+	MigrationStatus WorkerDurableObjectNamespaceMigrationStatus `json:"migration_status"`
+
+	// OwnerDeploymentId 所有者执行所属的 Worker 版本标识。没有所有者时为空。
+	OwnerDeploymentId *openapi_types.UUID `json:"owner_deployment_id,omitempty"`
+
+	// OwnerExecutionId 当前持有持久存储写入权限的执行标识。没有所有者时为空。
+	OwnerExecutionId *openapi_types.UUID `json:"owner_execution_id,omitempty"`
+
+	// OwnerGeneration 所有者执行的代号。没有所有者时为空。
+	OwnerGeneration *int64             `json:"owner_generation,omitempty"`
+	ProjectId       openapi_types.UUID `json:"project_id"`
+	WorkerId        openapi_types.UUID `json:"worker_id"`
+}
+
+// WorkerDurableObjectNamespaceMigrationStatus unowned 表示没有执行持有存储；migrating 表示候选执行已声明所有权但尚未成为活动版本； active 表示活动版本正在持有存储；stale 表示所有者执行已停止或其版本不再服务。
+type WorkerDurableObjectNamespaceMigrationStatus string
+
+// WorkerDurableObjectNamespaceList defines model for WorkerDurableObjectNamespaceList.
+type WorkerDurableObjectNamespaceList struct {
+	// Namespaces 按类名与标识排序的命名空间状态。未绑定 Durable Object 的 Worker 返回空数组。
+	Namespaces []WorkerDurableObjectNamespace `json:"namespaces"`
 }
 
 // WorkerExecutionExit defines model for WorkerExecutionExit.
@@ -1720,6 +1776,11 @@ type ClientInterface interface {
 	//
 	// 发布首个无状态 Worker 版本并激活域名，或通过 stage 准备后续版本。所有者和开发者可以调用。同一幂等键复用操作。.
 	DeployWorker(ctx context.Context, projectID string, name string, params *DeployWorkerParams, body DeployWorkerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListWorkerDurableObjectNamespaces performs a GET /api/v1/projects/{projectID}/workers/{name}/durable-object-namespaces (the `ListWorkerDurableObjectNamespaces` operationId) request.
+	//
+	// 项目成员查询 Worker 的 Durable Object 命名空间、当前执行所有者与迁移状态。命名空间标识由项目、Worker 与类名稳定推导，跨代码版本保持不变。.
+	ListWorkerDurableObjectNamespaces(ctx context.Context, projectID string, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetVersion performs a GET /api/v1/version (the `GetVersion` operationId) request.
 	GetVersion(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3114,6 +3175,21 @@ func (c *Client) DeployWorkerWithBody(ctx context.Context, projectID string, nam
 // 发布首个无状态 Worker 版本并激活域名，或通过 stage 准备后续版本。所有者和开发者可以调用。同一幂等键复用操作。.
 func (c *Client) DeployWorker(ctx context.Context, projectID string, name string, params *DeployWorkerParams, body DeployWorkerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeployWorkerRequest(c.Server, projectID, name, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListWorkerDurableObjectNamespaces performs a GET /api/v1/projects/{projectID}/workers/{name}/durable-object-namespaces (the `ListWorkerDurableObjectNamespaces` operationId) request.
+//
+// 项目成员查询 Worker 的 Durable Object 命名空间、当前执行所有者与迁移状态。命名空间标识由项目、Worker 与类名稳定推导，跨代码版本保持不变。.
+func (c *Client) ListWorkerDurableObjectNamespaces(ctx context.Context, projectID string, name string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkerDurableObjectNamespacesRequest(c.Server, projectID, name)
 	if err != nil {
 		return nil, err
 	}
@@ -6608,6 +6684,47 @@ func NewDeployWorkerRequestWithBody(server string, projectID string, name string
 	return req, nil
 }
 
+// NewListWorkerDurableObjectNamespacesRequest constructs an http.Request for the ListWorkerDurableObjectNamespaces method
+func NewListWorkerDurableObjectNamespacesRequest(server string, projectID string, name string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/workers/%s/durable-object-namespaces", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetVersionRequest constructs an http.Request for the GetVersion method
 func NewGetVersionRequest(server string) (*http.Request, error) {
 	var err error
@@ -7279,6 +7396,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// 发布首个无状态 Worker 版本并激活域名，或通过 stage 准备后续版本。所有者和开发者可以调用。同一幂等键复用操作。.
 	DeployWorkerWithResponse(ctx context.Context, projectID string, name string, params *DeployWorkerParams, body DeployWorkerJSONRequestBody, reqEditors ...RequestEditorFn) (*DeployWorkerResponse, error)
+
+	// ListWorkerDurableObjectNamespacesWithResponse performs a GET /api/v1/projects/{projectID}/workers/{name}/durable-object-namespaces (the `ListWorkerDurableObjectNamespaces` operationId) request.
+	//
+	// 项目成员查询 Worker 的 Durable Object 命名空间、当前执行所有者与迁移状态。命名空间标识由项目、Worker 与类名稳定推导，跨代码版本保持不变。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWorkerDurableObjectNamespacesWithResponse(ctx context.Context, projectID string, name string, reqEditors ...RequestEditorFn) (*ListWorkerDurableObjectNamespacesResponse, error)
 
 	// GetVersionWithResponse performs a GET /api/v1/version (the `GetVersion` operationId) request.
 	//
@@ -12342,6 +12466,75 @@ func (r DeployWorkerResponse) ContentType() string {
 	return ""
 }
 
+type ListWorkerDurableObjectNamespacesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkerDurableObjectNamespaceList
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkerDurableObjectNamespacesResponse) GetJSON200() *WorkerDurableObjectNamespaceList {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListWorkerDurableObjectNamespacesResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListWorkerDurableObjectNamespacesResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListWorkerDurableObjectNamespacesResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListWorkerDurableObjectNamespacesResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkerDurableObjectNamespacesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkerDurableObjectNamespacesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkerDurableObjectNamespacesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkerDurableObjectNamespacesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetVersionResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -13553,6 +13746,19 @@ func (c *ClientWithResponses) DeployWorkerWithResponse(ctx context.Context, proj
 		return nil, err
 	}
 	return ParseDeployWorkerResponse(rsp)
+}
+
+// ListWorkerDurableObjectNamespacesWithResponse performs a GET /api/v1/projects/{projectID}/workers/{name}/durable-object-namespaces (the `ListWorkerDurableObjectNamespaces` operationId) request.
+//
+// 项目成员查询 Worker 的 Durable Object 命名空间、当前执行所有者与迁移状态。命名空间标识由项目、Worker 与类名稳定推导，跨代码版本保持不变。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWorkerDurableObjectNamespacesWithResponse(ctx context.Context, projectID string, name string, reqEditors ...RequestEditorFn) (*ListWorkerDurableObjectNamespacesResponse, error) {
+	rsp, err := c.ListWorkerDurableObjectNamespaces(ctx, projectID, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkerDurableObjectNamespacesResponse(rsp)
 }
 
 // GetVersionWithResponse performs a GET /api/v1/version (the `GetVersion` operationId) request.
@@ -17684,6 +17890,60 @@ func ParseDeployWorkerResponse(rsp *http.Response) (*DeployWorkerResponse, error
 	return response, nil
 }
 
+// ParseListWorkerDurableObjectNamespacesResponse parses an HTTP response from a ListWorkerDurableObjectNamespacesWithResponse call
+func ParseListWorkerDurableObjectNamespacesResponse(rsp *http.Response) (*ListWorkerDurableObjectNamespacesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkerDurableObjectNamespacesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkerDurableObjectNamespaceList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetVersionResponse parses an HTTP response from a GetVersionWithResponse call
 func ParseGetVersionResponse(rsp *http.Response) (*GetVersionResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -17932,6 +18192,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/projects/{projectID}/workers/{name}/deployments)
 	DeployWorker(c *gin.Context, projectID string, name string, params DeployWorkerParams)
+
+	// (GET /api/v1/projects/{projectID}/workers/{name}/durable-object-namespaces)
+	ListWorkerDurableObjectNamespaces(c *gin.Context, projectID string, name string)
 
 	// (GET /api/v1/version)
 	GetVersion(c *gin.Context)
@@ -20510,6 +20773,40 @@ func (siw *ServerInterfaceWrapper) DeployWorker(c *gin.Context) {
 	siw.Handler.DeployWorker(c, projectID, name, params)
 }
 
+// ListWorkerDurableObjectNamespaces operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkerDurableObjectNamespaces(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", c.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter name: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWorkerDurableObjectNamespaces(c, projectID, name)
+}
+
 // GetVersion operation middleware
 func (siw *ServerInterfaceWrapper) GetVersion(c *gin.Context) {
 
@@ -20605,6 +20902,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/secrets/:name/versions/:version/value", wrapper.GetProjectSecretValue)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/workers/:name/deployments", wrapper.ListWorkerDeployments)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/workers/:name/deployments", wrapper.DeployWorker)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/workers/:name/durable-object-namespaces", wrapper.ListWorkerDurableObjectNamespaces)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID", wrapper.GetWorkerDeployment)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/containers", wrapper.CreateContainer)
 	router.DELETE(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID", wrapper.DeleteContainer)

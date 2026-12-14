@@ -79,6 +79,12 @@ GET /api/v1/projects/{projectID}/workers/{name}/deployments?limit=50&cursor=...
 
 首次发布可声明 SQLite Durable Object 类与绑定。持久卷只授予一个执行写入权限，原容器重启后继续使用原卷。带持久状态的版本升级由 #51 交付，交接时须确认原执行停止后才授予新执行写入权限。
 
+```text
+GET /api/v1/projects/{projectID}/workers/{name}/durable-object-namespaces
+```
+
+返回该 Worker 的 Durable Object 命名空间、当前执行所有者与迁移状态。命名空间标识由项目、Worker 名与类名稳定推导，跨代码版本保持不变。`migration_status` 取值：`unowned` 表示没有执行持有存储，`migrating` 表示候选执行已声明所有权但尚未成为活动版本，`active` 表示活动版本持有存储，`stale` 表示所有者执行已停止或其版本不再服务。未绑定 Durable Object 的 Worker 返回空数组；非项目成员与未知 Worker 返回 404。
+
 ## 验收
 
 运行 `make dev`，使用项目所有者或 developer 会话发送上述发布请求。然后通过 Gateway 访问所声明的域名，核对 Worker 正文。读取 `Location`，比较上传模块的 SHA-256 与 `artifact_digest`，并用 Docker inspect 核对容器标识、归属标签和资源限制。用另一项目会话查询同一版本，确认返回 404。

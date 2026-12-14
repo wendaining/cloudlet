@@ -797,6 +797,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/workers/{name}/durable-object-namespaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** @description 项目成员查询 Worker 的 Durable Object 命名空间、当前执行所有者与迁移状态。命名空间标识由项目、Worker 与类名稳定推导，跨代码版本保持不变。 */
+        get: operations["listWorkerDurableObjectNamespaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/worker-deployments/{deploymentID}": {
         parameters: {
             query?: never;
@@ -1601,6 +1621,43 @@ export interface components {
              * @default false
              */
             stage: boolean;
+        };
+        WorkerDurableObjectNamespaceList: {
+            /** @description 按类名与标识排序的命名空间状态。未绑定 Durable Object 的 Worker 返回空数组。 */
+            namespaces: components["schemas"]["WorkerDurableObjectNamespace"][];
+        };
+        WorkerDurableObjectNamespace: {
+            /**
+             * Format: uuid
+             * @description 由项目、Worker 名与类名稳定推导的命名空间标识，跨代码版本保持不变。
+             */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            worker_id: string;
+            /** @description 声明该命名空间的 Durable Object 类名。 */
+            class_name: string;
+            /**
+             * Format: uuid
+             * @description 当前持有持久存储写入权限的执行标识。没有所有者时为空。
+             */
+            owner_execution_id?: string | null;
+            /**
+             * Format: uuid
+             * @description 所有者执行所属的 Worker 版本标识。没有所有者时为空。
+             */
+            owner_deployment_id?: string | null;
+            /**
+             * Format: int64
+             * @description 所有者执行的代号。没有所有者时为空。
+             */
+            owner_generation?: number | null;
+            /**
+             * @description unowned 表示没有执行持有存储；migrating 表示候选执行已声明所有权但尚未成为活动版本； active 表示活动版本正在持有存储；stale 表示所有者执行已停止或其版本不再服务。
+             * @enum {string}
+             */
+            migration_status: "unowned" | "migrating" | "active" | "stale";
         };
         WorkerSecretBinding: {
             /** @description 注入运行时的环境变量名称，须与同次部署的 environment 名称不重复。 */
@@ -3501,6 +3558,33 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkerDurableObjectNamespaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Worker 的 Durable Object 命名空间状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerDurableObjectNamespaceList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             503: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };

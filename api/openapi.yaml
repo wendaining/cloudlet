@@ -1491,6 +1491,38 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/workers/{name}/durable-object-namespaces:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: listWorkerDurableObjectNamespaces
+      description: 项目成员查询 Worker 的 Durable Object 命名空间、当前执行所有者与迁移状态。命名空间标识由项目、Worker 与类名稳定推导，跨代码版本保持不变。
+      security:
+        - SessionCookie: []
+      responses:
+        default:
+          $ref: '#/components/responses/Error'
+        '200':
+          description: Worker 的 Durable Object 命名空间状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerDurableObjectNamespaceList'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/worker-deployments/{deploymentID}:
     parameters:
       - name: projectID
@@ -3455,6 +3487,55 @@ components:
           type: boolean
           default: false
           description: 现有 Worker 的候选版本使用 true，域名须与活动版本相同。候选版本就绪后需显式激活。
+    WorkerDurableObjectNamespaceList:
+      type: object
+      additionalProperties: false
+      required: [namespaces]
+      properties:
+        namespaces:
+          type: array
+          description: 按类名与标识排序的命名空间状态。未绑定 Durable Object 的 Worker 返回空数组。
+          items:
+            $ref: "#/components/schemas/WorkerDurableObjectNamespace"
+    WorkerDurableObjectNamespace:
+      type: object
+      additionalProperties: false
+      required: [id, project_id, worker_id, class_name, migration_status]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 由项目、Worker 名与类名稳定推导的命名空间标识，跨代码版本保持不变。
+        project_id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        class_name:
+          type: string
+          description: 声明该命名空间的 Durable Object 类名。
+        owner_execution_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: 当前持有持久存储写入权限的执行标识。没有所有者时为空。
+        owner_deployment_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: 所有者执行所属的 Worker 版本标识。没有所有者时为空。
+        owner_generation:
+          type: integer
+          format: int64
+          nullable: true
+          description: 所有者执行的代号。没有所有者时为空。
+        migration_status:
+          type: string
+          enum: [unowned, migrating, active, stale]
+          description: >-
+            unowned 表示没有执行持有存储；migrating 表示候选执行已声明所有权但尚未成为活动版本；
+            active 表示活动版本正在持有存储；stale 表示所有者执行已停止或其版本不再服务。
     WorkerSecretBinding:
       type: object
       additionalProperties: false

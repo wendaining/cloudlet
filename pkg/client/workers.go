@@ -10,6 +10,8 @@ import (
 
 type WorkerPublicationRequest = apigen.DeployWorkerRequest
 type WorkerDeployment = apigen.WorkerDeployment
+type WorkerDurableObjectNamespace = apigen.WorkerDurableObjectNamespace
+type WorkerDurableObjectNamespaceList = apigen.WorkerDurableObjectNamespaceList
 
 func (c *Client) workerAPI() (*apigen.ClientWithResponses, error) {
 	transport := *c.apiHTTP
@@ -42,6 +44,19 @@ func (c *Client) PublishWorker(ctx context.Context, projectID, name, key string,
 		}
 	}
 	return WorkerDeployment{}, responseError("publish Worker", response.StatusCode(), response.JSON400, response.JSON401, response.JSON403, response.JSON404, response.JSON409, response.JSON500, response.JSON503, response.JSONDefault)
+}
+
+// ListWorkerDurableObjectNamespaces returns a Worker's namespaces with their
+// current execution owner and migration status.
+func (c *Client) ListWorkerDurableObjectNamespaces(ctx context.Context, projectID, name string) (WorkerDurableObjectNamespaceList, error) {
+	response, err := c.api.ListWorkerDurableObjectNamespacesWithResponse(ctx, projectID, name)
+	if err != nil {
+		return WorkerDurableObjectNamespaceList{}, fmt.Errorf("list Worker %q Durable Object namespaces in project %s: %w", name, projectID, err)
+	}
+	if response.JSON200 != nil {
+		return *response.JSON200, nil
+	}
+	return WorkerDurableObjectNamespaceList{}, responseError("list Worker Durable Object namespaces", response.StatusCode(), response.JSON401, response.JSON404, response.JSON503, response.JSONDefault)
 }
 
 func (c *Client) GetWorkerDeployment(ctx context.Context, projectID, deploymentID string) (WorkerDeployment, error) {
