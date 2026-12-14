@@ -157,6 +157,27 @@ export interface paths {
         patch: operations["renameProject"];
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 项目成员查询最近 100 条投递记录。 */
+        get: operations["listWebhookEvents"];
+        /** @description 所有者配置允许的 HTTPS 地址。替换订阅会轮换密钥并删除原投递记录。 */
+        put: operations["setProjectWebhook"];
+        post?: never;
+        /** @description 所有者删除订阅及投递记录。 */
+        delete: operations["deleteProjectWebhook"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/capacity": {
         parameters: {
             query?: never;
@@ -765,7 +786,8 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /** @description 按创建时间和版本标识降序分页列出 Worker 的不可变版本，并返回当前活动版本标识。项目成员可以调用。 */
+        get: operations["listWorkerDeployments"];
         put?: never;
         /** @description 发布首个无状态 Worker 版本并激活域名，或通过 stage 准备后续版本。所有者和开发者可以调用。同一幂等键复用操作。 */
         post: operations["deployWorker"];
@@ -1697,6 +1719,43 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        WorkerDeploymentSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            worker_id: string;
+            /** Format: uuid */
+            operation_id: string;
+            artifact_digest: string;
+            config_digest: string;
+            entry: string;
+            compatibility_date: string;
+            compatibility_flags: string[];
+            runtime_version: string;
+            runtime_image: string;
+            hostname: string;
+            state: string;
+            /** @description 版本发布失败原因。未失败的版本省略。 */
+            failure?: string;
+            /** Format: int64 */
+            cpu_millis: number;
+            /** Format: int64 */
+            memory_bytes: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        WorkerDeploymentPage: {
+            deployments: components["schemas"]["WorkerDeploymentSummary"][];
+            /**
+             * Format: uuid
+             * @description Worker 当前活动版本标识。尚无活动版本时省略。
+             */
+            active_deployment_id?: string;
+            /** @description 有更多结果时返回，用于请求下一页。 */
+            next_cursor?: string;
+        };
         PostgresBindingCredentialRotation: {
             /** Format: uuid */
             expected_secret_version_id: string;
@@ -2100,6 +2159,9 @@ export interface components {
         StaticSitePageLimit: number;
         /** @description 同一个列表接口上一页返回的 next_cursor。首次查询时省略。 */
         StaticSitePageCursor: string;
+        WorkerDeploymentPageLimit: number;
+        /** @description 同一个列表接口上一页返回的 next_cursor。首次查询时省略。 */
+        WorkerDeploymentPageCursor: string;
         SiteProjectID: string;
         SiteName: string;
     };
@@ -2380,6 +2442,92 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWebhookEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按时间倒序，attempts 记录各次响应码，0 表示连接失败。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        project_id: string;
+                        kind: string;
+                        resource: string;
+                        summary: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        attempts: number[];
+                        /** Format: date-time */
+                        next_attempt: string | null;
+                    }[];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setProjectWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    endpoint: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 当前订阅的签名密钥 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        key: string;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteProjectWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             default: components["responses"]["Error"];
         };
     };
@@ -3468,6 +3616,37 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkerDeployments: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["WorkerDeploymentPageLimit"];
+                /** @description 同一个列表接口上一页返回的 next_cursor。首次查询时省略。 */
+                cursor?: components["parameters"]["WorkerDeploymentPageCursor"];
+            };
+            header?: never;
+            path: {
+                projectID: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Worker 部署历史 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerDeploymentPage"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
             404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };

@@ -30,46 +30,7 @@ func TestProjectCapacityQuery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 
-	data, err := os.ReadFile(filepath.Join("..", "..", "configs", "images.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var images struct {
-		Postgres string `json:"postgres"`
-	}
-	if err := json.Unmarshal(data, &images); err != nil {
-		t.Fatal(err)
-	}
-	container, err := postgres.Run(ctx, images.Postgres,
-		postgres.WithDatabase("cloudlet"), postgres.WithUsername("cloudlet"),
-		postgres.WithPassword("capacity-api-integration-password"),
-		testcontainers.WithCmd("postgres"), postgres.BasicWaitStrategies())
-	if container != nil {
-		t.Cleanup(func() {
-			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), time.Minute)
-			defer cleanupCancel()
-			if err := container.Terminate(cleanupCtx); err != nil {
-				t.Error(err)
-			}
-		})
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	connection, err := container.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		t.Fatal(err)
-	}
-	store, err := database.Open(ctx, connection)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.SQL.Close() })
-	for range 2 {
-		if err := store.Migrate(ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
+	store := newProjectTestStore(t, ctx)
 
 	const ownerEmail = "capacity-owner@cloudlet.local"
 	const viewerEmail = "capacity-viewer@cloudlet.local"
@@ -239,4 +200,50 @@ func requestJSON(t *testing.T, client *http.Client, method, endpoint string, bod
 			t.Fatal(err)
 		}
 	}
+}
+
+func newProjectTestStore(t *testing.T, ctx context.Context) *database.Store {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "configs", "images.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var images struct {
+		Postgres string `json:"postgres"`
+	}
+	if err := json.Unmarshal(data, &images); err != nil {
+		t.Fatal(err)
+	}
+	container, err := postgres.Run(ctx, images.Postgres,
+		postgres.WithDatabase("cloudlet"), postgres.WithUsername("cloudlet"),
+		postgres.WithPassword("capacity-api-integration-password"),
+		testcontainers.WithCmd("postgres"), postgres.BasicWaitStrategies())
+	if container != nil {
+		t.Cleanup(func() {
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cleanupCancel()
+			if err := container.Terminate(cleanupCtx); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := database.Open(ctx, connection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.SQL.Close() })
+	for range 2 {
+		if err := store.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return store
 }

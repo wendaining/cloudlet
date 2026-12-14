@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/wendaining/cloudlet/internal/webhook"
 )
 
 type Route struct {
@@ -29,6 +31,7 @@ type Config struct {
 	Instance               string            `json:"instance,omitempty"`
 	PublicOrigin           string            `json:"public_origin,omitempty"`
 	SecretKey              []byte            `json:"-"`
+	WebhookEndpoints       string            `json:"-"`
 	BrowserImage           string            `json:"-"`
 	BrowserSeccomp         string            `json:"-"`
 	BrowserSessionLifetime time.Duration     `json:"-"`
@@ -142,6 +145,7 @@ func Load(path string) (Config, error) {
 		return Config{}, errors.New("configuration must contain one JSON object")
 	}
 	cfg.DatabaseURL = os.Getenv("CLOUDLET_DATABASE_URL")
+	cfg.WebhookEndpoints = os.Getenv("CLOUDLET_WEBHOOK_ENDPOINTS")
 	cfg.BrowserImage = os.Getenv("CLOUDLET_BROWSER_IMAGE")
 	cfg.BrowserSeccomp = os.Getenv("CLOUDLET_BROWSER_SECCOMP")
 	if value := os.Getenv("CLOUDLET_BROWSER_SESSION_SECONDS"); value != "" {
@@ -165,6 +169,16 @@ func Load(path string) (Config, error) {
 }
 
 func (cfg Config) Validate() error {
+	if cfg.WebhookEndpoints != "" {
+		if cfg.DatabaseURL == "" || len(cfg.SecretKey) != 32 {
+			return errors.New("Webhook requires a management database and a 32-byte secret key")
+		}
+		for endpoint := range strings.SplitSeq(cfg.WebhookEndpoints, ",") {
+			if !webhook.Allowed(strings.TrimSpace(endpoint), endpoint) {
+				return errors.New("invalid HTTPS endpoint in CLOUDLET_WEBHOOK_ENDPOINTS")
+			}
+		}
+	}
 	if cfg.Workers != nil {
 		if cfg.DatabaseURL == "" || cfg.Instance == "" {
 			return errors.New("Worker runtime requires a management database and instance")

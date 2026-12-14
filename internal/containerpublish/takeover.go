@@ -56,6 +56,7 @@ func (s *Service) restoreContainer(ctx context.Context, takeover database.Contai
 	// takeover behavior of starting the original container once.
 	if existing.ID == execution.DockerContainerID && abnormalContainerExit(existing) {
 		if s.configuration.RestartBudget.MaxRestarts == 0 {
+			s.notifyExit(ctx, takeover.Container, execution, existing)
 			// Automatic recovery is disabled, but an exited container is not a
 			// valid active execution. Record the terminal failure instead of
 			// starting the crashed container in place.

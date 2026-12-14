@@ -16,6 +16,7 @@ const schema = z.object({
   CLOUDLET_DEBUG_PORT: port,
   CLOUDLET_DATABASE_URL: z.url(),
   CLOUDLET_SECRET_KEY: z.string().regex(/^[0-9a-f]{64}$/u),
+  CLOUDLET_WEBHOOK_ENDPOINTS: z.string().optional(),
   CLOUDLET_DEV_EMAIL: z.email(),
   CLOUDLET_DEV_PASSWORD: z.string().min(16),
   DOCKER_HOST: z.string().optional(),

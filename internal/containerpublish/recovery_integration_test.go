@@ -303,6 +303,9 @@ func TestContainerRecoveryBudgetExhaustion(t *testing.T) {
 	service, publicURL, stop := platform.startService(t)
 	defer stop()
 
+	if err := platform.store.DB.Exec("INSERT INTO webhook_subscriptions(project_id,endpoint) VALUES(?,?)", platform.projectID, "https://receiver.invalid").Error; err != nil {
+		t.Fatal(err)
+	}
 	const hostname = "recovery-exhaust.localhost"
 	created := platform.createCrashingContainer(t, service, "exhaust", hostname, 6, true)
 	if created.Execution.Generation != 1 {
@@ -314,6 +317,13 @@ func TestContainerRecoveryBudgetExhaustion(t *testing.T) {
 
 	attempts := waitRecoveryAttempts(t, ctx, platform.store, platform.projectID, created.Container.ID, 2, 90*time.Second)
 	failed := waitContainerState(t, ctx, platform.store, platform.projectID, created.Container.ID, "failed", 90*time.Second)
+	var notifications int
+	if err := platform.store.SQL.QueryRowContext(ctx, "SELECT count(*) FROM webhook_events WHERE kind='container.exited' AND resource=$1", created.Container.ID.String()).Scan(&notifications); err != nil {
+		t.Fatal(err)
+	}
+	if notifications != 3 {
+		t.Fatalf("exit events = %d, want 3", notifications)
+	}
 	if len(attempts) != 2 {
 		t.Fatalf("recovery attempts = %d, want 2", len(attempts))
 	}

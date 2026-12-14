@@ -63,6 +63,12 @@ GET /api/v1/projects/{projectID}/worker-deployments/{deploymentID}
 
 查询返回不可变版本、最近执行与操作结果。Go 客户端使用 `pkg/client.PublishWorker` 和 `GetWorkerDeployment` 调用相同接口。
 
+```text
+GET /api/v1/projects/{projectID}/workers/{name}/deployments?limit=50&cursor=...
+```
+
+按创建时间与版本标识倒序分页列出该 Worker 的不可变版本，并返回 `active_deployment_id` 标识当前活动版本；尚无活动版本时省略该字段。`limit` 取 1 至 100，默认 50。首次查询省略 `cursor`，后续请求使用上一页返回的 `next_cursor`；伪造、超长或格式无效的游标返回 400。项目所有成员（包括查看者）均可读取；非项目成员与未知 Worker 返回 404。响应不包含凭据明文。
+
 ### MCP 发布
 
 客户端使用当前管理会话 Cookie 连接 `/mcp`。先调用 `get_project` 确认项目可访问，再用 `publish_worker` 提交 `project_id`、`name`、`idempotency_key`、`module`、`compatibility_date` 和 `hostname`。管理 API 核查项目所有者或开发者权限。可用结果包含 `worker_id`、`deployment_id`、`operation_id` 与 `operation_outcome`，随后可用 `get_operation` 和同一项目标识查询终态。已记录版本的发布失败也会返回操作标识。重试同一发布时复用原幂等键和参数。

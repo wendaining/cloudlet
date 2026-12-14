@@ -434,6 +434,9 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 	request(owner, http.MethodPost, path, "first-publication", changed, http.StatusConflict)
 	request(owner, http.MethodPost, path, "new-version", changed, http.StatusConflict)
 	getPublic()
+	if err := store.DB.Exec("INSERT INTO webhook_subscriptions(project_id,endpoint) VALUES(?,?)", project.ID, "https://receiver.invalid").Error; err != nil {
+		t.Fatal(err)
+	}
 	syntax := valid
 	syntax.Module = "export default {"
 	syntax.Hostname = "syntax.localhost"
@@ -444,6 +447,13 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 	failedRetry := decode(request(owner, http.MethodPost, deployPath(project.ID, "syntax"), "syntax", syntax, http.StatusOK))
 	if failedRetry.Id != failed.Id || failedRetry.OperationId != failed.OperationId || failedRetry.Failure != failed.Failure {
 		t.Fatal("repeated failed publication changed its recorded result")
+	}
+	var eventCount int
+	if err := store.SQL.QueryRowContext(ctx, "SELECT count(*) FROM webhook_events WHERE kind='deployment.failed' AND resource='worker.deploy:syntax'").Scan(&eventCount); err != nil {
+		t.Fatal(err)
+	}
+	if eventCount != 1 {
+		t.Fatalf("failed deployment events = %d, want 1", eventCount)
 	}
 	clientFailed, err := shared.PublishWorker(ctx, project.ID, "syntax", "syntax", sharedclient.WorkerPublicationRequest{Module: syntax.Module, Hostname: syntax.Hostname, CompatibilityDate: openapi_types.Date{Time: time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)}})
 	if err == nil || clientFailed.Id != failed.Id {
@@ -1018,6 +1028,97 @@ export default {
 		}
 		request(owner, http.MethodGet, "/api/v1/projects/"+activationProject.ID+"/resources", "", nil, http.StatusNotFound)
 		t.Logf("same-domain switch %s: version %s to %s, operation %s, old stream completed", hostname, retired.Id, active.Id, activated.Id)
+	})
+	t.Run("failed candidate keeps the active version serving", func(t *testing.T) {
+		retentionProject, err := store.CreateProject(ctx, user.ID, "Worker failed deployment retention")
+		if err != nil {
+			t.Fatal(err)
+		}
+		const hostname = "retention.localhost"
+		const activeModule = `export default { async fetch(request) { const url = new URL(request.url); return new Response("A " + request.method + " " + url.pathname + " " + await request.text()); } };`
+		activeRequest := workerpublish.Request{Module: activeModule, CompatibilityDate: valid.CompatibilityDate, Hostname: hostname}
+		active := decode(request(owner, http.MethodPost, deployPath(retentionProject.ID, "retention"), "retention-a", activeRequest, http.StatusCreated))
+		if active.State != "active" || active.OperationOutcome != "succeeded" || active.ContainerId == "" {
+			t.Fatalf("active version A: %+v", active)
+		}
+		readActive := func(method, path, body string) {
+			t.Helper()
+			req, err := http.NewRequestWithContext(ctx, method, public.URL+path, strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Host = hostname
+			response, err := owner.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			data, err := io.ReadAll(response.Body)
+			want := "A " + method + " " + path + " " + body
+			if err != nil || response.StatusCode != http.StatusOK || string(data) != want {
+				t.Fatalf("active version did not serve %s %s: status=%d body=%q err=%v", method, path, response.StatusCode, data, err)
+			}
+		}
+		readActive(http.MethodPost, "/before-failure", "still-a")
+		snapshot, _, err := store.RouteSnapshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		preflightFailure := activeRequest
+		preflightFailure.Module = "export default {"
+		preflightFailure.Stage = true
+		preflight := decode(request(owner, http.MethodPost, deployPath(retentionProject.ID, "retention"), "retention-b-preflight", preflightFailure, http.StatusUnprocessableEntity))
+		if preflight.State != "failed" || preflight.OperationOutcome != "failed" || preflight.ExecutionState != "stopped" ||
+			!strings.Contains(preflight.Failure, "load") || preflight.ContainerId != "" {
+			t.Fatalf("preflight failure: %+v", preflight)
+		}
+		readActive(http.MethodPost, "/after-preflight-failure", "still-a")
+
+		readinessFailure := activeRequest
+		readinessFailure.Module = `export default { fetch() { return new Response("unhealthy", {status:503}) } };`
+		readinessFailure.Stage = true
+		readiness := decode(request(owner, http.MethodPost, deployPath(retentionProject.ID, "retention"), "retention-b-readiness", readinessFailure, http.StatusUnprocessableEntity))
+		if readiness.State != "failed" || readiness.OperationOutcome != "failed" || readiness.ExecutionState != "stopped" ||
+			!strings.Contains(readiness.Failure, "HTTP 503") || readiness.ContainerId == "" {
+			t.Fatalf("readiness failure: %+v", readiness)
+		}
+		if _, err := docker.ContainerInspect(ctx, readiness.ContainerId, client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
+			t.Fatalf("failed candidate container was not removed: %v", err)
+		}
+		readActive(http.MethodPost, "/after-readiness-failure", "still-a")
+		readActive(http.MethodGet, "/after-readiness-failure", "")
+
+		afterSnapshot, _, err := store.RouteSnapshot(ctx)
+		if err != nil || afterSnapshot != snapshot {
+			t.Fatalf("failed deployments rewrote Gateway snapshot: %d to %d, %v", snapshot, afterSnapshot, err)
+		}
+		for _, failed := range []apigen.WorkerDeployment{preflight, readiness} {
+			stored := decode(request(owner, http.MethodGet, metadataPath(retentionProject.ID, failed.Id), "", nil, http.StatusOK))
+			if stored.State != "failed" || stored.OperationOutcome != "failed" || stored.ExecutionState != "stopped" ||
+				stored.Failure == "" || stored.Failure != failed.Failure {
+				t.Fatalf("management API lost the failed deployment reason: %+v", stored)
+			}
+		}
+		measured, err := reservations.Usage(ctx, configuration.HostID, uuid.MustParse(retentionProject.ID))
+		if err != nil || measured.ProjectUsed.Instances != 1 || measured.ProjectUsed.CPUMillis != 1000 {
+			t.Fatalf("failed candidates leaked capacity: %+v %v", measured, err)
+		}
+		inspect, err := docker.ContainerInspect(ctx, active.ContainerId, client.ContainerInspectOptions{})
+		if err != nil || !inspect.Container.State.Running {
+			t.Fatalf("active version container stopped: %+v %v", inspect, err)
+		}
+		var resources apigen.ProjectResources
+		resourcesBody := request(owner, http.MethodGet, "/api/v1/projects/"+retentionProject.ID+"/resources", "", nil, http.StatusOK)
+		if err := json.Unmarshal(resourcesBody, &resources); err != nil {
+			t.Fatal(err)
+		}
+		if len(resources.Workers) != 1 || resources.Workers[0].ActiveDeploymentId == nil ||
+			*resources.Workers[0].ActiveDeploymentId != active.Id || resources.Workers[0].DesiredState != "active" ||
+			resources.Workers[0].ExecutionState != "running" || resources.Workers[0].ActualState != "running" {
+			t.Fatalf("failed candidates changed the active Worker: %+v", resources.Workers)
+		}
+		t.Logf("failed versions %s (preflight) and %s (readiness) stayed failed while version %s kept serving %s", preflight.Id, readiness.Id, active.Id, hostname)
 	})
 	t.Run("stream a Worker response and cancel through the Gateway", func(t *testing.T) {
 		module, err := os.ReadFile(filepath.Join("testdata", "streaming.mjs"))
