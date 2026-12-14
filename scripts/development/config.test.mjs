@@ -20,6 +20,7 @@ test('初始化保留已有凭据并拒绝错误配置', async t => {
   await symlink(filename, alias);
   assert.equal((await loadConfig(alias)).filename, await realpath(filename));
   assert.equal(config.databasePort, 15432);
+  assert.equal(config.serviceGatewayPort, 8082);
   assert.equal(config.env.COMPOSE_PROJECT_NAME, 'cloudlet-default');
   await writeFile(filename, first.replace('CLOUDLET_WEB_PORT=5173', 'CLOUDLET_WEB_PORT=8080'));
   await assert.rejects(loadConfig(filename), /监听端口不能重复/u);

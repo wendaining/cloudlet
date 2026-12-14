@@ -553,6 +553,9 @@ type DeployWorkerRequest struct {
 
 	// Secrets 项目凭据版本绑定。名称须与 environment 不重复，每个版本须属于同一项目；凭据值只在部署时注入运行时，查询接口只返回名称与版本标识。
 	Secrets *[]WorkerSecretBinding `json:"secrets,omitempty"`
+
+	// ServiceBindings 同项目 Worker 服务绑定。部署时解析目标 Worker 的活动版本，运行请求始终指向目标 Worker 的当前活动路由；跨项目或未活动的目标会被拒绝。
+	ServiceBindings *[]WorkerServiceBinding `json:"service_bindings,omitempty"`
 }
 
 // Environment defines model for Environment.
@@ -881,9 +884,12 @@ type WorkerDeployment struct {
 	RuntimeVersion     string               `json:"runtime_version"`
 
 	// Secrets 该版本固定绑定的项目凭据版本，仅包含名称与版本标识，不含明文。
-	Secrets  []WorkerSecretBinding `json:"secrets"`
-	State    string                `json:"state"`
-	WorkerId openapi_types.UUID    `json:"worker_id"`
+	Secrets []WorkerSecretBinding `json:"secrets"`
+
+	// ServiceBindings 该版本引用的同项目 Worker。运行请求通过 Gateway 跟随目标 Worker 的活动版本。
+	ServiceBindings []WorkerDeploymentServiceBinding `json:"service_bindings"`
+	State           string                           `json:"state"`
+	WorkerId        openapi_types.UUID               `json:"worker_id"`
 }
 
 // WorkerDeploymentPage defines model for WorkerDeploymentPage.
@@ -894,6 +900,18 @@ type WorkerDeploymentPage struct {
 
 	// NextCursor 有更多结果时返回，用于请求下一页。
 	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
+// WorkerDeploymentServiceBinding defines model for WorkerDeploymentServiceBinding.
+type WorkerDeploymentServiceBinding struct {
+	// Name Worker 代码通过 env 访问该绑定时使用的名称。
+	Name string `json:"name"`
+
+	// TargetWorkerId 被引用 Worker 的稳定标识。
+	TargetWorkerId openapi_types.UUID `json:"target_worker_id"`
+
+	// TargetWorkerName 被引用 Worker 的名称。
+	TargetWorkerName string `json:"target_worker_name"`
 }
 
 // WorkerDeploymentSummary defines model for WorkerDeploymentSummary.
@@ -984,6 +1002,15 @@ type WorkerSecretBinding struct {
 
 	// SecretVersionId 同项目中的项目凭据版本标识。部署会固定该版本，后续轮换不影响既有部署。
 	SecretVersionId openapi_types.UUID `json:"secret_version_id"`
+}
+
+// WorkerServiceBinding defines model for WorkerServiceBinding.
+type WorkerServiceBinding struct {
+	// Name 注入运行时的服务绑定名称，须与同次部署的其他绑定名称不重复。
+	Name string `json:"name"`
+
+	// TargetWorkerId 同一项目中目标 Worker 的稳定标识。
+	TargetWorkerId openapi_types.UUID `json:"target_worker_id"`
 }
 
 // BrowserProjectID defines model for BrowserProjectID.

@@ -18,6 +18,8 @@ var ErrWorkerAlreadyActive = errors.New("Worker already has an active deployment
 var ErrWorkerPublicationPending = errors.New("Worker already has a pending or ready publication")
 var ErrWorkerHostnameChanged = errors.New("Worker candidate must use the active hostname")
 var ErrWorkerDeploymentNotReady = errors.New("Worker deployment is not ready for activation")
+var ErrWorkerServiceTargetNotFound = errors.New("Worker service target does not exist in the project")
+var ErrWorkerServiceTargetUnavailable = errors.New("Worker service target is not active")
 
 type Worker struct {
 	ID                 uuid.UUID
@@ -46,7 +48,8 @@ type WorkerDeployment struct {
 	State              string
 	Failure            string
 	CreatedAt          time.Time
-	Secrets            []WorkerDeploymentSecret `gorm:"-"`
+	Secrets            []WorkerDeploymentSecret         `gorm:"-"`
+	ServiceBindings    []WorkerDeploymentServiceBinding `gorm:"-"`
 }
 
 // WorkerDeploymentCursor identifies a position in the Worker deployment order.
@@ -61,6 +64,26 @@ type WorkerDeploymentSecret struct {
 	DeploymentID    uuid.UUID `gorm:"primaryKey"`
 	Name            string    `gorm:"primaryKey"`
 	SecretVersionID uuid.UUID
+}
+
+// WorkerDeploymentServiceBinding records one authorized reference to another
+// Worker in the same project. TargetHostname is the immutable public host
+// resolved when the referencing deployment was created.
+type WorkerDeploymentServiceBinding struct {
+	ProjectID        uuid.UUID `gorm:"primaryKey"`
+	DeploymentID     uuid.UUID `gorm:"primaryKey"`
+	Name             string    `gorm:"primaryKey"`
+	TargetWorkerID   uuid.UUID
+	TargetWorkerName string
+	TargetHostname   string
+}
+
+// WorkerServiceTarget contains the active deployment and running execution of
+// a Worker referenced by a service binding.
+type WorkerServiceTarget struct {
+	Worker     Worker
+	Deployment WorkerDeployment
+	Execution  WorkerExecution
 }
 
 type WorkerExecution struct {
@@ -157,6 +180,18 @@ func (s *Store) CreateWorkerDeployment(ctx context.Context, name string, deploym
 				return fmt.Errorf("record Worker deployment %s secret bindings: %w", deployment.ID, err)
 			}
 			deployment.Secrets = bindings
+		}
+		if len(deployment.ServiceBindings) > 0 {
+			bindings := make([]WorkerDeploymentServiceBinding, len(deployment.ServiceBindings))
+			for i, binding := range deployment.ServiceBindings {
+				binding.ProjectID = deployment.ProjectID
+				binding.DeploymentID = deployment.ID
+				bindings[i] = binding
+			}
+			if err := tx.Create(&bindings).Error; err != nil {
+				return fmt.Errorf("record Worker deployment %s service bindings: %w", deployment.ID, err)
+			}
+			deployment.ServiceBindings = bindings
 		}
 		return tx.Create(&execution).Error
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -272,9 +307,53 @@ func (s *Store) WorkerDeployment(ctx context.Context, projectID, deploymentID uu
 	if err := s.DB.WithContext(ctx).Where("deployment_id = ?", deployment.ID).Order("name").Find(&deployment.Secrets).Error; err != nil {
 		return deployment, WorkerExecution{}, fmt.Errorf("read Worker deployment %s secret bindings: %w", deployment.ID, err)
 	}
+	if err := s.DB.WithContext(ctx).Where("deployment_id = ?", deployment.ID).Order("name").Find(&deployment.ServiceBindings).Error; err != nil {
+		return deployment, WorkerExecution{}, fmt.Errorf("read Worker deployment %s service bindings: %w", deployment.ID, err)
+	}
 	var execution WorkerExecution
 	err := s.DB.WithContext(ctx).Where("project_id = ? AND deployment_id = ?", projectID, deploymentID).Take(&execution).Error
 	return deployment, execution, err
+}
+
+// WorkerServiceTarget resolves one Worker reference inside its project and
+// requires an active deployment with a running execution.
+func (s *Store) WorkerServiceTarget(ctx context.Context, projectID, workerID uuid.UUID) (WorkerServiceTarget, error) {
+	if projectID == uuid.Nil || workerID == uuid.Nil {
+		return WorkerServiceTarget{}, fmt.Errorf("resolve Worker service target: project and Worker IDs are required: %w", fs.ErrInvalid)
+	}
+	var worker Worker
+	err := s.DB.WithContext(ctx).Where("project_id = ? AND id = ?", projectID, workerID).Take(&worker).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return WorkerServiceTarget{}, fmt.Errorf("%w: %s", ErrWorkerServiceTargetNotFound, workerID)
+	}
+	if err != nil {
+		return WorkerServiceTarget{}, fmt.Errorf("read Worker service target %s in project %s: %w", workerID, projectID, err)
+	}
+	if worker.ActiveDeploymentID == nil {
+		return WorkerServiceTarget{}, fmt.Errorf("%w: %s", ErrWorkerServiceTargetUnavailable, workerID)
+	}
+	var deployment WorkerDeployment
+	if err := s.DB.WithContext(ctx).
+		Where("project_id = ? AND id = ? AND state = 'active'", projectID, *worker.ActiveDeploymentID).
+		Take(&deployment).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return WorkerServiceTarget{}, fmt.Errorf("%w: %s", ErrWorkerServiceTargetUnavailable, workerID)
+		}
+		return WorkerServiceTarget{}, fmt.Errorf("read active deployment %s for Worker service target %s: %w", *worker.ActiveDeploymentID, workerID, err)
+	}
+	var execution WorkerExecution
+	if err := s.DB.WithContext(ctx).
+		Where("project_id = ? AND deployment_id = ?", projectID, deployment.ID).
+		Take(&execution).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return WorkerServiceTarget{}, fmt.Errorf("%w: %s", ErrWorkerServiceTargetUnavailable, workerID)
+		}
+		return WorkerServiceTarget{}, fmt.Errorf("read execution for Worker service target %s: %w", workerID, err)
+	}
+	if execution.State != "running" {
+		return WorkerServiceTarget{}, fmt.Errorf("%w: %s", ErrWorkerServiceTargetUnavailable, workerID)
+	}
+	return WorkerServiceTarget{Worker: worker, Deployment: deployment, Execution: execution}, nil
 }
 
 func (s *Store) WorkerDeploymentByOperation(ctx context.Context, projectID, operationID uuid.UUID) (WorkerDeployment, WorkerExecution, error) {

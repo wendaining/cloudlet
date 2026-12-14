@@ -139,7 +139,7 @@ func TestValidateRoutesUpstreamPort(t *testing.T) {
 }
 
 func TestWorkerRuntimeConfiguration(t *testing.T) {
-	valid := config.WorkerRuntime{Directory: t.TempDir(), HostID: "host-1", HostBudget: config.ResourceBudget{CPUMillis: 4000, MemoryBytes: 4 << 30, Instances: 4}, ProjectQuota: config.ResourceBudget{CPUMillis: 1000, MemoryBytes: 256 << 20, Instances: 1}}
+	valid := config.WorkerRuntime{Directory: t.TempDir(), HostID: "host-1", HostBudget: config.ResourceBudget{CPUMillis: 4000, MemoryBytes: 4 << 30, Instances: 4}, ProjectQuota: config.ResourceBudget{CPUMillis: 1000, MemoryBytes: 256 << 20, Instances: 1}, ServiceGatewayAddress: "host.docker.internal:8082"}
 	if err := valid.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +149,11 @@ func TestWorkerRuntimeConfiguration(t *testing.T) {
 		func(w *config.WorkerRuntime) { w.HostBudget.CPUMillis = 999 },
 		func(w *config.WorkerRuntime) { w.ProjectQuota.MemoryBytes = (256 << 20) - 1 },
 		func(w *config.WorkerRuntime) { w.ProjectQuota.Instances = 0 },
+		func(w *config.WorkerRuntime) { w.ServiceGatewayAddress = "" },
+		func(w *config.WorkerRuntime) { w.ServiceGatewayAddress = "host.docker.internal" },
+		func(w *config.WorkerRuntime) { w.ServiceGatewayAddress = "host.docker.internal:0" },
+		func(w *config.WorkerRuntime) { w.ServiceGatewayAddress = "127.0.0.1:8082" },
+		func(w *config.WorkerRuntime) { w.ServiceGatewayAddress = "localhost:8082" },
 	} {
 		invalid := valid
 		change(&invalid)
@@ -269,8 +274,9 @@ func TestContainerRestartBudgetDecodesFromJSON(t *testing.T) {
 func TestWorkerAndContainerRuntimesShareCapacity(t *testing.T) {
 	workers := config.WorkerRuntime{
 		Directory: t.TempDir(), HostID: "host-1",
-		HostBudget:   config.ResourceBudget{CPUMillis: 4000, MemoryBytes: 4 << 30, Instances: 4},
-		ProjectQuota: config.ResourceBudget{CPUMillis: 1000, MemoryBytes: 256 << 20, Instances: 1},
+		HostBudget:            config.ResourceBudget{CPUMillis: 4000, MemoryBytes: 4 << 30, Instances: 4},
+		ProjectQuota:          config.ResourceBudget{CPUMillis: 1000, MemoryBytes: 256 << 20, Instances: 1},
+		ServiceGatewayAddress: "host.docker.internal:8082",
 	}
 	containers := config.ContainerRuntime{
 		HostID: workers.HostID, HostBudget: workers.HostBudget, ProjectQuota: workers.ProjectQuota,
@@ -283,6 +289,11 @@ func TestWorkerAndContainerRuntimesShareCapacity(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	cfg.GatewayAddress = "127.0.0.1:8082"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("Worker service gateway port collision was accepted")
+	}
+	cfg.GatewayAddress = "127.0.0.1:0"
 	containers.HostID = "host-2"
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("different host identifiers were accepted")

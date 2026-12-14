@@ -252,6 +252,15 @@ go test -race -count=1 -tags=integration -run TestWorkerPublicationHTTP -v ./int
 
 通过管理 API 发布一个带 SQLite Durable Object 的 Worker，用 Gateway 分别写入和读取两个对象，验证对象隔离与事务回滚。通过 Docker 重启同一执行后，从 Docker 观测到的实际回环端点读取对象，验证对象标识和已提交值保持一致。
 
+`TestWorkerServiceBindingHTTP` 使用真实 PostgreSQL、Docker、workerd 与 Gateway 部署同项目目标 Worker 和调用方。调用方通过 `env.BACKEND.fetch()` 访问固定目标域名，验证路径、查询、方法、请求体和目标版本响应。目标 Worker 激活候选版本后，不重新部署调用方即可返回新版本。测试还验证跨项目目标返回 404、不可用目标返回 409、绑定名称冲突返回 400，以及公开部署元数据不暴露内网 Gateway 地址或令牌。
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+go test -race -count=1 -tags=integration -run '^TestWorkerServiceBindingHTTP$' -v ./internal/workerpublish
+go test -race -count=1 -tags=integration -run '^TestWorkerdServiceBindingForcesTargetHost$' -v ./internal/workers
+```
+
 使用当前 Docker 连接单独验证 Worker 运行配置。
 
 预检用例使用真实 workerd 验证模块成功、语法错误、初始化错误和缺失静态依赖。顶层输出超过 5 MiB 后，成功模块仍返回 ready，初始化错误保留对应阶段和末尾诊断。

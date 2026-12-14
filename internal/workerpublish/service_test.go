@@ -64,6 +64,39 @@ func TestValidatePublicationRequest(t *testing.T) {
 			}
 			r.Secrets = []workerpublish.SecretBinding{{Name: "TOKEN", SecretVersionID: uuid.NewString()}}
 		}},
+		{name: "service binding invalid name", change: func(r *workerpublish.Request) {
+			r.ServiceBindings = []workerpublish.ServiceBinding{{Name: "1INVALID", TargetWorkerID: uuid.NewString()}}
+		}},
+		{name: "service binding duplicate name", change: func(r *workerpublish.Request) {
+			id := uuid.NewString()
+			r.ServiceBindings = []workerpublish.ServiceBinding{{Name: "BACKEND", TargetWorkerID: id}, {Name: "BACKEND", TargetWorkerID: id}}
+		}},
+		{name: "service binding conflicts with environment", change: func(r *workerpublish.Request) {
+			r.Environment = map[string]string{"BACKEND": "text"}
+			r.ServiceBindings = []workerpublish.ServiceBinding{{Name: "BACKEND", TargetWorkerID: uuid.NewString()}}
+		}},
+		{name: "service binding conflicts with secret", change: func(r *workerpublish.Request) {
+			r.Secrets = []workerpublish.SecretBinding{{Name: "BACKEND", SecretVersionID: uuid.NewString()}}
+			r.ServiceBindings = []workerpublish.ServiceBinding{{Name: "BACKEND", TargetWorkerID: uuid.NewString()}}
+		}},
+		{name: "service binding conflicts with durable object", change: func(r *workerpublish.Request) {
+			r.DurableObjects = []workerpublish.DurableObjectBinding{{ClassName: "Store", Bindings: []string{"BACKEND"}}}
+			r.ServiceBindings = []workerpublish.ServiceBinding{{Name: "BACKEND", TargetWorkerID: uuid.NewString()}}
+		}},
+		{name: "service binding missing target", change: func(r *workerpublish.Request) {
+			r.ServiceBindings = []workerpublish.ServiceBinding{{Name: "BACKEND"}}
+		}},
+		{name: "service binding nil target", change: func(r *workerpublish.Request) {
+			r.ServiceBindings = []workerpublish.ServiceBinding{{Name: "BACKEND", TargetWorkerID: uuid.Nil.String()}}
+		}},
+		{name: "service binding malformed target", change: func(r *workerpublish.Request) {
+			r.ServiceBindings = []workerpublish.ServiceBinding{{Name: "BACKEND", TargetWorkerID: "not-a-worker"}}
+		}},
+		{name: "too many service bindings", change: func(r *workerpublish.Request) {
+			for i := 0; i < 65; i++ {
+				r.ServiceBindings = append(r.ServiceBindings, workerpublish.ServiceBinding{Name: "SERVICE_" + strings.Repeat("A", i), TargetWorkerID: uuid.NewString()})
+			}
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			request, name, key := valid, "worker", "publication-1"
@@ -84,6 +117,7 @@ func TestValidatePublicationRequest(t *testing.T) {
 	valid.Module = strings.Repeat("x", workerpublish.MaxModuleBytes)
 	valid.Environment = map[string]string{"MODE": "test"}
 	valid.Secrets = []workerpublish.SecretBinding{{Name: "TOKEN", SecretVersionID: uuid.NewString()}}
+	valid.ServiceBindings = []workerpublish.ServiceBinding{{Name: "BACKEND", TargetWorkerID: uuid.NewString()}}
 	prepared, err := workerpublish.ValidateRequest("worker", "publication", valid)
 	if err != nil || len(prepared.Module) != workerpublish.MaxModuleBytes {
 		t.Fatalf("module byte limit with secret binding: %v", err)

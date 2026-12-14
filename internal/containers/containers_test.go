@@ -278,6 +278,7 @@ func TestCreateOptions(t *testing.T) {
 func TestCreateOptionsProjectPublished(t *testing.T) {
 	spec := validSpec()
 	spec.Access = AccessProjectPublished
+	spec.ExtraHosts = []string{"host.docker.internal:host-gateway"}
 	options, err := spec.createOptions()
 	if err != nil {
 		t.Fatal(err)
@@ -287,6 +288,9 @@ func TestCreateOptionsProjectPublished(t *testing.T) {
 		options.NetworkingConfig.EndpointsConfig[networkName].Aliases[0] != spec.Ownership.networkAlias() {
 		t.Fatalf("unexpected project network: %+v", options.NetworkingConfig)
 	}
+	if !slices.Equal(options.HostConfig.ExtraHosts, []string{"host.docker.internal:host-gateway"}) {
+		t.Fatalf("extra hosts = %v", options.HostConfig.ExtraHosts)
+	}
 	bindings := options.HostConfig.PortBindings[network.MustParsePort("8080/tcp")]
 	if len(bindings) != 1 || bindings[0].HostIP != netip.MustParseAddr(loopbackHost) || bindings[0].HostPort != "" {
 		t.Fatalf("project publication must bind to an ephemeral loopback port: %+v", bindings)
@@ -294,6 +298,23 @@ func TestCreateOptionsProjectPublished(t *testing.T) {
 	spec.Network = "caller-supplied"
 	if _, err := spec.createOptions(); !errors.Is(err, fs.ErrInvalid) {
 		t.Fatalf("accepted network override: %v", err)
+	}
+}
+
+func TestValidateExtraHosts(t *testing.T) {
+	if err := ValidateExtraHosts([]string{"host.docker.internal:host-gateway", "database.internal:10.0.0.8"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, entries := range [][]string{
+		{"host.docker.internal"},
+		{"host.docker.internal:"},
+		{"bad host:10.0.0.8"},
+		{"host.docker.internal:not-an-address"},
+		{"host.docker.internal:host-gateway", "host.docker.internal:10.0.0.8"},
+	} {
+		if err := ValidateExtraHosts(entries); !errors.Is(err, fs.ErrInvalid) {
+			t.Fatalf("ValidateExtraHosts(%v) = %v, want invalid", entries, err)
+		}
 	}
 }
 
