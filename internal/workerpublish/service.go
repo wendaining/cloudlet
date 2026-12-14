@@ -664,6 +664,11 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 	if err = s.advance(ctx, &result, operations.Progress{Phase: operations.Preflight, Outcome: operations.InProgress}); err != nil {
 		return result, true, err
 	}
+	// Reject an incompatible Durable Object declaration before the candidate
+	// claims the storage owner, so the serving version keeps its data.
+	if err = s.validateDurableObjectMigration(ctx, projectID, result.Deployment.WorkerID, namespaces); err != nil {
+		return result, true, err
+	}
 	if _, err = workers.Preflight(ctx, s.docker, prepared); err != nil {
 		return result, true, err
 	}
