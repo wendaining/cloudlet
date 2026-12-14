@@ -29,6 +29,17 @@ type Worker struct {
 	CreatedAt          time.Time
 }
 
+func (s *Store) WorkerByID(ctx context.Context, projectID, workerID uuid.UUID) (Worker, error) {
+	if projectID == uuid.Nil || workerID == uuid.Nil {
+		return Worker{}, fmt.Errorf("读取 Worker 需要项目和 Worker 标识: %w", fs.ErrInvalid)
+	}
+	var worker Worker
+	if err := s.DB.WithContext(ctx).Where("project_id = ? AND id = ?", projectID, workerID).Take(&worker).Error; err != nil {
+		return Worker{}, fmt.Errorf("读取项目 %s 的 Worker %s: %w", projectID, workerID, err)
+	}
+	return worker, nil
+}
+
 // WorkerDeployment contains the immutable deployment inputs and its outcome.
 type WorkerDeployment struct {
 	ID                 uuid.UUID

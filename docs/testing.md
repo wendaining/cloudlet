@@ -8,7 +8,7 @@
 | npm run lint:config | JSON、YAML、Issue 表单与 Actions 约定 |
 | npm run lint:tooling | 脚本语法、ShellCheck、配置文件与真实端口检查 |
 | make test | Go race 测试、真实 HTTP、Gateway 转发与服务停止 |
-| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行、管理 API 容器创建、配置更新、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、只读卷共享、Docker 事件观测与断线对账、异常退出恢复预算以及容器日志读取与跟随，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除、取消尚未就绪的启动与清理确认 |
+| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行与中断恢复、管理 API 容器创建、配置更新、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、只读卷共享、Docker 事件观测与断线对账、异常退出恢复预算以及容器日志读取与跟随，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除、取消尚未就绪的启动与清理确认 |
 | make web-check | TypeScript、ESLint、Prettier、Vite 构建与接口生成一致性 |
 | make dev-check | 真实本机进程、数据库、热重载、完整停止、多实例与失败清理 |
 | make test-e2e | 真实 Chromium 在桌面和手机尺寸下完成登录、刷新和退出 |
@@ -276,6 +276,16 @@ go test -race -count=1 -tags=integration -v ./internal/workers
 同一入口中的 `TestWorkerdPersistsDurableObjectSQLite` 通过 HTTP 调用名为 `alpha` 和 `beta` 的两个对象。两个对象使用相同的 SQL 表和键保存各自的值。测试停止第一个容器，用原数据卷启动新容器，然后确认两个对象的标识和各自的值都保持不变。
 
 `TestWorkerPreflightReportsRuntimePhase` 使用真实 workerd 分别载入可运行模块、语法错误模块和初始化报错模块，检查返回阶段为 `ready`、`load` 和 `initialize`。
+
+## Worker 中断恢复验收
+
+`TestWorkerDeploymentRecoveryAfterProcessTermination` 构建实际管理服务并启动真实 PostgreSQL、Docker、workerd 与 Gateway。用例在候选执行启动后终止管理进程，再用同一配置重启进程，覆盖候选接管、候选清理、已提交激活收尾和未提交激活重试。候选容器通过核对时，测试确认部署恢复为 `ready`，原操作进入成功终态，活动版本继续响应。候选容器缺失时，测试确认控制器清理执行、释放容量并把部署与操作记录为失败。已提交的激活在重启后完成旧容器排空与停止，尚未提交的激活在候选核对通过后完成切换。
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+go test -race -count=1 -tags=integration -run '^TestWorkerDeploymentRecoveryAfterProcessTermination$' -v ./internal/workerpublish
+```
 
 ## Worker 流式响应与断开验证
 
