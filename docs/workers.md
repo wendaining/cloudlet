@@ -73,6 +73,19 @@ GET /api/v1/projects/{projectID}/workers/{name}/deployments?limit=50&cursor=...
 
 按创建时间与版本标识倒序分页列出该 Worker 的不可变版本，并返回 `active_deployment_id` 标识当前活动版本；尚无活动版本时省略该字段。`limit` 取 1 至 100，默认 50。首次查询省略 `cursor`，后续请求使用上一页返回的 `next_cursor`；伪造、超长或格式无效的游标返回 400。项目所有成员（包括查看者）均可读取；非项目成员与未知 Worker 返回 404。响应不包含凭据明文。
 
+### 从历史版本恢复
+
+```text
+POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore
+Idempotency-Key: restore-version-a
+```
+
+项目所有者和开发者可以恢复处于 `retired` 状态的无状态 Worker 版本。服务先校验模块、配置、部署清单、环境变量值和项目凭据版本，再重新生成 workerd 配置并与历史配置摘要核对。校验通过后，服务创建新的不可变版本，复用容量预留、真实预检、workerd 启动、HTTP 就绪检查和域名切换流程。路由切换提交后，Gateway 应用新快照，服务等待旧版本在途请求完成，再停止旧执行并释放容量。
+
+响应返回新版本详情，`Location` 指向该版本。新版本保存历史版本的产物摘要、配置摘要和绑定，活动版本指向新版本。首次成功返回 201，相同幂等键重试返回 200 和原结果。更换来源版本复用同一幂等键返回 409，来源版本不是 `retired` 状态或存在未完成发布返回 409。历史产物或绑定缺失返回 422，容量不足返回 429，凭据解密密钥不可用返回 503。查看者返回 403，非项目成员返回 404。Go 客户端使用 `pkg/client.RestoreWorkerDeployment` 调用该接口。
+
+升级前登记的版本没有部署清单。此类版本仅在服务能用模块、兼容配置和已记录凭据重新生成完全相同的配置摘要时才能恢复。版本包含环境变量或 Durable Object 绑定而无法核对时返回 422。当前接口只恢复无状态 Worker，Worker 存在 Durable Object 绑定或存储时返回 422。
+
 ### MCP 发布
 
 客户端使用当前管理会话 Cookie 连接 `/mcp`。先调用 `get_project` 确认项目可访问，再用 `publish_worker` 提交 `project_id`、`name`、`idempotency_key`、`module`、`compatibility_date` 和 `hostname`。管理 API 核查项目所有者或开发者权限。可用结果包含 `worker_id`、`deployment_id`、`operation_id` 与 `operation_outcome`，随后可用 `get_operation` 和同一项目标识查询终态。已记录版本的发布失败也会返回操作标识。重试同一发布时复用原幂等键和参数。

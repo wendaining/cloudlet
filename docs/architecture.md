@@ -105,6 +105,7 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/projects/{projectID}/workers/{name}/deployments | POST | 所有者或开发者发布首个无状态 Worker，或准备候选版本，按 Idempotency-Key 复用操作 |
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID} | GET | 项目成员查询版本、产物摘要、执行与 Operation 结果 |
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/activate | POST | 所有者或开发者切换到就绪版本，同一版本重复提交返回原激活 Operation |
+| /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore | POST | 所有者或开发者校验历史版本的产物与绑定，创建新版本并通过激活流程恢复域名路由 |
 | /mcp | MCP Streamable HTTP | 使用当前会话查询项目与操作、发布 Worker 和站点、部署容器及操作 Browser Run |
 
 PostgreSQL 绑定按项目和名称存储。登记时引用本项目不可变的 Secret 版本。只有实际验证成功才保存元数据和验证时间。凭据值使用含有 `username` 与 `password` 的 JSON 对象。登记时连接指定数据库并执行 Ping，默认校验服务器证书与主机名。开发环境可使用回环地址连接本地无 TLS PostgreSQL。
@@ -210,6 +211,8 @@ API 与 Gateway 使用 HTTP 头读取超时和空闲连接超时。收到 SIGTER
 ## 执行环境
 
 `internal/workerpublish` 以固定 workerd 发布单文件 ES Module，入口为 `index.mjs`。每个执行预留 1000 CPU 毫核、256 MiB 内存与一个实例，容器同时限制为 128 个进程和 1024 个文件句柄。模块与 workerd 配置经过 Artifact 同步写入后登记不可变版本。预留成功后才运行预检，再以非 root 用户启动安装了只读代码文件的容器。真实回环端点的 GET `/` 返回 200 至 399 后，在同一 PostgreSQL 事务内提交活动版本、执行标识和域名路由，保留项目内其他路由。Gateway 快照生效后，Operation 才进入成功终态。
+
+Worker 部署清单按摘要保存并记录在版本中。清单包含模块摘要、配置摘要、兼容配置、环境变量值摘要、项目凭据版本与 Durable Object 声明。恢复已退役的无状态版本时，服务读取并校验模块、配置、清单和每个绑定产物，重新生成 workerd 配置并与记录的配置摘要核对，再创建新的不可变版本。容量准入、真实预检、启动、HTTP 就绪检查和路由切换复用发布流程。路由提交后 Gateway 同步快照，等待旧版本在途请求完成后停止旧执行。产物或绑定缺失时，服务在创建新版本前返回 422，现有活动版本和容量保持不变。升级前没有清单的版本仅在能重新生成相同配置摘要时恢复。
 
 平台通过 `workers` 配置显式设置产物目录、主机预算与项目初始配额，已有配额保持原值。配置或 Docker 依赖不可用时终止启动。PostgreSQL 会话锁约束同一主机的 Worker 控制器，连接失效后取消正在执行的发布、拒绝新发布并报告就绪失败，已有执行继续运行。模块预检或就绪失败时先确认容器删除，再释放容量并记录失败原因。激活提交结果不明时保留执行与容量。活动版本和路由提交后发生快照同步错误时，重复原请求可以完成同步和操作收尾。
 

@@ -640,8 +640,16 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 	if err != nil {
 		return result, true, err
 	}
+	_, manifestBytes, err := buildDeploymentManifest(prepared, moduleDigest, configDigest, secretRefs, namespaces)
+	if err != nil {
+		return result, true, err
+	}
+	manifestDigest, err := s.artifacts.Put(bytes.NewReader(manifestBytes))
+	if err != nil {
+		return result, true, err
+	}
 	deployment, workerExecution, err := s.store.CreateWorkerDeployment(ctx, name, database.WorkerDeployment{
-		ID: uuid.New(), ProjectID: projectID, OperationID: op.ID, ArtifactDigest: moduleDigest, ConfigDigest: configDigest,
+		ID: uuid.New(), ProjectID: projectID, OperationID: op.ID, ArtifactDigest: moduleDigest, ConfigDigest: configDigest, ManifestDigest: manifestDigest,
 		Entry: prepared.Entry, CompatibilityDate: prepared.CompatibilityDate, RuntimeVersion: workers.RuntimeVersion, RuntimeImage: s.image,
 		Hostname: request.Hostname, CompatibilityFlags: prepared.CompatibilityFlags, Secrets: secretRefs, CPUMillis: 1000, MemoryBytes: 256 << 20, State: "pending",
 		ServiceBindings: serviceRecords,

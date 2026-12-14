@@ -1077,6 +1077,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                deploymentID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 由项目所有者或开发者从已退役的无状态 Worker 版本恢复服务。服务校验历史产物与绑定，创建新版本，预检并启动真实 workerd，就绪后切换域名路由并排空旧执行。同一幂等键复用恢复结果。 */
+        post: operations["restoreWorkerDeployment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4411,6 +4431,94 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    restoreWorkerDeployment: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                projectID: string;
+                deploymentID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已存在的恢复结果 */
+            200: {
+                headers: {
+                    /** @description 恢复版本的项目内查询地址 */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerDeployment"];
+                };
+            };
+            /** @description 新创建的恢复版本 */
+            201: {
+                headers: {
+                    /** @description 恢复版本的项目内查询地址 */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerDeployment"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description 历史版本状态、命名冲突或幂等请求冲突 */
+            409: {
+                headers: {
+                    /** @description 已登记恢复版本的项目内查询地址。版本尚未登记时省略。 */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 历史产物、绑定或运行时就绪校验失败 */
+            422: {
+                headers: {
+                    /** @description 已登记恢复版本的项目内查询地址。版本尚未登记时省略。 */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 容量不足 */
+            429: {
+                headers: {
+                    /** @description 恢复版本的项目内查询地址 */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerDeployment"];
+                };
+            };
+            /** @description 恢复步骤失败 */
+            500: {
+                headers: {
+                    /** @description 已登记恢复版本的项目内查询地址。版本尚未登记时省略。 */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };

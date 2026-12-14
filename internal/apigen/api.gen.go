@@ -1189,6 +1189,11 @@ type SetProjectWebhookJSONBody struct {
 	Endpoint string `json:"endpoint"`
 }
 
+// RestoreWorkerDeploymentParams defines parameters for RestoreWorkerDeployment.
+type RestoreWorkerDeploymentParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
 // ListWorkerDeploymentsParams defines parameters for ListWorkerDeployments.
 type ListWorkerDeploymentsParams struct {
 	Limit *WorkerDeploymentPageLimit `form:"limit,omitempty" json:"limit,omitempty"`
@@ -1786,6 +1791,11 @@ type ClientInterface interface {
 	//
 	// 由项目所有者或开发者显式激活已就绪的候选版本。同一版本的重复激活返回原操作，域名保持不变。.
 	ActivateWorkerDeployment(ctx context.Context, projectID string, deploymentID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RestoreWorkerDeployment performs a POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore (the `RestoreWorkerDeployment` operationId) request.
+	//
+	// 由项目所有者或开发者从已退役的无状态 Worker 版本恢复服务。服务校验历史产物与绑定，创建新版本，预检并启动真实 workerd，就绪后切换域名路由并排空旧执行。同一幂等键复用恢复结果。.
+	RestoreWorkerDeployment(ctx context.Context, projectID string, deploymentID string, params *RestoreWorkerDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListWorkerDeployments performs a GET /api/v1/projects/{projectID}/workers/{name}/deployments (the `ListWorkerDeployments` operationId) request.
 	//
@@ -3155,6 +3165,21 @@ func (c *Client) GetWorkerDeployment(ctx context.Context, projectID string, depl
 // 由项目所有者或开发者显式激活已就绪的候选版本。同一版本的重复激活返回原操作，域名保持不变。.
 func (c *Client) ActivateWorkerDeployment(ctx context.Context, projectID string, deploymentID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewActivateWorkerDeploymentRequest(c.Server, projectID, deploymentID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RestoreWorkerDeployment performs a POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore (the `RestoreWorkerDeployment` operationId) request.
+//
+// 由项目所有者或开发者从已退役的无状态 Worker 版本恢复服务。服务校验历史产物与绑定，创建新版本，预检并启动真实 workerd，就绪后切换域名路由并排空旧执行。同一幂等键复用恢复结果。.
+func (c *Client) RestoreWorkerDeployment(ctx context.Context, projectID string, deploymentID string, params *RestoreWorkerDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRestoreWorkerDeploymentRequest(c.Server, projectID, deploymentID, params)
 	if err != nil {
 		return nil, err
 	}
@@ -6564,6 +6589,60 @@ func NewActivateWorkerDeploymentRequest(server string, projectID string, deploym
 	return req, nil
 }
 
+// NewRestoreWorkerDeploymentRequest constructs an http.Request for the RestoreWorkerDeployment method
+func NewRestoreWorkerDeploymentRequest(server string, projectID string, deploymentID string, params *RestoreWorkerDeploymentParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "deploymentID", deploymentID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/worker-deployments/%s/restore", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewListWorkerDeploymentsRequest constructs an http.Request for the ListWorkerDeployments method
 func NewListWorkerDeploymentsRequest(server string, projectID string, name string, params *ListWorkerDeploymentsParams) (*http.Request, error) {
 	var err error
@@ -7402,6 +7481,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ActivateWorkerDeploymentWithResponse(ctx context.Context, projectID string, deploymentID string, reqEditors ...RequestEditorFn) (*ActivateWorkerDeploymentResponse, error)
+
+	// RestoreWorkerDeploymentWithResponse performs a POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore (the `RestoreWorkerDeployment` operationId) request.
+	//
+	// 由项目所有者或开发者从已退役的无状态 Worker 版本恢复服务。服务校验历史产物与绑定，创建新版本，预检并启动真实 workerd，就绪后切换域名路由并排空旧执行。同一幂等键复用恢复结果。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RestoreWorkerDeploymentWithResponse(ctx context.Context, projectID string, deploymentID string, params *RestoreWorkerDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreWorkerDeploymentResponse, error)
 
 	// ListWorkerDeploymentsWithResponse performs a GET /api/v1/projects/{projectID}/workers/{name}/deployments (the `ListWorkerDeployments` operationId) request.
 	//
@@ -12257,6 +12343,166 @@ func (r ActivateWorkerDeploymentResponse) ContentType() string {
 	return ""
 }
 
+// RestoreWorkerDeploymentResponse200Headers the declared response headers of an HTTP 200 response for RestoreWorkerDeployment
+type RestoreWorkerDeploymentResponse200Headers struct {
+	Location *string
+}
+
+// RestoreWorkerDeploymentResponse201Headers the declared response headers of an HTTP 201 response for RestoreWorkerDeployment
+type RestoreWorkerDeploymentResponse201Headers struct {
+	Location *string
+}
+
+// RestoreWorkerDeploymentResponse409Headers the declared response headers of an HTTP 409 response for RestoreWorkerDeployment
+type RestoreWorkerDeploymentResponse409Headers struct {
+	Location *string
+}
+
+// RestoreWorkerDeploymentResponse422Headers the declared response headers of an HTTP 422 response for RestoreWorkerDeployment
+type RestoreWorkerDeploymentResponse422Headers struct {
+	Location *string
+}
+
+// RestoreWorkerDeploymentResponse429Headers the declared response headers of an HTTP 429 response for RestoreWorkerDeployment
+type RestoreWorkerDeploymentResponse429Headers struct {
+	Location *string
+}
+
+// RestoreWorkerDeploymentResponse500Headers the declared response headers of an HTTP 500 response for RestoreWorkerDeployment
+type RestoreWorkerDeploymentResponse500Headers struct {
+	Location *string
+}
+
+type RestoreWorkerDeploymentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkerDeployment
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *WorkerDeployment
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *Error
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *WorkerDeployment
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *RestoreWorkerDeploymentResponse200Headers
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *RestoreWorkerDeploymentResponse201Headers
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *RestoreWorkerDeploymentResponse409Headers
+	// Headers422 the parsed response headers for an HTTP 422 response
+	Headers422 *RestoreWorkerDeploymentResponse422Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RestoreWorkerDeploymentResponse429Headers
+	// Headers500 the parsed response headers for an HTTP 500 response
+	Headers500 *RestoreWorkerDeploymentResponse500Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RestoreWorkerDeploymentResponse) GetJSON200() *WorkerDeployment {
+	return r.JSON200
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r RestoreWorkerDeploymentResponse) GetJSON201() *WorkerDeployment {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RestoreWorkerDeploymentResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RestoreWorkerDeploymentResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RestoreWorkerDeploymentResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r RestoreWorkerDeploymentResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RestoreWorkerDeploymentResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r RestoreWorkerDeploymentResponse) GetJSON422() *Error {
+	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r RestoreWorkerDeploymentResponse) GetJSON429() *WorkerDeployment {
+	return r.JSON429
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r RestoreWorkerDeploymentResponse) GetJSON500() *Error {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r RestoreWorkerDeploymentResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RestoreWorkerDeploymentResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RestoreWorkerDeploymentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RestoreWorkerDeploymentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RestoreWorkerDeploymentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RestoreWorkerDeploymentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListWorkerDeploymentsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -13734,6 +13980,19 @@ func (c *ClientWithResponses) ActivateWorkerDeploymentWithResponse(ctx context.C
 		return nil, err
 	}
 	return ParseActivateWorkerDeploymentResponse(rsp)
+}
+
+// RestoreWorkerDeploymentWithResponse performs a POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore (the `RestoreWorkerDeployment` operationId) request.
+//
+// 由项目所有者或开发者从已退役的无状态 Worker 版本恢复服务。服务校验历史产物与绑定，创建新版本，预检并启动真实 workerd，就绪后切换域名路由并排空旧执行。同一幂等键复用恢复结果。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RestoreWorkerDeploymentWithResponse(ctx context.Context, projectID string, deploymentID string, params *RestoreWorkerDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreWorkerDeploymentResponse, error) {
+	rsp, err := c.RestoreWorkerDeployment(ctx, projectID, deploymentID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRestoreWorkerDeploymentResponse(rsp)
 }
 
 // ListWorkerDeploymentsWithResponse performs a GET /api/v1/projects/{projectID}/workers/{name}/deployments (the `ListWorkerDeployments` operationId) request.
@@ -17687,6 +17946,172 @@ func ParseActivateWorkerDeploymentResponse(rsp *http.Response) (*ActivateWorkerD
 	return response, nil
 }
 
+// ParseRestoreWorkerDeploymentResponse parses an HTTP response from a RestoreWorkerDeploymentWithResponse call
+func ParseRestoreWorkerDeploymentResponse(rsp *http.Response) (*RestoreWorkerDeploymentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RestoreWorkerDeploymentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkerDeployment
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest WorkerDeployment
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest WorkerDeployment
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers RestoreWorkerDeploymentResponse200Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 201:
+		var headers RestoreWorkerDeploymentResponse201Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers201 = &headers
+	case rsp.StatusCode == 409:
+		var headers RestoreWorkerDeploymentResponse409Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers409 = &headers
+	case rsp.StatusCode == 422:
+		var headers RestoreWorkerDeploymentResponse422Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers422 = &headers
+	case rsp.StatusCode == 429:
+		var headers RestoreWorkerDeploymentResponse429Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers429 = &headers
+	case rsp.StatusCode == 500:
+		var headers RestoreWorkerDeploymentResponse500Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers500 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseListWorkerDeploymentsResponse parses an HTTP response from a ListWorkerDeploymentsWithResponse call
 func ParseListWorkerDeploymentsResponse(rsp *http.Response) (*ListWorkerDeploymentsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -18213,6 +18638,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/activate)
 	ActivateWorkerDeployment(c *gin.Context, projectID string, deploymentID string)
+
+	// (POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore)
+	RestoreWorkerDeployment(c *gin.Context, projectID string, deploymentID string, params RestoreWorkerDeploymentParams)
 
 	// (GET /api/v1/projects/{projectID}/workers/{name}/deployments)
 	ListWorkerDeployments(c *gin.Context, projectID string, name string, params ListWorkerDeploymentsParams)
@@ -20686,6 +21114,67 @@ func (siw *ServerInterfaceWrapper) ActivateWorkerDeployment(c *gin.Context) {
 	siw.Handler.ActivateWorkerDeployment(c, projectID, deploymentID)
 }
 
+// RestoreWorkerDeployment operation middleware
+func (siw *ServerInterfaceWrapper) RestoreWorkerDeployment(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "deploymentID" -------------
+	var deploymentID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "deploymentID", c.Param("deploymentID"), &deploymentID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter deploymentID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RestoreWorkerDeploymentParams
+
+	headers := c.Request.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandler(c, fmt.Errorf("Expected one value for Idempotency-Key, got %d", n), http.StatusBadRequest)
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter Idempotency-Key: %w", err), http.StatusBadRequest)
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		siw.ErrorHandler(c, fmt.Errorf("Header parameter Idempotency-Key is required, but not found"), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RestoreWorkerDeployment(c, projectID, deploymentID, params)
+}
+
 // ListWorkerDeployments operation middleware
 func (siw *ServerInterfaceWrapper) ListWorkerDeployments(c *gin.Context) {
 
@@ -20947,4 +21436,5 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID/s3-bindings/:name", wrapper.RotateS3BindingCredential)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/resources", wrapper.GetProjectResources)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID/activate", wrapper.ActivateWorkerDeployment)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID/restore", wrapper.RestoreWorkerDeployment)
 }

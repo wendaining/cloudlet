@@ -5,4 +5,4 @@ import "embed"
 //go:embed *.sql
 var Files embed.FS
 
-const Version int64 = 41 // 00041_worker_service_bindings.sql
+const Version int64 = 43 // 00043_worker_deployment_manifest.sql
