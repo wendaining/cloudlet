@@ -36,6 +36,10 @@ func main() {
 	}
 	root.SilenceErrors = true
 	root.AddCommand(newOperationCommand())
+	root.AddCommand(newTasksCommand())
+	root.AddCommand(newInboxCommand())
+	root.AddCommand(newGoalsCommand())
+	root.AddCommand(newKnowledgeCommand())
 	health.Flags().StringVar(&endpoint, "endpoint", "http://127.0.0.1:8080", "management API endpoint")
 	root.AddCommand(health)
 	root.AddCommand(newProjectsCommand())

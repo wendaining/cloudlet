@@ -26,6 +26,7 @@ import (
 	"github.com/wendaining/cloudlet/internal/routes"
 	"github.com/wendaining/cloudlet/internal/staticdeploy"
 	"github.com/wendaining/cloudlet/internal/version"
+	"github.com/wendaining/cloudlet/internal/workboard"
 	"github.com/wendaining/cloudlet/internal/workerpublish"
 	"github.com/wendaining/cloudlet/migrations"
 	"gorm.io/gorm"
@@ -41,6 +42,7 @@ type handler struct {
 	logger     *slog.Logger
 	workers    *workerpublish.Service
 	containers *containerpublish.Service
+	workboard  *workboard.Store
 }
 
 func NewHandler(store *database.Store, cfg config.Config, logger *slog.Logger) (http.Handler, func()) {
@@ -82,6 +84,13 @@ func NewHandlerWithContainers(store *database.Store, cfg config.Config, logger *
 
 func newHandler(store *database.Store, sites *staticdeploy.Service, browserService *browser.Service, cfg config.Config, logger *slog.Logger, mcpHandler http.Handler, publication *workerpublish.Service, siteRoutes *routes.Publisher, containers *containerpublish.Service) (http.Handler, func()) {
 	h := &handler{store: store, sites: sites, siteRoutes: siteRoutes, browser: browserService, config: cfg, logger: logger, workers: publication, containers: containers}
+	if store != nil {
+		board, err := workboard.NewStore(store.DB)
+		if err != nil {
+			panic(err)
+		}
+		h.workboard = board
+	}
 	router := gin.New()
 	router.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
 	router.GET("/readyz", func(c *gin.Context) {
