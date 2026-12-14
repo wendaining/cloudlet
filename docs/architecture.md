@@ -41,7 +41,7 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | internal/routes | 持久化项目路由并发布 Gateway 快照 |
 | internal/server | 监听端口与服务生命周期 |
 | internal/version | 构建版本和提交标识 |
-| internal/workers | ES Module 与 Durable Objects 的 workerd 配置、启动参数和镜像引用 |
+| internal/workers | ES Module、Durable Objects 与同项目服务绑定的 workerd 配置、启动参数和镜像引用 |
 | internal/workerpublish | 无状态 Worker 的产物、预检、容量准入、候选执行与路由切换 |
 | internal/durableobjects | SQLite 命名空间、类绑定和存储挂载路径 |
 | runtimes/workers | TypeScript Worker 构建命令与示例入口 |
@@ -213,7 +213,7 @@ API 与 Gateway 使用 HTTP 头读取超时和空闲连接超时。收到 SIGTER
 
 平台通过 `workers` 配置显式设置产物目录、主机预算与项目初始配额，已有配额保持原值。配置或 Docker 依赖不可用时终止启动。PostgreSQL 会话锁约束同一主机的 Worker 控制器，连接失效后取消正在执行的发布、拒绝新发布并报告就绪失败，已有执行继续运行。模块预检或就绪失败时先确认容器删除，再释放容量并记录失败原因。激活提交结果不明时保留执行与容量。活动版本和路由提交后发生快照同步错误时，重复原请求可以完成同步和操作收尾。
 
-Workers 集成 workerd，支持原生 Durable Object SQLite 绑定。真实运行时测试验证对象隔离和重启后的持久化。workers.Preflight 使用固定 workerd 在发布前验证模块载入和初始化阶段。容器管理使用 Docker Engine API。internal/containers 按不可变摘要准备镜像，核对本地镜像报告的摘要后才用于创建容器，已缓存且摘要一致的镜像直接复用。适配器提供创建、启动、观测、停止和删除受管理容器的操作，按环境、项目、资源和执行序号写入归属标签与确定性名称，在启动、观测、停止和删除前核对名称和标签，并可按确定性名称查找已有容器。published 模式在启动后读取实际发布的回环端口，并可按实际发布的回环端点、接受状态码与截止时间等待 HTTP 就绪。network 模式加入该项目的平台管理 bridge 网络，为执行注册稳定的网络别名，并读取容器在该网络中的实际地址与端口。超时、容器退出或端点未发布时返回失败观测。`containers.ProbeHostLimits` 读取 Docker Engine 报告的主机信息，按 CPU CFS 配额与周期、内存、PIDs 和 nofile 报告宿主支持范围；真实 Docker 验收在受限容器中运行有限负载，核对各项触发结果与清理。internal/executions 在该适配器之上完成容量准入、失败清理与确认释放。容器管理 API 与 Gateway 注册由 internal/containerpublish 接入，Worker 由 internal/workerpublish 接入。Browser Run 复用容器生命周期，并通过 Playwright 实现浏览器操作。
+Workers 集成 workerd，支持原生 Durable Object SQLite 绑定和同项目 Worker 服务绑定。真实运行时测试验证对象隔离、跨版本服务引用和重启后的持久化。服务绑定由不可变部署保存目标 Worker 标识，调用方通过 workerd 外部服务访问带有实例令牌的内网 Gateway，目标激活或恢复版本后继续使用当前活动路由。workers.Preflight 使用固定 workerd 在发布前验证模块载入和初始化阶段。容器管理使用 Docker Engine API。internal/containers 按不可变摘要准备镜像，核对本地镜像报告的摘要后才用于创建容器，已缓存且摘要一致的镜像直接复用。适配器提供创建、启动、观测、停止和删除受管理容器的操作，按环境、项目、资源和执行序号写入归属标签与确定性名称，在启动、观测、停止和删除前核对名称和标签，并可按确定性名称查找已有容器。published 模式在启动后读取实际发布的回环端口，并可按实际发布的回环端点、接受状态码与截止时间等待 HTTP 就绪。network 模式加入该项目的平台管理 bridge 网络，为执行注册稳定的网络别名，并读取容器在该网络中的实际地址与端口。超时、容器退出或端点未发布时返回失败观测。`containers.ProbeHostLimits` 读取 Docker Engine 报告的主机信息，按 CPU CFS 配额与周期、内存、PIDs 和 nofile 报告宿主支持范围。真实 Docker 验收在受限容器中运行有限负载，核对各项触发结果与清理。internal/executions 在该适配器之上完成容量准入、失败清理与确认释放。容器管理 API 与 Gateway 注册由 internal/containerpublish 接入，Worker 由 internal/workerpublish 接入。Browser Run 复用容器生命周期，并通过 Playwright 实现浏览器操作。
 
 项目网络由 `internal/containers` 按环境和项目生成确定性名称，写入环境、项目、component=runtime 和 resource=network 归属标签。`EnsureNetwork` 返回已有网络或在不存在时创建，同一项目已存在其他名称的管理网络时返回冲突而不是创建第二个网络。`FindNetwork` 和 `RemoveNetwork` 只接受规范名称与全部归属标签均匹配的网络，未管理网络或其他项目的网络返回 `ErrNetworkNotOwned`。容器 `Create` 在创建前后、`Start` 在启动前核对网络存在、bridge 形状、规范名称与项目标签；网络缺失返回 `ErrNetworkNotFound`，归属不符返回 `ErrNetworkNotOwned`。`RemoveNetwork` 在删除前列出包括已停止容器在内的全部引用，仍有容器时返回 `ErrNetworkInUse`，删除后再次核对网络已不存在。
 

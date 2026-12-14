@@ -12,6 +12,7 @@ const schema = z.object({
   CLOUDLET_INSTANCE: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/u),
   CLOUDLET_API_PORT: port,
   CLOUDLET_GATEWAY_PORT: port,
+  CLOUDLET_SERVICE_GATEWAY_PORT: port.optional(),
   CLOUDLET_WEB_PORT: port,
   CLOUDLET_DEBUG_PORT: port,
   CLOUDLET_DATABASE_URL: z.url(),
@@ -74,7 +75,11 @@ export async function loadConfig(file = process.env.ENV_FILE ?? '.env.local') {
     throw new Error('CLOUDLET_DATABASE_URL 需要完整的本机 PostgreSQL 地址、独立端口、账号、密码、数据库与 sslmode=disable');
   }
   const databasePort = port.parse(database.port);
-  const ports = [env.CLOUDLET_API_PORT, env.CLOUDLET_GATEWAY_PORT, env.CLOUDLET_WEB_PORT, env.CLOUDLET_DEBUG_PORT, databasePort];
+  // 未显式配置时沿用网关端口的下一个端口，仅作为本地单实例的便利默认值。
+  // 多实例并行运行时必须通过 CLOUDLET_SERVICE_GATEWAY_PORT 指定独立端口。
+  const serviceGatewayPort = env.CLOUDLET_SERVICE_GATEWAY_PORT ?? env.CLOUDLET_GATEWAY_PORT + 1;
+  if (!port.safeParse(serviceGatewayPort).success) throw new Error('Worker 服务网关端口无效');
+  const ports = [env.CLOUDLET_API_PORT, env.CLOUDLET_GATEWAY_PORT, serviceGatewayPort, env.CLOUDLET_WEB_PORT, env.CLOUDLET_DEBUG_PORT, databasePort];
   if (new Set(ports).size !== ports.length) throw new Error('本实例的监听端口不能重复');
   const instance = env.CLOUDLET_INSTANCE;
   const directory = path.join(root, '.local', instance);
@@ -90,6 +95,7 @@ export async function loadConfig(file = process.env.ENV_FILE ?? '.env.local') {
     CLOUDLET_API_UPSTREAM: `http://127.0.0.1:${env.CLOUDLET_API_PORT}`,
     CLOUDLET_PUBLIC_ORIGIN: `http://127.0.0.1:${env.CLOUDLET_WEB_PORT}`,
     CLOUDLET_GATEWAY_PUBLIC_URL: `http://localhost:${env.CLOUDLET_GATEWAY_PORT}`,
+    CLOUDLET_SERVICE_GATEWAY_PORT: String(serviceGatewayPort),
     CLOUDLET_RUNTIME_ACCESS: 'published',
     CLOUDLET_RUNTIME_NETWORK: `cloudlet-${instance}-execution`,
     GIN_MODE: 'release',
@@ -99,7 +105,7 @@ export async function loadConfig(file = process.env.ENV_FILE ?? '.env.local') {
     COMPOSE_PROJECT_NAME: `cloudlet-${instance}`,
   };
   return {
-    env: environment, instance, directory, filename, ports, databasePort,
+    env: environment, instance, directory, filename, ports, databasePort, serviceGatewayPort,
     api: environment.CLOUDLET_API_UPSTREAM,
     web: environment.CLOUDLET_PUBLIC_ORIGIN,
     gateway: `http://127.0.0.1:${env.CLOUDLET_GATEWAY_PORT}`,
@@ -122,6 +128,7 @@ export async function writeServerConfig(config) {
       host_id: config.instance,
       host_budget: { cpu_millis: 4000, memory_bytes: 4294967296, instances: 4 },
       project_quota: { cpu_millis: 4000, memory_bytes: 4294967296, instances: 4 },
+      service_gateway_address: `host.docker.internal:${config.serviceGatewayPort}`,
     },
     containers: {
       host_id: config.instance,

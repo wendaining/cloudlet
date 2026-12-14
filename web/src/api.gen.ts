@@ -1607,6 +1607,8 @@ export interface components {
             };
             /** @description 项目凭据版本绑定。名称须与 environment 不重复，每个版本须属于同一项目；凭据值只在部署时注入运行时，查询接口只返回名称与版本标识。 */
             secrets?: components["schemas"]["WorkerSecretBinding"][];
+            /** @description 同项目 Worker 服务绑定。部署时解析目标 Worker 的活动版本，运行请求始终指向目标 Worker 的当前活动路由；跨项目或未活动的目标会被拒绝。 */
+            service_bindings?: components["schemas"]["WorkerServiceBinding"][];
             /** @description 显式声明的 workerd 兼容标志，由部署采用的固定版本验证。 */
             compatibility_flags?: string[];
             /** @description SQLite Durable Object 类及其环境绑定，命名空间由项目和 Worker 自动分配。 */
@@ -1668,6 +1670,26 @@ export interface components {
              */
             secret_version_id: string;
         };
+        WorkerServiceBinding: {
+            /** @description 注入运行时的服务绑定名称，须与同次部署的其他绑定名称不重复。 */
+            name: string;
+            /**
+             * Format: uuid
+             * @description 同一项目中目标 Worker 的稳定标识。
+             */
+            target_worker_id: string;
+        };
+        WorkerDeploymentServiceBinding: {
+            /** @description Worker 代码通过 env 访问该绑定时使用的名称。 */
+            name: string;
+            /**
+             * Format: uuid
+             * @description 被引用 Worker 的稳定标识。
+             */
+            target_worker_id: string;
+            /** @description 被引用 Worker 的名称。 */
+            target_worker_name: string;
+        };
         WorkerDeployment: {
             /** Format: uuid */
             id: string;
@@ -1687,6 +1709,8 @@ export interface components {
             compatibility_flags: string[];
             /** @description 该版本固定绑定的项目凭据版本，仅包含名称与版本标识，不含明文。 */
             secrets: components["schemas"]["WorkerSecretBinding"][];
+            /** @description 该版本引用的同项目 Worker。运行请求通过 Gateway 跟随目标 Worker 的活动版本。 */
+            service_bindings: components["schemas"]["WorkerDeploymentServiceBinding"][];
             runtime_version: string;
             runtime_image: string;
             hostname: string;

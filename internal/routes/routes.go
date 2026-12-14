@@ -69,6 +69,12 @@ func (p *Publisher) ReservedHost(host string) bool {
 	return p.gateway.ReservedHost(host)
 }
 
+// ServeHTTP forwards through the same committed route snapshot and in-flight
+// request accounting as the public Gateway.
+func (p *Publisher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	p.gateway.ServeHTTP(w, r)
+}
+
 // DrainProxy waits for requests already sent to a removed proxy endpoint.
 func (p *Publisher) DrainProxy(ctx context.Context, host, target string) error {
 	return p.gateway.DrainProxy(ctx, host, target)

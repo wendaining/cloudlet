@@ -5,13 +5,17 @@ package workerpublish
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
@@ -39,12 +43,14 @@ import (
 const MaxModuleBytes = 1 << 20
 
 var (
-	namePattern              = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-	ErrPublicationIncomplete = errors.New("Worker publication is incomplete")
-	ErrRuntimeNotReady       = errors.New("Worker execution is not ready")
-	ErrObserveUnavailable    = errors.New("Worker 实际状态不可用")
-	ErrSecretVersionNotFound = errors.New("项目凭据版本不存在")
-	ErrSecretKeyUnavailable  = errors.New("项目凭据解密密钥不可用")
+	namePattern                 = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	ErrPublicationIncomplete    = errors.New("Worker publication is incomplete")
+	ErrRuntimeNotReady          = errors.New("Worker execution is not ready")
+	ErrObserveUnavailable       = errors.New("Worker 实际状态不可用")
+	ErrSecretVersionNotFound    = errors.New("项目凭据版本不存在")
+	ErrSecretKeyUnavailable     = errors.New("项目凭据解密密钥不可用")
+	ErrServiceTargetNotFound    = errors.New("Worker 服务目标不存在")
+	ErrServiceTargetUnavailable = errors.New("Worker 服务目标不可用")
 )
 
 type Request struct {
@@ -54,6 +60,7 @@ type Request struct {
 	CompatibilityFlags []string               `json:"compatibility_flags,omitempty"`
 	Environment        map[string]string      `json:"environment,omitempty"`
 	Secrets            []SecretBinding        `json:"secrets,omitempty"`
+	ServiceBindings    []ServiceBinding       `json:"service_bindings,omitempty"`
 	Stage              bool                   `json:"stage,omitempty"`
 	DurableObjects     []DurableObjectBinding `json:"durable_objects,omitempty"`
 }
@@ -63,6 +70,13 @@ type Request struct {
 type SecretBinding struct {
 	Name            string `json:"name"`
 	SecretVersionID string `json:"secret_version_id"`
+}
+
+// ServiceBinding references another Worker in the same project by its stable
+// identifier. Runtime traffic follows that Worker's active route.
+type ServiceBinding struct {
+	Name           string `json:"name"`
+	TargetWorkerID string `json:"target_worker_id"`
 }
 
 type DurableObjectBinding struct {
@@ -94,6 +108,36 @@ func (s *Service) resolveSecrets(ctx context.Context, projectID uuid.UUID, envir
 		refs = append(refs, database.WorkerDeploymentSecret{Name: binding.Name, SecretVersionID: versionID})
 	}
 	return values, refs, nil
+}
+
+func (s *Service) resolveServiceBindings(ctx context.Context, projectID uuid.UUID, bindings []ServiceBinding) ([]database.WorkerDeploymentServiceBinding, []workers.ServiceBinding, error) {
+	records := make([]database.WorkerDeploymentServiceBinding, 0, len(bindings))
+	runtimeBindings := make([]workers.ServiceBinding, 0, len(bindings))
+	for _, binding := range bindings {
+		targetID := uuid.MustParse(binding.TargetWorkerID)
+		target, err := s.store.WorkerServiceTarget(ctx, projectID, targetID)
+		switch {
+		case errors.Is(err, database.ErrWorkerServiceTargetNotFound):
+			return nil, nil, fmt.Errorf("%w: %s", ErrServiceTargetNotFound, targetID)
+		case errors.Is(err, database.ErrWorkerServiceTargetUnavailable):
+			return nil, nil, fmt.Errorf("%w: %s", ErrServiceTargetUnavailable, targetID)
+		case err != nil:
+			return nil, nil, fmt.Errorf("resolve Worker service binding %q target %s: %w", binding.Name, targetID, err)
+		}
+		records = append(records, database.WorkerDeploymentServiceBinding{
+			Name:             binding.Name,
+			TargetWorkerID:   target.Worker.ID,
+			TargetWorkerName: target.Worker.Name,
+			TargetHostname:   target.Deployment.Hostname,
+		})
+		runtimeBindings = append(runtimeBindings, workers.ServiceBinding{
+			Name:           binding.Name,
+			TargetHost:     target.Deployment.Hostname,
+			GatewayAddress: s.configuration.ServiceGatewayAddress,
+			GatewayToken:   s.serviceToken,
+		})
+	}
+	return records, runtimeBindings, nil
 }
 
 func (r Request) namespaces(projectID uuid.UUID, worker string) ([]durableobjects.Namespace, error) {
@@ -129,11 +173,46 @@ func ValidateRequest(name, key string, request Request) (workers.RuntimeConfig, 
 	if err := validateSecretBindings(request.Environment, request.Secrets); err != nil {
 		return workers.RuntimeConfig{}, err
 	}
+	if err := validateRequestServiceBindings(request); err != nil {
+		return workers.RuntimeConfig{}, err
+	}
 	prepared, err := workers.PrepareModuleWithFlagsAndEnvironment([]byte(request.Module), request.CompatibilityDate, request.CompatibilityFlags, request.Environment)
 	if err != nil {
 		return prepared, fmt.Errorf("validate Worker module: %w: %w", fs.ErrInvalid, err)
 	}
 	return prepared, nil
+}
+
+func validateRequestServiceBindings(request Request) error {
+	if len(request.ServiceBindings) > workers.MaxServiceBindings {
+		return fmt.Errorf("Worker supports up to %d service bindings: %w", workers.MaxServiceBindings, fs.ErrInvalid)
+	}
+	seen := make(map[string]struct{}, len(request.Environment)+len(request.Secrets)+len(request.ServiceBindings))
+	for name := range request.Environment {
+		seen[name] = struct{}{}
+	}
+	for _, binding := range request.Secrets {
+		seen[binding.Name] = struct{}{}
+	}
+	for _, object := range request.DurableObjects {
+		for _, name := range object.Bindings {
+			seen[name] = struct{}{}
+		}
+	}
+	for _, binding := range request.ServiceBindings {
+		if !workers.ValidEnvironmentName(binding.Name) {
+			return fmt.Errorf("invalid Worker service binding name %q: %w", binding.Name, fs.ErrInvalid)
+		}
+		if _, exists := seen[binding.Name]; exists {
+			return fmt.Errorf("Worker service binding %q conflicts with another binding: %w", binding.Name, fs.ErrInvalid)
+		}
+		seen[binding.Name] = struct{}{}
+		id, err := uuid.Parse(binding.TargetWorkerID)
+		if err != nil || id == uuid.Nil {
+			return fmt.Errorf("Worker service binding %q has an invalid target Worker ID: %w", binding.Name, fs.ErrInvalid)
+		}
+	}
+	return nil
 }
 
 func validateSecretBindings(environment map[string]string, bindings []SecretBinding) error {
@@ -198,6 +277,9 @@ type Service struct {
 	controlContext context.Context
 	stopController context.CancelCauseFunc
 	monitorDone    chan struct{}
+	serviceGateway *http.Server
+	serviceDone    chan error
+	serviceToken   string
 	mu             sync.Mutex
 }
 
@@ -263,6 +345,10 @@ func NewService(ctx context.Context, store *database.Store, docker *client.Clien
 	if !acquired {
 		return nil, errors.New("another Worker controller already owns this host")
 	}
+	s.serviceToken = serviceGatewayToken(secretKey, instance, configuration.ServiceGatewayAddress)
+	if err = s.startServiceGateway(); err != nil {
+		return nil, err
+	}
 	if _, err = s.reservations.SetHostCapacity(ctx, configuration.HostID, resources(configuration.HostBudget)); err != nil {
 		return nil, err
 	}
@@ -278,12 +364,72 @@ func NewService(ctx context.Context, store *database.Store, docker *client.Clien
 	return s, nil
 }
 
+func (s *Service) startServiceGateway() error {
+	_, port, err := net.SplitHostPort(s.configuration.ServiceGatewayAddress)
+	if err != nil {
+		return fmt.Errorf("parse Worker service gateway address %q: %w", s.configuration.ServiceGatewayAddress, err)
+	}
+	listener, err := net.Listen("tcp4", net.JoinHostPort("0.0.0.0", port))
+	if err != nil {
+		return fmt.Errorf("listen for Worker service bindings on port %s: %w", port, err)
+	}
+	s.serviceGateway = &http.Server{
+		Handler:           s.serviceGatewayHandler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+	s.serviceDone = make(chan error, 1)
+	go func() {
+		s.serviceDone <- s.serviceGateway.Serve(listener)
+	}()
+	return nil
+}
+
+func (s *Service) serviceGatewayHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received := r.Header.Get(workers.ServiceTokenHeader)
+		if len(received) != len(s.serviceToken) || subtle.ConstantTimeCompare([]byte(received), []byte(s.serviceToken)) != 1 {
+			http.NotFound(w, r)
+			return
+		}
+		r.Header.Del(workers.ServiceTokenHeader)
+		s.publisher.ServeHTTP(w, r)
+	})
+}
+
+func serviceGatewayToken(secretKey []byte, instance, address string) string {
+	mac := hmac.New(sha256.New, secretKey)
+	_, _ = mac.Write([]byte("cloudlet-worker-service\x00"))
+	_, _ = mac.Write([]byte(instance))
+	_, _ = mac.Write([]byte{0})
+	_, _ = mac.Write([]byte(address))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 func resources(b config.ResourceBudget) capacity.Resources {
 	return capacity.Resources{CPUMillis: b.CPUMillis, MemoryBytes: b.MemoryBytes, Instances: b.Instances}
 }
 
 func (s *Service) Close() error {
 	var err error
+	if s.serviceGateway != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdownErr := s.serviceGateway.Shutdown(ctx)
+		if shutdownErr != nil {
+			shutdownErr = errors.Join(shutdownErr, s.serviceGateway.Close())
+		}
+		cancel()
+		if s.serviceDone != nil {
+			serveErr := <-s.serviceDone
+			if !errors.Is(serveErr, http.ErrServerClosed) {
+				shutdownErr = errors.Join(shutdownErr, serveErr)
+			}
+		}
+		s.serviceGateway = nil
+		s.serviceDone = nil
+		err = errors.Join(err, shutdownErr)
+	}
 	if s.stopController != nil {
 		s.stopController(context.Canceled)
 		<-s.monitorDone
@@ -390,21 +536,17 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 	if err != nil {
 		return result, false, err
 	}
-	if len(request.Secrets) > 0 {
-		prepared, err = workers.PrepareModuleWithFlagsAndEnvironment([]byte(request.Module), request.CompatibilityDate, request.CompatibilityFlags, environment)
-		if err != nil {
-			return result, false, fmt.Errorf("validate Worker module: %w: %w", fs.ErrInvalid, err)
-		}
-	}
 	namespaces, err := request.namespaces(projectID, name)
 	if err != nil {
 		return result, false, err
 	}
-	if len(namespaces) > 0 {
-		prepared, err = workers.PrepareDurableModuleWithFlagsAndEnvironment(prepared.Module, prepared.CompatibilityDate, namespaces, prepared.CompatibilityFlags, environment)
-		if err != nil {
-			return result, false, fmt.Errorf("validate Durable Object bindings: %w: %w", fs.ErrInvalid, err)
-		}
+	serviceRecords, serviceBindings, err := s.resolveServiceBindings(ctx, projectID, request.ServiceBindings)
+	if err != nil {
+		return result, false, err
+	}
+	prepared, err = workers.PrepareModuleWithBindings([]byte(request.Module), request.CompatibilityDate, request.CompatibilityFlags, environment, namespaces, serviceBindings)
+	if err != nil {
+		return result, false, fmt.Errorf("validate Worker bindings: %w: %w", fs.ErrInvalid, err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -502,6 +644,7 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 		ID: uuid.New(), ProjectID: projectID, OperationID: op.ID, ArtifactDigest: moduleDigest, ConfigDigest: configDigest,
 		Entry: prepared.Entry, CompatibilityDate: prepared.CompatibilityDate, RuntimeVersion: workers.RuntimeVersion, RuntimeImage: s.image,
 		Hostname: request.Hostname, CompatibilityFlags: prepared.CompatibilityFlags, Secrets: secretRefs, CPUMillis: 1000, MemoryBytes: 256 << 20, State: "pending",
+		ServiceBindings: serviceRecords,
 	}, request.Stage)
 	if err != nil {
 		return result, true, err
@@ -536,6 +679,7 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 	}
 	execution, err := s.executions.Start(ctx, executions.StartRequest{ExecutionID: result.Execution.ID, ProjectID: projectID, Spec: containers.Spec{
 		Ownership: ownership, Image: s.image, User: "1000:1000", Port: workers.HTTPPort, Access: containers.AccessProjectPublished, Command: workers.ServeArgs(),
+		ExtraHosts: workerExtraHosts(serviceBindings),
 		Limits:     containers.Limits{CPUMillis: 1000, MemoryBytes: 256 << 20, PIDs: 128, OpenFiles: 1024},
 		Files:      files,
 		DataVolume: dataVolume,
@@ -583,6 +727,13 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 	result.Deployment.State, result.Execution.State = "active", "running"
 	err = s.finish(ctx, &result)
 	return result, true, err
+}
+
+func workerExtraHosts(bindings []workers.ServiceBinding) []string {
+	if len(bindings) == 0 {
+		return nil
+	}
+	return []string{"host.docker.internal:host-gateway"}
 }
 
 func (s *Service) ownership(result Result) containers.Ownership {

@@ -417,6 +417,7 @@ func (s Spec) createOptions() (client.ContainerCreateOptions, error) {
 			RestartPolicy: container.RestartPolicy{
 				Name: container.RestartPolicyDisabled,
 			},
+			ExtraHosts: slices.Clone(s.ExtraHosts),
 			Resources: container.Resources{
 				NanoCPUs:  s.Limits.CPUMillis * 1_000_000,
 				Memory:    s.Limits.MemoryBytes,

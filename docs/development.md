@@ -72,7 +72,7 @@ make dev 检查配置与端口，使用 compose.yaml 和 compose.dev.yaml 启动
 | 配置 | 用途 |
 | --- | --- |
 | CLOUDLET_INSTANCE | 实例名称，默认 default |
-| CLOUDLET_API_PORT、CLOUDLET_GATEWAY_PORT、CLOUDLET_WEB_PORT | 本机服务端口，默认 8080、8081、5173 |
+| CLOUDLET_API_PORT、CLOUDLET_GATEWAY_PORT、CLOUDLET_SERVICE_GATEWAY_PORT、CLOUDLET_WEB_PORT | 本机服务端口，默认 8080、8081、8082、5173。Worker 服务网关端口省略时使用公开 Gateway 端口加一 |
 | CLOUDLET_DEBUG_PORT | Delve 监听端口，默认 2345 |
 | CLOUDLET_DATABASE_URL | PostgreSQL 地址，包含数据库账号、密码与端口 |
 | CLOUDLET_SECRET_KEY | 64 个十六进制字符的平台密钥，用于加密项目凭据版本 |

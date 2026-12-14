@@ -60,9 +60,13 @@ func (h *handler) DeployWorker(c *gin.Context, projectID, name string, params ap
 			c.JSON(http.StatusBadRequest, apigen.Error{Message: err.Error()})
 		case errors.Is(err, workerpublish.ErrSecretVersionNotFound):
 			c.JSON(http.StatusNotFound, apigen.Error{Message: err.Error()})
+		case errors.Is(err, workerpublish.ErrServiceTargetNotFound):
+			c.JSON(http.StatusNotFound, apigen.Error{Message: err.Error()})
 		case errors.Is(err, workerpublish.ErrSecretKeyUnavailable):
 			c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: err.Error()})
 		case errors.Is(err, database.ErrWorkerAlreadyActive), errors.Is(err, database.ErrWorkerPublicationPending), errors.Is(err, database.ErrWorkerHostnameChanged), errors.Is(err, database.ErrWorkerDeploymentNotReady), errors.Is(err, database.ErrRouteConflict), errors.Is(err, operations.ErrIdempotencyConflict), errors.Is(err, workerpublish.ErrPublicationIncomplete):
+			c.JSON(http.StatusConflict, apigen.Error{Message: err.Error()})
+		case errors.Is(err, workerpublish.ErrServiceTargetUnavailable):
 			c.JSON(http.StatusConflict, apigen.Error{Message: err.Error()})
 		default:
 			h.logger.Error("Worker publication failed", "project", normalizedID, "operation", result.Operation.ID, "error", err)
@@ -165,8 +169,9 @@ func workerDeploymentResponse(result workerpublish.Result) apigen.WorkerDeployme
 		CompatibilityFlags: d.CompatibilityFlags, Hostname: d.Hostname, CpuMillis: d.CPUMillis, MemoryBytes: d.MemoryBytes, State: d.State, Failure: d.Failure,
 		ContainerId: e.ContainerID, ExecutionState: e.State, Generation: int64(e.Generation),
 		OperationPhase: string(o.Phase), OperationOutcome: string(o.Outcome), CreatedAt: d.CreatedAt,
-		LastExit: workerExecutionExitResponse(e.LastExit),
-		Secrets:  workerSecretBindingsResponse(d.Secrets),
+		LastExit:        workerExecutionExitResponse(e.LastExit),
+		Secrets:         workerSecretBindingsResponse(d.Secrets),
+		ServiceBindings: workerServiceBindingsResponse(d.ServiceBindings),
 	}
 	return response
 }
@@ -175,6 +180,18 @@ func workerSecretBindingsResponse(bindings []database.WorkerDeploymentSecret) []
 	response := make([]apigen.WorkerSecretBinding, 0, len(bindings))
 	for _, binding := range bindings {
 		response = append(response, apigen.WorkerSecretBinding{Name: binding.Name, SecretVersionId: binding.SecretVersionID})
+	}
+	return response
+}
+
+func workerServiceBindingsResponse(bindings []database.WorkerDeploymentServiceBinding) []apigen.WorkerDeploymentServiceBinding {
+	response := make([]apigen.WorkerDeploymentServiceBinding, 0, len(bindings))
+	for _, binding := range bindings {
+		response = append(response, apigen.WorkerDeploymentServiceBinding{
+			Name:             binding.Name,
+			TargetWorkerId:   binding.TargetWorkerID,
+			TargetWorkerName: binding.TargetWorkerName,
+		})
 	}
 	return response
 }

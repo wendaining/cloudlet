@@ -20,11 +20,29 @@ test('初始化保留已有凭据并拒绝错误配置', async t => {
   await symlink(filename, alias);
   assert.equal((await loadConfig(alias)).filename, await realpath(filename));
   assert.equal(config.databasePort, 15432);
+  assert.equal(config.serviceGatewayPort, 8082);
   assert.equal(config.env.COMPOSE_PROJECT_NAME, 'cloudlet-default');
   await writeFile(filename, first.replace('CLOUDLET_WEB_PORT=5173', 'CLOUDLET_WEB_PORT=8080'));
   await assert.rejects(loadConfig(filename), /监听端口不能重复/u);
   await writeFile(filename, first + '\nCLOUDLET_TYPO=true\n');
   await assert.rejects(loadConfig(filename), /CLOUDLET_TYPO/u);
+});
+
+test('显式配置 Worker 服务网关端口时使用该端口', async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cloudlet-config-'));
+  t.after(() => rm(directory, { recursive: true }));
+  const filename = path.join(directory, '.env.local');
+  await initialize(filename);
+  const previous = process.env.CLOUDLET_SERVICE_GATEWAY_PORT;
+  process.env.CLOUDLET_SERVICE_GATEWAY_PORT = '18082';
+  t.after(() => {
+    if (previous === undefined) delete process.env.CLOUDLET_SERVICE_GATEWAY_PORT;
+    else process.env.CLOUDLET_SERVICE_GATEWAY_PORT = previous;
+  });
+  const config = await loadConfig(filename);
+  assert.equal(config.serviceGatewayPort, 18082);
+  assert.equal(config.env.CLOUDLET_SERVICE_GATEWAY_PORT, '18082');
+  assert.ok(config.ports.includes(18082));
 });
 
 test('占用真实端口时返回错误', async t => {

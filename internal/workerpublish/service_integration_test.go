@@ -147,7 +147,7 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 	defer cancel()
 	store, docker := openWorkerIntegrationRuntime(t, ctx)
 	// Keep a host slot for the second project in the Durable Object isolation case.
-	configuration := config.WorkerRuntime{Directory: t.TempDir(), HostID: "publication-" + uuid.NewString(), HostBudget: config.ResourceBudget{CPUMillis: 15000, MemoryBytes: 6 << 30, Instances: 15}, ProjectQuota: config.ResourceBudget{CPUMillis: 3000, MemoryBytes: 1 << 30, Instances: 3}}
+	configuration := config.WorkerRuntime{Directory: t.TempDir(), HostID: "publication-" + uuid.NewString(), HostBudget: config.ResourceBudget{CPUMillis: 15000, MemoryBytes: 6 << 30, Instances: 15}, ProjectQuota: config.ResourceBudget{CPUMillis: 3000, MemoryBytes: 1 << 30, Instances: 3}, ServiceGatewayAddress: freeServiceGatewayAddress(t)}
 	secretKey := make([]byte, 32)
 	newFront := func() *gateway.Handler {
 		front, err := gateway.NewHandler(config.Config{APIAddress: "127.0.0.1:0", GatewayAddress: "127.0.0.1:0"}, slog.Default())
