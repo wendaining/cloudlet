@@ -75,6 +75,8 @@ export async function loadConfig(file = process.env.ENV_FILE ?? '.env.local') {
     throw new Error('CLOUDLET_DATABASE_URL 需要完整的本机 PostgreSQL 地址、独立端口、账号、密码、数据库与 sslmode=disable');
   }
   const databasePort = port.parse(database.port);
+  // 未显式配置时沿用网关端口的下一个端口，仅作为本地单实例的便利默认值。
+  // 多实例并行运行时必须通过 CLOUDLET_SERVICE_GATEWAY_PORT 指定独立端口。
   const serviceGatewayPort = env.CLOUDLET_SERVICE_GATEWAY_PORT ?? env.CLOUDLET_GATEWAY_PORT + 1;
   if (!port.safeParse(serviceGatewayPort).success) throw new Error('Worker 服务网关端口无效');
   const ports = [env.CLOUDLET_API_PORT, env.CLOUDLET_GATEWAY_PORT, serviceGatewayPort, env.CLOUDLET_WEB_PORT, env.CLOUDLET_DEBUG_PORT, databasePort];

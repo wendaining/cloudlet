@@ -28,6 +28,23 @@ test('初始化保留已有凭据并拒绝错误配置', async t => {
   await assert.rejects(loadConfig(filename), /CLOUDLET_TYPO/u);
 });
 
+test('显式配置 Worker 服务网关端口时使用该端口', async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cloudlet-config-'));
+  t.after(() => rm(directory, { recursive: true }));
+  const filename = path.join(directory, '.env.local');
+  await initialize(filename);
+  const previous = process.env.CLOUDLET_SERVICE_GATEWAY_PORT;
+  process.env.CLOUDLET_SERVICE_GATEWAY_PORT = '18082';
+  t.after(() => {
+    if (previous === undefined) delete process.env.CLOUDLET_SERVICE_GATEWAY_PORT;
+    else process.env.CLOUDLET_SERVICE_GATEWAY_PORT = previous;
+  });
+  const config = await loadConfig(filename);
+  assert.equal(config.serviceGatewayPort, 18082);
+  assert.equal(config.env.CLOUDLET_SERVICE_GATEWAY_PORT, '18082');
+  assert.ok(config.ports.includes(18082));
+});
+
 test('占用真实端口时返回错误', async t => {
   const listener = net.createServer();
   await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
