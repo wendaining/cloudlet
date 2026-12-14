@@ -85,3 +85,29 @@ func (c *Client) ActivateWorkerDeployment(ctx context.Context, projectID, deploy
 	}
 	return apigen.Operation{}, responseError("activate Worker deployment", response.StatusCode(), response.JSON401, response.JSON403, response.JSON404, response.JSON409, response.JSON422, response.JSON503, response.JSONDefault)
 }
+
+// RestoreWorkerDeployment creates a new deployment from a retired stateless
+// Worker version, activates it and returns its durable operation.
+func (c *Client) RestoreWorkerDeployment(ctx context.Context, projectID, deploymentID, key string) (WorkerDeployment, error) {
+	api, err := c.workerAPI()
+	if err != nil {
+		return WorkerDeployment{}, fmt.Errorf("create Worker restore client: %w", err)
+	}
+	response, err := api.RestoreWorkerDeploymentWithResponse(ctx, projectID, deploymentID, &apigen.RestoreWorkerDeploymentParams{IdempotencyKey: key})
+	if err != nil {
+		return WorkerDeployment{}, fmt.Errorf("restore Worker deployment %q in project %s: %w", deploymentID, projectID, err)
+	}
+	if response.JSON201 != nil {
+		return *response.JSON201, nil
+	}
+	if response.JSON200 != nil {
+		if response.JSON200.OperationOutcome == "failed" {
+			return *response.JSON200, fmt.Errorf("restore Worker deployment %q: %s (operation %s)", deploymentID, response.JSON200.Failure, response.JSON200.OperationId)
+		}
+		return *response.JSON200, nil
+	}
+	if response.JSON429 != nil {
+		return *response.JSON429, fmt.Errorf("restore Worker deployment %q: %s (HTTP %d, operation %s)", deploymentID, response.JSON429.Failure, response.StatusCode(), response.JSON429.OperationId)
+	}
+	return WorkerDeployment{}, responseError("restore Worker deployment", response.StatusCode(), response.JSON400, response.JSON401, response.JSON403, response.JSON404, response.JSON409, response.JSON422, response.JSON500, response.JSON503, response.JSONDefault)
+}

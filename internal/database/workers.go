@@ -48,6 +48,7 @@ type WorkerDeployment struct {
 	OperationID        uuid.UUID
 	ArtifactDigest     string
 	ConfigDigest       string
+	ManifestDigest     string
 	Entry              string
 	CompatibilityDate  string
 	CompatibilityFlags []string `gorm:"serializer:json;type:jsonb"`
@@ -365,6 +366,14 @@ func (s *Store) WorkerServiceTarget(ctx context.Context, projectID, workerID uui
 		return WorkerServiceTarget{}, fmt.Errorf("%w: %s", ErrWorkerServiceTargetUnavailable, workerID)
 	}
 	return WorkerServiceTarget{Worker: worker, Deployment: deployment, Execution: execution}, nil
+}
+
+func (s *Store) WorkerByID(ctx context.Context, projectID, workerID uuid.UUID) (Worker, error) {
+	var worker Worker
+	if err := s.DB.WithContext(ctx).Where("project_id = ? AND id = ?", projectID, workerID).Take(&worker).Error; err != nil {
+		return Worker{}, fmt.Errorf("read Worker %s in project %s: %w", workerID, projectID, err)
+	}
+	return worker, nil
 }
 
 func (s *Store) WorkerDeploymentByOperation(ctx context.Context, projectID, operationID uuid.UUID) (WorkerDeployment, WorkerExecution, error) {

@@ -152,6 +152,71 @@ func (h *handler) ActivateWorkerDeployment(c *gin.Context, projectID, deployment
 	}
 }
 
+func (h *handler) RestoreWorkerDeployment(c *gin.Context, projectID, deploymentID string, params apigen.RestoreWorkerDeploymentParams) {
+	_, normalizedID, membership, ok := h.projectAccess(c, projectID)
+	if !ok {
+		return
+	}
+	if membership.Role != "owner" && membership.Role != "developer" {
+		c.JSON(http.StatusForbidden, apigen.Error{Message: "只有项目所有者和开发者可以恢复 Worker 版本"})
+		return
+	}
+	if h.workers == nil {
+		c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: "Worker 执行环境未配置"})
+		return
+	}
+	id, err := uuid.Parse(deploymentID)
+	if err != nil || id == uuid.Nil {
+		c.JSON(http.StatusNotFound, apigen.Error{Message: "Worker 版本不存在"})
+		return
+	}
+	result, created, err := h.workers.Restore(c.Request.Context(), uuid.MustParse(normalizedID), id, params.IdempotencyKey)
+	if result.Deployment.ID != uuid.Nil {
+		c.Header("Location", deploymentLocation(normalizedID, result.Deployment.ID))
+	}
+	if err != nil {
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			c.JSON(http.StatusNotFound, apigen.Error{Message: "Worker 版本不存在"})
+		case errors.Is(err, workerpublish.ErrSecretKeyUnavailable):
+			c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: err.Error()})
+		case errors.Is(err, workerpublish.ErrWorkerDeploymentBindingsInvalid),
+			errors.Is(err, workerpublish.ErrWorkerDeploymentNotStateless):
+			c.JSON(http.StatusUnprocessableEntity, apigen.Error{Message: err.Error()})
+		case errors.Is(err, workerpublish.ErrWorkerDeploymentNotRetired),
+			errors.Is(err, database.ErrWorkerPublicationPending),
+			errors.Is(err, database.ErrWorkerHostnameChanged),
+			errors.Is(err, database.ErrWorkerDeploymentNotReady),
+			errors.Is(err, database.ErrRouteConflict),
+			errors.Is(err, operations.ErrIdempotencyConflict),
+			errors.Is(err, workerpublish.ErrPublicationIncomplete):
+			c.JSON(http.StatusConflict, apigen.Error{Message: err.Error()})
+		case errors.Is(err, fs.ErrInvalid):
+			c.JSON(http.StatusBadRequest, apigen.Error{Message: err.Error()})
+		case errors.Is(err, capacity.ErrInsufficientCapacity):
+			if result.Deployment.ID != uuid.Nil {
+				c.JSON(http.StatusTooManyRequests, workerDeploymentResponse(result))
+				return
+			}
+			h.failure(c, err)
+		default:
+			var preflight *workers.PreflightError
+			if errors.As(err, &preflight) || errors.Is(err, workerpublish.ErrRuntimeNotReady) {
+				c.JSON(http.StatusUnprocessableEntity, apigen.Error{Message: err.Error()})
+				return
+			}
+			h.logger.Error("Worker restore failed", "project", normalizedID, "deployment", id, "operation", result.Operation.ID, "error", err)
+			h.failure(c, err)
+		}
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	c.JSON(status, workerDeploymentResponse(result))
+}
+
 func operationResponse(op operations.Operation) apigen.Operation {
 	return apigen.Operation{Id: op.ID, Action: op.Action, Phase: string(op.Phase), Outcome: string(op.Outcome), CreatedAt: op.CreatedAt, UpdatedAt: op.UpdatedAt}
 }

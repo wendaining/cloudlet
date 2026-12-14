@@ -94,6 +94,16 @@ func (s *Store) WorkerDurableNamespaces(ctx context.Context, projectID, workerID
 	return namespaces, nil
 }
 
+func (s *Store) WorkerHasDurableStorage(ctx context.Context, projectID, workerID uuid.UUID) (bool, error) {
+	var exists bool
+	if err := s.DB.WithContext(ctx).
+		Raw("SELECT EXISTS (SELECT 1 FROM worker_durable_storage WHERE project_id = ? AND worker_id = ?)", projectID, workerID).
+		Row().Scan(&exists); err != nil {
+		return false, fmt.Errorf("inspect Durable Object storage for Worker %s in project %s: %w", workerID, projectID, err)
+	}
+	return exists, nil
+}
+
 // ClaimWorkerDurableStorage assigns the storage to one pending execution.
 func (s *Store) ClaimWorkerDurableStorage(ctx context.Context, execution WorkerExecution, namespaces []durableobjects.Namespace) (WorkerDurableStorage, error) {
 	storage := WorkerDurableStorage{WorkerID: execution.WorkerID, ProjectID: execution.ProjectID, VolumeName: "cloudlet-do-" + execution.WorkerID.String()}

@@ -2386,6 +2386,110 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: deploymentID
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: restoreWorkerDeployment
+      description: 由项目所有者或开发者从已退役的无状态 Worker 版本恢复服务。服务校验历史产物与绑定，创建新版本，预检并启动真实 workerd，就绪后切换域名路由并排空旧执行。同一幂等键复用恢复结果。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+      responses:
+        "200":
+          description: 已存在的恢复结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerDeployment"
+          headers:
+            Location:
+              description: 恢复版本的项目内查询地址
+              schema:
+                type: string
+        "201":
+          description: 新创建的恢复版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerDeployment"
+          headers:
+            Location:
+              description: 恢复版本的项目内查询地址
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: 历史版本状态、命名冲突或幂等请求冲突
+          headers:
+            Location:
+              description: 已登记恢复版本的项目内查询地址。版本尚未登记时省略。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: 历史产物、绑定或运行时就绪校验失败
+          headers:
+            Location:
+              description: 已登记恢复版本的项目内查询地址。版本尚未登记时省略。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: 容量不足
+          headers:
+            Location:
+              description: 恢复版本的项目内查询地址
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerDeployment"
+        "500":
+          description: 恢复步骤失败
+          headers:
+            Location:
+              description: 已登记恢复版本的项目内查询地址。版本尚未登记时省略。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   parameters:
     BrowserProjectID:

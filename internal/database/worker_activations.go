@@ -113,3 +113,32 @@ func (s *Store) StopRetiredWorkerExecution(ctx context.Context, projectID, execu
 	}
 	return nil
 }
+
+// FailWorkerRestore records a failed restore attempt after its candidate
+// execution has been stopped. A ready candidate remains immutable history
+// unless this explicit cleanup path marks it failed.
+func (s *Store) FailWorkerRestore(ctx context.Context, projectID, deploymentID, executionID uuid.UUID, cause error, cleaned bool) error {
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&WorkerDeployment{}).
+			Where("project_id = ? AND id = ? AND state IN ('pending', 'ready')", projectID, deploymentID).
+			Updates(map[string]any{"state": "failed", "failure": cause.Error()})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return fmt.Errorf("Worker deployment %s is not pending or ready", deploymentID)
+		}
+		if cleaned {
+			updated := tx.Model(&WorkerExecution{}).
+				Where("project_id = ? AND id = ? AND deployment_id = ?", projectID, executionID, deploymentID).
+				Update("state", "stopped")
+			if updated.Error != nil {
+				return updated.Error
+			}
+			if updated.RowsAffected != 1 {
+				return fmt.Errorf("Worker execution %s is not recorded for deployment %s", executionID, deploymentID)
+			}
+		}
+		return nil
+	})
+}

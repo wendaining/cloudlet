@@ -250,6 +250,18 @@ go test -race -count=1 -tags=integration -run TestWorkerPublicationHTTP -v ./int
 
 用例通过项目会话发布真实 ES Module，核对公开 HTTP 响应、不可变产物摘要、容器归属与资源限制。验证所有者与开发者发布、查看者只读、跨项目拒绝、共享客户端调用和并发幂等。项目凭据用例在真实 PostgreSQL 中创建同一名称的两个版本，分别绑定到两个 Worker 并通过 Gateway 读取各自的值；候选版本绑定新版本并激活后，旧部署仍保留原版本引用。用例同时验证幂等重放、跨项目与未知版本返回 404、重名和与 `environment` 冲突返回 400、超过 Worker 绑定上限的凭据值返回 400，以及响应和拒绝信息不包含凭据明文。未完成发布的 409 响应提供已登记版本的 `Location`。另一项目在候选 Worker 准备期间实际发布同域路由，验证激活冲突的 409 响应可通过 `Location` 查询失败版本，容器与容量已经释放，已发布的项目路由继续响应。版本登记前的冲突省略查询地址。语法、初始化、就绪、容量与真实存储权限错误保留原始原因，确认失败执行停止后释放容量。重建控制器后查询原版本并访问原执行。真实终止 PostgreSQL 控制连接后，新发布被拒绝，已有 Worker 继续响应。
 
+## Worker 历史版本恢复验收
+
+恢复使用真实 PostgreSQL、Docker、workerd、管理 HTTP 接口与 Gateway 验证。
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+go test -race -count=1 -tags=integration -run TestWorkerDeploymentRestoreHTTP -v ./internal/workerpublish
+```
+
+用例发布带环境变量和项目凭据版本的历史版本 A，再发布并激活版本 B。恢复 A 后，用例核对公开响应恢复为 A，旧版本 B 容器被删除，项目只占用一个实例，历史查询的活动版本指向新版本，相同幂等键返回原版本且不增加执行记录。用例继续验证查看者返回 403，非项目成员返回 404，未认证返回 401，无效幂等键返回 400，活动版本和幂等键冲突返回 409。删除历史环境变量产物或项目凭据绑定后，恢复返回 422，当前活动版本继续提供响应且不创建新执行。升级前没有部署清单的版本在配置可重新生成时仍能恢复。共享客户端调用恢复接口并验证重试复用结果。
+
 通过管理 API 发布一个带 SQLite Durable Object 的 Worker，用 Gateway 分别写入和读取两个对象，验证对象隔离与事务回滚。通过 Docker 重启同一执行后，从 Docker 观测到的实际回环端点读取对象，验证对象标识和已提交值保持一致。
 
 `TestWorkerServiceBindingHTTP` 使用真实 PostgreSQL、Docker、workerd 与 Gateway 部署同项目目标 Worker 和调用方。调用方通过 `env.BACKEND.fetch()` 访问固定目标域名，验证路径、查询、方法、请求体和目标版本响应。目标 Worker 激活候选版本后，不重新部署调用方即可返回新版本。测试还验证跨项目目标返回 404、不可用目标返回 409、绑定名称冲突返回 400，以及公开部署元数据不暴露内网 Gateway 地址或令牌。
