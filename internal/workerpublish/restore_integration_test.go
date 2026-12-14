@@ -38,10 +38,11 @@ func TestWorkerDeploymentRestoreHTTP(t *testing.T) {
 	defer cancel()
 	store, docker := openWorkerIntegrationRuntime(t, ctx)
 	configuration := config.WorkerRuntime{
-		Directory:    t.TempDir(),
-		HostID:       "restore-" + uuid.NewString(),
-		HostBudget:   config.ResourceBudget{CPUMillis: 16000, MemoryBytes: 8 << 30, Instances: 16},
-		ProjectQuota: config.ResourceBudget{CPUMillis: 12000, MemoryBytes: 6 << 30, Instances: 12},
+		Directory:             t.TempDir(),
+		HostID:                "restore-" + uuid.NewString(),
+		HostBudget:            config.ResourceBudget{CPUMillis: 16000, MemoryBytes: 8 << 30, Instances: 16},
+		ProjectQuota:          config.ResourceBudget{CPUMillis: 12000, MemoryBytes: 6 << 30, Instances: 12},
+		ServiceGatewayAddress: freeServiceGatewayAddress(t),
 	}
 	secretSum := sha256.Sum256([]byte("worker-restore-integration-secret"))
 	secretKey := secretSum[:]
