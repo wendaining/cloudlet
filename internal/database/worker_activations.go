@@ -18,6 +18,7 @@ type WorkerActivation struct {
 	DeploymentID         uuid.UUID
 	PreviousDeploymentID uuid.UUID
 	PreviousTarget       string
+	PreviousTargets      []string `gorm:"serializer:json;type:jsonb"`
 }
 
 func (s *Store) ReadyWorkerDeployment(ctx context.Context, deployment WorkerDeployment, execution WorkerExecution) error {
@@ -69,7 +70,15 @@ func (s *Store) SwitchWorkerDeployment(ctx context.Context, deployment WorkerDep
 		if err != nil {
 			return err
 		}
-		activation.PreviousTarget = route.Target
+		targets, err := routeTargets(tx, route)
+		if err != nil {
+			return err
+		}
+		if len(targets) == 0 {
+			return fmt.Errorf("Worker %s route %s has no upstream targets: %w", deployment.WorkerID, deployment.Hostname, ErrRouteConflict)
+		}
+		activation.PreviousTarget = targets[0]
+		activation.PreviousTargets = targets
 		if err := changeWorkerDeploymentState(tx, deployment.ProjectID, activation.PreviousDeploymentID, "active", "retired"); err != nil {
 			return err
 		}
@@ -79,8 +88,16 @@ func (s *Store) SwitchWorkerDeployment(ctx context.Context, deployment WorkerDep
 		if err := tx.Model(&worker).Update("active_deployment_id", deployment.ID).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&route).Update("target", target).Error; err != nil {
+		if err := tx.Model(&route).Updates(map[string]any{"target": target, "updated_at": gorm.Expr("CURRENT_TIMESTAMP")}).Error; err != nil {
 			return routeWriteError("switch Worker route", err)
+		}
+		if err := tx.Where("route_id = ?", route.ID).Delete(&ProjectRouteTarget{}).Error; err != nil {
+			return fmt.Errorf("clear previous Worker route targets: %w", err)
+		}
+		if err := tx.Model(&WorkerExecution{}).
+			Where("project_id = ? AND deployment_id = ? AND state = 'running'", deployment.ProjectID, deployment.ID).
+			Update("target", target).Error; err != nil {
+			return err
 		}
 		if err := tx.Create(&activation).Error; err != nil {
 			return err

@@ -12,6 +12,7 @@ type WorkerPublicationRequest = apigen.DeployWorkerRequest
 type WorkerDeployment = apigen.WorkerDeployment
 type WorkerDurableObjectNamespace = apigen.WorkerDurableObjectNamespace
 type WorkerDurableObjectNamespaceList = apigen.WorkerDurableObjectNamespaceList
+type WorkerReplicaSet = apigen.WorkerReplicaSet
 
 func (c *Client) workerAPI() (*apigen.ClientWithResponses, error) {
 	transport := *c.apiHTTP
@@ -110,4 +111,25 @@ func (c *Client) RestoreWorkerDeployment(ctx context.Context, projectID, deploym
 		return *response.JSON429, fmt.Errorf("restore Worker deployment %q: %s (HTTP %d, operation %s)", deploymentID, response.JSON429.Failure, response.StatusCode(), response.JSON429.OperationId)
 	}
 	return WorkerDeployment{}, responseError("restore Worker deployment", response.StatusCode(), response.JSON400, response.JSON401, response.JSON403, response.JSON404, response.JSON409, response.JSON422, response.JSON500, response.JSON503, response.JSONDefault)
+}
+
+// ScaleWorker sets the desired replica count for a Worker's active deployment.
+func (c *Client) ScaleWorker(ctx context.Context, projectID, name, key string, replicas int64) (WorkerReplicaSet, error) {
+	api, err := c.workerAPI()
+	if err != nil {
+		return WorkerReplicaSet{}, fmt.Errorf("create Worker scale client: %w", err)
+	}
+	response, err := api.ScaleWorkerWithResponse(ctx, projectID, name, &apigen.ScaleWorkerParams{IdempotencyKey: key}, apigen.ScaleWorkerRequest{Replicas: replicas})
+	if err != nil {
+		return WorkerReplicaSet{}, fmt.Errorf("scale Worker %q in project %s: %w", name, projectID, err)
+	}
+	if response.JSON200 != nil {
+		return *response.JSON200, nil
+	}
+	for _, failure := range []*apigen.WorkerReplicaSet{response.JSON422, response.JSON429} {
+		if failure != nil {
+			return *failure, fmt.Errorf("scale Worker %q: %s (HTTP %d, operation %s)", name, failure.Failure, response.StatusCode(), failure.OperationId)
+		}
+	}
+	return WorkerReplicaSet{}, responseError("scale Worker", response.StatusCode(), response.JSON400, response.JSON401, response.JSON403, response.JSON404, response.JSON409, response.JSON500, response.JSON503, response.JSONDefault)
 }

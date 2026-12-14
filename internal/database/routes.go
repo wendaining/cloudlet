@@ -22,6 +22,7 @@ type ProjectRoute struct {
 	Host                      string
 	PathPrefix                string
 	Target                    string
+	Targets                   []string `gorm:"-"`
 	StaticSiteVersionID       *uuid.UUID
 	StaticSitePrimary         bool
 	StaticSiteDirectory       string `gorm:"->"`
@@ -98,6 +99,9 @@ func (s *Store) RouteSnapshot(ctx context.Context) (int64, []ProjectRoute, error
 			Order("routes.host, routes.path_prefix, routes.project_id").
 			Find(&routes).Error; err != nil {
 			return fmt.Errorf("read project routes: %w", err)
+		}
+		if err := attachRouteTargets(tx, routes); err != nil {
+			return err
 		}
 		return nil
 	})

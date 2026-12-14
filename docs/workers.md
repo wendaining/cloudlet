@@ -1,6 +1,6 @@
 # Worker 发布
 
-首个无状态 Worker 通过共享管理 API 发布，项目所有者和 developer 成员可以调用。项目成员可以查询版本、执行和 Operation。输入为已经打包的单文件 JavaScript ES Module，入口固定为 `index.mjs`，模块 UTF-8 字节上限为一 MiB。
+首个无状态 Worker 通过共享管理 API 发布，项目所有者和 developer 成员可以调用。项目成员可以查询版本、执行、副本和 Operation。输入为已经打包的单文件 JavaScript ES Module，入口固定为 `index.mjs`，模块 UTF-8 字节上限为一 MiB。
 
 ## 运行配置
 
@@ -55,7 +55,7 @@ Worker 名称由小写字母、数字和单个连字符分隔的名称段组成�
 可选的 `service_bindings` 将同项目 Worker 绑定到另一个 Worker 的 `env`，例如 `[{"name":"BACKEND","target_worker_id":"..."}]`。部署时只按当前项目解析目标，目标必须存在活动版本并具有运行中的执行，未知或跨项目目标返回 404，未活动或执行已停止的目标返回 409。绑定固定目标 Worker 标识，运行请求通过受令牌保护的内网 Gateway 指向目标当前活动路由，因此目标切换版本或恢复历史版本后调用方无需重新部署。目标处理请求的路径、查询、方法和请求体与调用一致。最多声明 64 个服务绑定，名称与环境变量、凭据和 Durable Object 绑定不重复。部署响应只返回名称、目标 Worker 标识与名称，不返回内网地址或访问令牌。
 可选的 `compatibility_flags` 接受最多 64 个显式标志，例如 `["nodejs_compat"]`。兼容日期与声明标志一起交给固定 workerd 验证，未知或与日期冲突的标志会使预检失败。通过验证的标志固定在运行配置与版本记录中，发布响应和版本查询均返回该列表。
 
-发布先预留容量，再预检模块并启动实际 workerd。真实回环端点的 GET `/` 返回 200 至 399 后，在同一事务中登记活动版本、执行标识和域名路由。项目内其他路由保持有效。Gateway 应用已提交快照后返回 201，响应包含 `id`、`worker_id`、`execution_id`、`operation_id`、产物摘要、容器标识和操作终态。`Location` 指向版本查询地址。
+发布先预留容量，再预检模块并启动实际 workerd。真实回环端点的 GET `/` 返回 200 至 399 后，在同一事务中登记活动版本、执行标识和域名路由。项目内其他路由保持有效。Gateway 应用已提交快照后返回 201，响应包含 `id`、`worker_id`、`execution_id`、`operation_id`、产物摘要、容器标识和操作终态。响应同时包含 `desired_replicas` 与 `replicas`，其中 `replicas` 列出该部署的执行记录及 `pending`、`running`、`draining` 或 `stopped` 状态。`Location` 指向版本查询地址。
 
 同一 Worker 的相同幂等键与请求返回同一结果，已结束操作的重试返回 200，并保留成功或失败终态。更换请求内容时返回 409。存在未完成发布时，新的发布请求返回 409。已提交活动版本后的快照同步或收尾失败，可以通过重复原请求完成。显式切换已有活动版本由 #35 交付。
 
@@ -67,7 +67,7 @@ Worker 名称由小写字母、数字和单个连字符分隔的名称段组成�
 GET /api/v1/projects/{projectID}/worker-deployments/{deploymentID}
 ```
 
-查询返回不可变版本、最近执行与操作结果。Go 客户端使用 `pkg/client.PublishWorker` 和 `GetWorkerDeployment` 调用相同接口。
+查询返回不可变版本、最近执行、副本列表与操作结果。Go 客户端使用 `pkg/client.PublishWorker` 和 `GetWorkerDeployment` 调用相同接口。
 
 ```text
 GET /api/v1/projects/{projectID}/workers/{name}/deployments?limit=50&cursor=...
@@ -88,9 +88,31 @@ Idempotency-Key: restore-version-a
 
 升级前登记的版本没有部署清单。此类版本仅在服务能用模块、兼容配置和已记录凭据重新生成完全相同的配置摘要时才能恢复。版本包含环境变量或 Durable Object 绑定而无法核对时返回 422。当前接口只恢复无状态 Worker，Worker 存在 Durable Object 绑定或存储时返回 422。
 
+### 多副本扩缩容
+
+活动中的无状态 Worker 可以通过显式副本数扩缩容。项目所有者和开发者可以调用接口，查看者返回 403，非项目成员或未知 Worker 返回 404。
+
+```text
+POST /api/v1/projects/{projectID}/workers/{name}/scale
+Content-Type: application/json
+Idempotency-Key: two-replicas
+```
+
+```json
+{
+  "replicas": 2
+}
+```
+
+`replicas` 取 1 至 64。没有活动版本或 Worker 声明了 Durable Object 时，超过一个副本的请求返回 409。容量不足返回 429，新副本在就绪检查期限内没有通过时返回 422。前一种情况不创建新容器，后一种情况先停止并删除新容器、释放容量，再保留原活动副本和路由。
+
+扩容先为所有新增副本创建待启动执行并预留项目与主机容量。每个新副本通过真实 workerd 的 HTTP 就绪检查后，服务才在一个事务中提交期望副本数并替换域名路由的全部上游目标。任一新增副本失败时，全部新增执行都得到清理，原活动版本保持服务。Gateway 对同一活动版本的就绪副本按顺序轮流转发请求。
+
+缩容先在路由快照中移除多余上游目标并应用到 Gateway，使新请求只进入保留副本。服务随后最多等待 15 秒处理已选中被移除目标的请求，再停止并删除对应容器，确认清理后释放容量并记录新的期望副本数。重复请求使用原幂等键，已完成或已失败的操作返回原终态。`pkg/client.ScaleWorker` 调用相同接口，MCP 客户端使用 `scale_worker` 工具。
+
 ### MCP 发布
 
-客户端使用当前管理会话 Cookie 连接 `/mcp`。先调用 `get_project` 确认项目可访问，再用 `publish_worker` 提交 `project_id`、`name`、`idempotency_key`、`module`、`compatibility_date` 和 `hostname`。管理 API 核查项目所有者或开发者权限。可用结果包含 `worker_id`、`deployment_id`、`operation_id` 与 `operation_outcome`，随后可用 `get_operation` 和同一项目标识查询终态。已记录版本的发布失败也会返回操作标识。重试同一发布时复用原幂等键和参数。
+客户端使用当前管理会话 Cookie 连接 `/mcp`。先调用 `get_project` 确认项目可访问，再用 `publish_worker` 提交 `project_id`、`name`、`idempotency_key`、`module`、`compatibility_date` 和 `hostname`。管理 API 核查项目所有者或开发者权限。可用结果包含 `worker_id`、`deployment_id`、`operation_id` 与 `operation_outcome`，随后可用 `get_operation` 和同一项目标识查询终态。已记录版本的发布失败也会返回操作标识。重试同一发布时复用原幂等键和参数。`scale_worker` 使用相同的项目权限和会话校验，提交 `project_id`、`name`、`idempotency_key` 与 `replicas`。
 
 读取活动版本时，管理 API 通过 Docker 核对原执行容器。容器退出后，`execution_state` 为 `stopped`，`last_exit` 记录原因、观察时间以及 Docker 提供的结束时间和退出码。容器重新运行后，执行状态更新为 `running`，最近退出记录仍可查询。发布 Operation 保留原终态。
 

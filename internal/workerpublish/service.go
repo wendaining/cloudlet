@@ -161,8 +161,8 @@ func (r Request) namespaces(projectID uuid.UUID, worker string) ([]durableobject
 }
 
 func ValidateRequest(name, key string, request Request) (workers.RuntimeConfig, error) {
-	if len(name) > 63 || !namePattern.MatchString(name) || len(key) > 256 || strings.TrimSpace(key) == "" || strings.ContainsRune(key, 0) || !utf8.ValidString(key) {
-		return workers.RuntimeConfig{}, fmt.Errorf("Worker name and Idempotency-Key are invalid: %w", fs.ErrInvalid)
+	if err := validateWorkerNameAndKey(name, key); err != nil {
+		return workers.RuntimeConfig{}, err
 	}
 	if len(request.Module) > MaxModuleBytes || len(request.Hostname) > 253 {
 		return workers.RuntimeConfig{}, fmt.Errorf("Worker module or hostname exceeds its size limit: %w", fs.ErrInvalid)
@@ -215,6 +215,13 @@ func validateRequestServiceBindings(request Request) error {
 	return nil
 }
 
+func validateWorkerNameAndKey(name, key string) error {
+	if len(name) > 63 || !namePattern.MatchString(name) || len(key) > 256 || strings.TrimSpace(key) == "" || strings.ContainsRune(key, 0) || !utf8.ValidString(key) {
+		return fmt.Errorf("Worker name and Idempotency-Key are invalid: %w", fs.ErrInvalid)
+	}
+	return nil
+}
+
 func validateSecretBindings(environment map[string]string, bindings []SecretBinding) error {
 	if len(bindings) > workers.MaxEnvironmentBindings {
 		return fmt.Errorf("Worker supports up to %d secret bindings: %w", workers.MaxEnvironmentBindings, fs.ErrInvalid)
@@ -245,6 +252,7 @@ func validateSecretBindings(environment map[string]string, bindings []SecretBind
 type Result struct {
 	Deployment database.WorkerDeployment
 	Execution  database.WorkerExecution
+	Executions []database.WorkerExecution
 	Operation  operations.Operation
 }
 
@@ -513,14 +521,24 @@ func (s *Service) Get(ctx context.Context, projectID, deploymentID uuid.UUID) (R
 	if err != nil {
 		return Result{}, err
 	}
+	executions, err := s.store.WorkerExecutions(ctx, projectID, deploymentID)
+	if err != nil {
+		return Result{}, err
+	}
 	if deployment.State == "active" && (execution.State == "running" || execution.LastExit.Reason != "") {
 		execution, err = s.observeExecution(ctx, deployment, execution)
 		if err != nil {
 			return Result{}, err
 		}
+		for index := range executions {
+			if executions[index].ID == execution.ID {
+				executions[index] = execution
+				break
+			}
+		}
 	}
 	op, err := s.operations.Get(ctx, projectID, deployment.OperationID)
-	return Result{Deployment: deployment, Execution: execution, Operation: op}, err
+	return Result{Deployment: deployment, Execution: execution, Executions: executions, Operation: op}, err
 }
 
 // Deploy publishes a first version or prepares its replacement for activation.
@@ -573,6 +591,10 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 		if err != nil {
 			return result, false, errors.Join(ErrPublicationIncomplete, err)
 		}
+		result.Executions, err = s.store.WorkerExecutions(ctx, projectID, result.Deployment.ID)
+		if err != nil {
+			return result, false, err
+		}
 		if op.Outcome != operations.InProgress {
 			return result, false, nil
 		}
@@ -603,6 +625,9 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 			result.Deployment.State, result.Deployment.Failure = "failed", err.Error()
 			if cleaned {
 				result.Execution.State = "stopped"
+				for index := range result.Executions {
+					result.Executions[index].State = "stopped"
+				}
 			}
 		}
 		if cleaned {
@@ -630,10 +655,13 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 		return result, true, err
 	}
 	files := []containers.File{{Path: "worker/config.capnp", Data: prepared.Config}, {Path: "worker/worker.mjs", Data: prepared.Module}}
+	environmentFiles := make(map[string]string, len(prepared.Environment))
 	for _, binding := range prepared.Environment {
-		if _, err := s.artifacts.Put(strings.NewReader(binding.Value)); err != nil {
+		valueDigest, err := s.artifacts.Put(strings.NewReader(binding.Value))
+		if err != nil {
 			return result, true, fmt.Errorf("save Worker environment value %q: %w", binding.Name, err)
 		}
+		environmentFiles[binding.Name] = valueDigest
 		files = append(files, containers.File{Path: "worker/" + binding.FilePath(), Data: []byte(binding.Value)})
 	}
 	configDigest, err := s.artifacts.Put(bytes.NewReader(prepared.Config))
@@ -652,12 +680,13 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 		ID: uuid.New(), ProjectID: projectID, OperationID: op.ID, ArtifactDigest: moduleDigest, ConfigDigest: configDigest, ManifestDigest: manifestDigest,
 		Entry: prepared.Entry, CompatibilityDate: prepared.CompatibilityDate, RuntimeVersion: workers.RuntimeVersion, RuntimeImage: s.image,
 		Hostname: request.Hostname, CompatibilityFlags: prepared.CompatibilityFlags, Secrets: secretRefs, CPUMillis: 1000, MemoryBytes: 256 << 20, State: "pending",
-		ServiceBindings: serviceRecords,
+		ServiceBindings: serviceRecords, DesiredReplicas: 1, EnvironmentFiles: environmentFiles,
 	}, request.Stage)
 	if err != nil {
 		return result, true, err
 	}
 	result.Deployment, result.Execution = deployment, workerExecution
+	result.Executions = []database.WorkerExecution{workerExecution}
 	recorded = true
 	quota := s.configuration.ProjectQuota
 	if err = s.store.DB.WithContext(ctx).Exec("INSERT INTO capacity_project_quotas (project_id, cpu_millis, memory_bytes, instances) VALUES (?, ?, ?, ?) ON CONFLICT (project_id) DO NOTHING", projectID, quota.CPUMillis, quota.MemoryBytes, quota.Instances).Error; err != nil {
@@ -698,6 +727,11 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 		DataVolume: dataVolume,
 	}})
 	result.Execution.ContainerID = execution.Container.ID
+	for index := range result.Executions {
+		if result.Executions[index].ID == result.Execution.ID {
+			result.Executions[index].ContainerID = result.Execution.ContainerID
+		}
+	}
 	if result.Execution.ContainerID != "" {
 		err = errors.Join(err, s.store.SetWorkerExecutionContainer(ctx, projectID, result.Execution.ID, result.Execution.ContainerID))
 	}
@@ -718,6 +752,7 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 		}
 		committed = true
 		result.Deployment.State, result.Execution.State = "ready", "running"
+		updateResultExecution(&result, result.Execution)
 		err = s.finish(ctx, &result)
 		return result, true, err
 	}
@@ -738,6 +773,7 @@ func (s *Service) Deploy(ctx context.Context, projectID uuid.UUID, name, key str
 	}
 	committed = true
 	result.Deployment.State, result.Execution.State = "active", "running"
+	updateResultExecution(&result, result.Execution)
 	err = s.finish(ctx, &result)
 	return result, true, err
 }
@@ -747,6 +783,16 @@ func workerExtraHosts(bindings []workers.ServiceBinding) []string {
 		return nil
 	}
 	return []string{"host.docker.internal:host-gateway"}
+}
+
+func updateResultExecution(result *Result, execution database.WorkerExecution) {
+	for index := range result.Executions {
+		if result.Executions[index].ID == execution.ID {
+			result.Executions[index] = execution
+			return
+		}
+	}
+	result.Executions = append(result.Executions, execution)
 }
 
 func (s *Service) ownership(result Result) containers.Ownership {

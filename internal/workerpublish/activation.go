@@ -85,21 +85,35 @@ func (s *Service) finishActivation(ctx context.Context, hostname string, activat
 		}
 		op = updated
 	}
-	previous, err := s.Get(ctx, op.ProjectID, activation.PreviousDeploymentID)
+	previousExecutions, err := s.store.WorkerExecutions(ctx, op.ProjectID, activation.PreviousDeploymentID)
 	if err != nil {
 		return op, err
 	}
-	if previous.Execution.State != "stopped" {
+	targets := activation.PreviousTargets
+	if len(targets) == 0 && activation.PreviousTarget != "" {
+		targets = []string{activation.PreviousTarget}
+	}
+	drained := make(map[string]bool, len(targets))
+	for _, target := range targets {
+		if target == "" || drained[target] {
+			continue
+		}
+		drained[target] = true
 		drainCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		err = s.publisher.DrainProxy(drainCtx, hostname, activation.PreviousTarget)
+		err = s.publisher.DrainProxy(drainCtx, hostname, target)
 		cancel()
 		if err != nil && (!errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil) {
-			return op, fmt.Errorf("drain retired Worker %s: %w", previous.Deployment.ID, err)
+			return op, fmt.Errorf("drain retired Worker %s upstream %s: %w", activation.PreviousDeploymentID, target, err)
 		}
-		if err := s.executions.Stop(ctx, executions.StopRequest{ExecutionID: previous.Execution.ID, ProjectID: op.ProjectID, Ownership: s.ownership(previous), ContainerID: previous.Execution.ContainerID}); err != nil {
+	}
+	for _, previous := range previousExecutions {
+		if previous.State == "stopped" {
+			continue
+		}
+		if err := s.executions.Stop(ctx, executions.StopRequest{ExecutionID: previous.ID, ProjectID: op.ProjectID, Ownership: s.executionOwnership(previous), ContainerID: previous.ContainerID}); err != nil {
 			return op, err
 		}
-		if err := s.store.StopRetiredWorkerExecution(ctx, op.ProjectID, previous.Execution.ID); err != nil {
+		if err := s.store.StopRetiredWorkerExecution(ctx, op.ProjectID, previous.ID); err != nil {
 			return op, err
 		}
 	}

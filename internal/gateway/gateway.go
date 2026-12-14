@@ -12,18 +12,25 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wendaining/cloudlet/internal/config"
 )
 
-type pathRoute struct {
-	segments []string
-	handler  http.Handler
-	target   string
+type proxyTarget struct {
+	target  string
+	handler http.Handler
 }
 
-type routeSnapshot map[string][]pathRoute
+type pathRoute struct {
+	segments []string
+	targets  []proxyTarget
+	handler  http.Handler
+	next     atomic.Uint64
+}
+
+type routeSnapshot map[string][]*pathRoute
 
 type proxyEndpoint struct {
 	host   string
@@ -70,44 +77,69 @@ type SiteRoute struct {
 	Handler http.Handler
 }
 
+// ProxyRoute sends requests to one or more equivalent upstream targets.
+type ProxyRoute struct {
+	Host       string
+	PathPrefix string
+	Targets    []string
+}
+
 // ReplaceRoutesWithSites applies proxy routes and in-process sites together.
 func (h *Handler) ReplaceRoutesWithSites(routes []config.Route, sites []SiteRoute) error {
-	combined := slices.Concat(h.staticRoutes, routes)
-	if err := config.ValidateRoutes(combined); err != nil {
+	proxyRoutes := make([]ProxyRoute, 0, len(routes))
+	for _, route := range routes {
+		proxyRoutes = append(proxyRoutes, ProxyRoute{Host: route.Host, PathPrefix: route.PathPrefix, Targets: []string{route.Target}})
+	}
+	return h.ReplaceProxyRoutesWithSites(proxyRoutes, sites)
+}
+
+// ReplaceProxyRoutesWithSites atomically applies multi-target proxy routes and
+// in-process sites. Every target receives requests in round-robin order, and
+// each target retains independent in-flight request accounting for draining.
+func (h *Handler) ReplaceProxyRoutesWithSites(routes []ProxyRoute, sites []SiteRoute) error {
+	if err := config.ValidateRoutes(h.staticRoutes); err != nil {
 		return err
 	}
 	staticHosts := make(map[string]bool, len(h.staticRoutes))
 	for _, route := range h.staticRoutes {
 		staticHosts[CanonicalHost(route.Host)] = true
 	}
-	for _, route := range routes {
-		if staticHosts[CanonicalHost(route.Host)] {
-			return fmt.Errorf("route host %q is reserved by startup configuration", route.Host)
+	type routeKey struct{ host, prefix string }
+	seen := make(map[routeKey]bool, len(routes))
+	snapshot := make(routeSnapshot, len(routes)+len(sites))
+	for _, route := range h.staticRoutes {
+		prefix := route.PathPrefix
+		if prefix == "" {
+			prefix = "/"
 		}
-	}
-	snapshot := make(routeSnapshot, len(combined)+len(sites))
-	for _, route := range combined {
-		target, err := url.Parse(route.Target)
+		path, err := h.newProxyPath(route.Host, prefix, []string{route.Target})
 		if err != nil {
 			return err
 		}
-		proxy := &httputil.ReverseProxy{
-			Transport: h.transport,
-			Rewrite: func(request *httputil.ProxyRequest) {
-				request.SetURL(target)
-				request.SetXForwarded()
-			},
-			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-				h.logger.Error("proxy request failed", "host", route.Host, "error", err)
-				http.Error(w, "upstream unavailable", http.StatusBadGateway)
-			},
-		}
-		var segments []string
-		if route.PathPrefix != "" && route.PathPrefix != "/" {
-			segments = strings.Split(route.PathPrefix[1:], "/")
+		snapshot[CanonicalHost(route.Host)] = append(snapshot[CanonicalHost(route.Host)], path)
+	}
+	for _, route := range routes {
+		prefix := route.PathPrefix
+		if prefix == "" {
+			prefix = "/"
 		}
 		host := CanonicalHost(route.Host)
-		snapshot[host] = append(snapshot[host], pathRoute{segments: segments, handler: proxy, target: route.Target})
+		key := routeKey{host: host, prefix: prefix}
+		if seen[key] {
+			return fmt.Errorf("duplicate route for host %q and path prefix %q", route.Host, prefix)
+		}
+		seen[key] = true
+		if staticHosts[host] {
+			return fmt.Errorf("route host %q is reserved by startup configuration", route.Host)
+		}
+		if len(route.Targets) == 0 {
+			return fmt.Errorf("route for host %q has no upstream targets", route.Host)
+		}
+		path, err := h.newProxyPath(route.Host, prefix, route.Targets)
+		if err != nil {
+			return err
+		}
+		snapshot[host] = append(snapshot[host], path)
 	}
 	for _, site := range sites {
 		if err := config.ValidateRouteHost(site.Host); err != nil {
@@ -122,10 +154,10 @@ func (h *Handler) ReplaceRoutesWithSites(routes []config.Route, sites []SiteRout
 				return fmt.Errorf("duplicate route for host %q and path prefix /", site.Host)
 			}
 		}
-		snapshot[host] = append(snapshot[host], pathRoute{handler: site.Handler})
+		snapshot[host] = append(snapshot[host], &pathRoute{handler: site.Handler})
 	}
 	for _, routes := range snapshot {
-		slices.SortFunc(routes, func(a, b pathRoute) int {
+		slices.SortFunc(routes, func(a, b *pathRoute) int {
 			return cmp.Compare(len(b.segments), len(a.segments))
 		})
 	}
@@ -135,12 +167,50 @@ func (h *Handler) ReplaceRoutesWithSites(routes []config.Route, sites []SiteRout
 	return nil
 }
 
+func (h *Handler) newProxyPath(host, prefix string, targets []string) (*pathRoute, error) {
+	seen := make(map[string]bool, len(targets))
+	path := &pathRoute{}
+	if prefix != "/" {
+		path.segments = strings.Split(prefix[1:], "/")
+	}
+	for _, rawTarget := range targets {
+		if seen[rawTarget] {
+			return nil, fmt.Errorf("route for host %q contains duplicate upstream %q", host, rawTarget)
+		}
+		seen[rawTarget] = true
+		if err := config.ValidateRoutes([]config.Route{{Host: host, PathPrefix: prefix, Target: rawTarget}}); err != nil {
+			return nil, err
+		}
+		target, err := url.Parse(rawTarget)
+		if err != nil {
+			return nil, err
+		}
+		proxy := &httputil.ReverseProxy{
+			Transport: h.transport,
+			Rewrite: func(request *httputil.ProxyRequest) {
+				request.SetURL(target)
+				request.SetXForwarded()
+			},
+			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+				h.logger.Error("proxy request failed", "host", host, "target", rawTarget, "error", err)
+				http.Error(w, "upstream unavailable", http.StatusBadGateway)
+			},
+		}
+		path.targets = append(path.targets, proxyTarget{target: rawTarget, handler: proxy})
+	}
+	return path, nil
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host := CanonicalHost(r.Host)
 	h.mu.Lock()
 	route, status := selectRoute(h.snapshot[host], r.URL)
-	endpoint := proxyEndpoint{host: host, target: route.target}
-	if route.target != "" {
+	var selected *proxyTarget
+	endpoint := proxyEndpoint{host: host}
+	if status == http.StatusOK && route != nil && len(route.targets) > 0 {
+		index := (route.next.Add(1) - 1) % uint64(len(route.targets))
+		selected = &route.targets[index]
+		endpoint.target = selected.target
 		requests := h.inflight[endpoint]
 		if requests == nil {
 			requests = &proxyRequests{done: make(chan struct{})}
@@ -150,7 +220,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Unlock()
 
-	if route.target != "" {
+	if selected != nil {
 		defer h.finishProxyRequest(endpoint)
 	}
 	switch status {
@@ -159,13 +229,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.StatusNotFound:
 		http.NotFound(w, r)
 	default:
-		route.handler.ServeHTTP(w, r)
+		if selected != nil {
+			selected.handler.ServeHTTP(w, r)
+		} else {
+			route.handler.ServeHTTP(w, r)
+		}
 	}
 }
 
-func selectRoute(routes []pathRoute, requestURL *url.URL) (pathRoute, int) {
+func selectRoute(routes []*pathRoute, requestURL *url.URL) (*pathRoute, int) {
 	if len(routes) == 0 {
-		return pathRoute{}, http.StatusNotFound
+		return nil, http.StatusNotFound
 	}
 	if len(routes[0].segments) == 0 {
 		return routes[0], http.StatusOK
@@ -175,7 +249,7 @@ func selectRoute(routes []pathRoute, requestURL *url.URL) (pathRoute, int) {
 	for i, segment := range segments {
 		decoded, err := url.PathUnescape(segment)
 		if err != nil || decoded == "." || decoded == ".." {
-			return pathRoute{}, http.StatusBadRequest
+			return nil, http.StatusBadRequest
 		}
 		segments[i] = decoded
 	}
@@ -184,7 +258,7 @@ func selectRoute(routes []pathRoute, requestURL *url.URL) (pathRoute, int) {
 			return route, http.StatusOK
 		}
 	}
-	return pathRoute{}, http.StatusNotFound
+	return nil, http.StatusNotFound
 }
 
 func (h *Handler) finishProxyRequest(endpoint proxyEndpoint) {
@@ -203,9 +277,11 @@ func (h *Handler) DrainProxy(ctx context.Context, host, target string) error {
 	host = CanonicalHost(host)
 	h.mu.Lock()
 	for _, route := range h.snapshot[host] {
-		if route.target == target {
-			h.mu.Unlock()
-			return fmt.Errorf("cannot drain Gateway upstream %q for %q while it is routed", target, host)
+		for _, endpoint := range route.targets {
+			if endpoint.target == target {
+				h.mu.Unlock()
+				return fmt.Errorf("cannot drain Gateway upstream %q for %q while it is routed", target, host)
+			}
 		}
 	}
 	requests := h.inflight[proxyEndpoint{host: host, target: target}]

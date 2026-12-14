@@ -30,7 +30,13 @@ type EnvironmentBinding struct {
 }
 
 func (b EnvironmentBinding) FilePath() string {
-	return fmt.Sprintf("environment/%s-%x.txt", b.Name, sha256.Sum256([]byte(b.Value)))
+	return EnvironmentFilePath(b.Name, fmt.Sprintf("%x", sha256.Sum256([]byte(b.Value))))
+}
+
+// EnvironmentFilePath returns the immutable file path for one environment
+// value stored under its SHA-256 digest.
+func EnvironmentFilePath(name, digest string) string {
+	return fmt.Sprintf("environment/%s-%s.txt", name, digest)
 }
 
 func prepareEnvironment(values map[string]string) ([]EnvironmentBinding, error) {

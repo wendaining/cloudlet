@@ -236,7 +236,7 @@ func (p *Publisher) syncLocked(ctx context.Context, minimumVersion int64) (int64
 	if p.applied && version == p.appliedVersion {
 		return version, nil
 	}
-	proxies := make([]config.Route, 0, len(records))
+	proxies := make([]gateway.ProxyRoute, 0, len(records))
 	var sites []gateway.SiteRoute
 	for _, record := range records {
 		if record.StaticSiteVersionID != nil {
@@ -252,13 +252,17 @@ func (p *Publisher) syncLocked(ctx context.Context, minimumVersion int64) (int64
 			sites = append(sites, gateway.SiteRoute{Host: record.Host, Handler: handler})
 			continue
 		}
-		proxies = append(proxies, config.Route{
+		targets := record.Targets
+		if len(targets) == 0 && record.Target != "" {
+			targets = []string{record.Target}
+		}
+		proxies = append(proxies, gateway.ProxyRoute{
 			Host:       record.Host,
 			PathPrefix: record.PathPrefix,
-			Target:     record.Target,
+			Targets:    targets,
 		})
 	}
-	if err := p.gateway.ReplaceRoutesWithSites(proxies, sites); err != nil {
+	if err := p.gateway.ReplaceProxyRoutesWithSites(proxies, sites); err != nil {
 		return version, fmt.Errorf("apply route snapshot version %d: %w", version, err)
 	}
 	p.applied = true

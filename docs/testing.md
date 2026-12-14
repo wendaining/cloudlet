@@ -277,6 +277,18 @@ go test -race -count=1 -tags=integration -run '^TestWorkerdServiceBindingForcesT
 
 预检用例使用真实 workerd 验证模块成功、语法错误、初始化错误和缺失静态依赖。顶层输出超过 5 MiB 后，成功模块仍返回 ready，初始化错误保留对应阶段和末尾诊断。
 
+## Worker 多副本验收
+
+无状态 Worker 的副本扩缩容使用真实 PostgreSQL、Docker、workerd、管理 HTTP 接口与 Gateway 验证。
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+go test -race -count=1 -tags=integration -run TestWorkerReplicaScalingHTTP -v ./internal/workerpublish
+```
+
+用例把同一活动版本扩到两个真实 workerd 容器并确认 Gateway 向两个副本都分发请求。缩容时先让两个副本各持有流式请求，核对被移除副本的既有请求完成后容器才退出。容量不足返回 429，就绪检查失败返回 422，两种情况都保留原活动副本和路由并释放本次新增容量。多副本活动版本切换时，核对旧副本全部排空后删除，新版本只保留一个活动副本。部署与查询响应包含 `desired_replicas` 与 `replicas`，幂等重放返回原操作结果且不推进路由快照。
+
 ```sh
 export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
 export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock

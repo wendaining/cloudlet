@@ -53,3 +53,58 @@ func TestListWorkerDurableObjectNamespaces(t *testing.T) {
 		t.Fatalf("unknown project error = %v, want HTTP 404", err)
 	}
 }
+
+func TestScaleWorkerClient(t *testing.T) {
+	projectID := uuid.New()
+	workerID := uuid.New()
+	deploymentID := uuid.New()
+	operationID := uuid.New()
+	executionID := uuid.New()
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/projects/"+projectID.String()+"/workers/api/scale" {
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Idempotency-Key"); got != "scale-two" && got != "scale-four" {
+			t.Fatalf("Idempotency-Key = %q", got)
+		}
+		var request apigen.ScaleWorkerRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("scale request = %+v error=%v", request, err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if request.Replicas == 2 {
+			_ = json.NewEncoder(w).Encode(apigen.WorkerReplicaSet{
+				WorkerId: workerID, DeploymentId: deploymentID, DesiredReplicas: 2, ReadyReplicas: 2,
+				Replicas: []apigen.WorkerReplica{{
+					ExecutionId: executionID, Generation: 2, ContainerId: "container-2", State: "running",
+				}},
+				OperationId: operationID, OperationPhase: "finalizing", OperationOutcome: "succeeded",
+			})
+			return
+		}
+		w.WriteHeader(http.StatusTooManyRequests)
+		_ = json.NewEncoder(w).Encode(apigen.WorkerReplicaSet{
+			WorkerId: workerID, DeploymentId: deploymentID, DesiredReplicas: request.Replicas, ReadyReplicas: 2,
+			OperationId: operationID, OperationPhase: "preparing", OperationOutcome: "failed", Failure: "容量不足",
+		})
+	}))
+	defer server.Close()
+
+	api, err := New(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := api.ScaleWorker(context.Background(), projectID.String(), "api", "scale-two", 2)
+	if err != nil || result.WorkerId != workerID || result.ReadyReplicas != 2 || result.OperationId != operationID {
+		t.Fatalf("scale result = %+v error=%v", result, err)
+	}
+	failed, err := api.ScaleWorker(context.Background(), projectID.String(), "api", "scale-four", 4)
+	if err == nil || !strings.Contains(err.Error(), "429") || failed.Failure != "容量不足" {
+		t.Fatalf("capacity failure = %+v error=%v", failed, err)
+	}
+	if calls != 2 {
+		t.Fatalf("scale calls = %d, want 2", calls)
+	}
+}

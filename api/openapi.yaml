@@ -1555,6 +1555,72 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/workers/{name}/scale:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: scaleWorker
+      description: 设置活动 Worker 版本的期望副本数。扩容先完成容量准入和所有新副本的就绪检查，缩容先移除路由目标并排空请求。所有者和开发者可以调用，同一幂等键复用操作。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScaleWorkerRequest'
+      responses:
+        '200':
+          description: Worker 副本设置结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerReplicaSet'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          description: 新副本未就绪，原活动副本保持服务
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerReplicaSet'
+        '429':
+          description: 容量不足，原活动副本保持服务
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerReplicaSet'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/containers:
     parameters:
       - name: projectID
@@ -3686,6 +3752,72 @@ components:
         target_worker_name:
           type: string
           description: 被引用 Worker 的名称。
+    ScaleWorkerRequest:
+      type: object
+      additionalProperties: false
+      required: [replicas]
+      properties:
+        replicas:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 64
+          description: 当前活动版本期望保留的副本数。
+    WorkerReplica:
+      type: object
+      additionalProperties: false
+      required: [execution_id, generation, container_id, state]
+      properties:
+        execution_id:
+          type: string
+          format: uuid
+        generation:
+          type: integer
+          format: int64
+        container_id:
+          type: string
+        state:
+          type: string
+          description: 执行状态，取值为 pending、running、draining 或 stopped。
+    WorkerReplicaSet:
+      type: object
+      additionalProperties: false
+      required:
+        - worker_id
+        - deployment_id
+        - desired_replicas
+        - ready_replicas
+        - replicas
+        - operation_id
+        - operation_phase
+        - operation_outcome
+        - failure
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+        deployment_id:
+          type: string
+          format: uuid
+        desired_replicas:
+          type: integer
+          format: int64
+        ready_replicas:
+          type: integer
+          format: int64
+        replicas:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkerReplica'
+        operation_id:
+          type: string
+          format: uuid
+        operation_phase:
+          type: string
+        operation_outcome:
+          type: string
+        failure:
+          type: string
     WorkerDeployment:
       type: object
       required:
@@ -3713,6 +3845,8 @@ components:
         - cpu_millis
         - memory_bytes
         - generation
+        - desired_replicas
+        - replicas
         - created_at
       properties:
         id:
@@ -3784,6 +3918,15 @@ components:
         generation:
           type: integer
           format: int64
+        desired_replicas:
+          type: integer
+          format: int64
+          description: 该部署当前期望的活动副本数。
+        replicas:
+          type: array
+          description: 该部署的执行与副本记录，包含当前运行和已经停止的历史执行。
+          items:
+            $ref: '#/components/schemas/WorkerReplica'
         created_at:
           type: string
           format: date-time
