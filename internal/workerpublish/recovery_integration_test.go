@@ -50,8 +50,9 @@ func TestWorkerDeploymentRecoveryAfterProcessTermination(t *testing.T) {
 		APIAddress:           "127.0.0.1:0", GatewayAddress: "127.0.0.1:0",
 		Workers: &config.WorkerRuntime{
 			Directory: filepath.Join(directory, "workers"), HostID: hostID,
-			HostBudget:   config.ResourceBudget{CPUMillis: 6000, MemoryBytes: 2 << 30, Instances: 6},
-			ProjectQuota: config.ResourceBudget{CPUMillis: 6000, MemoryBytes: 2 << 30, Instances: 6},
+			HostBudget:            config.ResourceBudget{CPUMillis: 6000, MemoryBytes: 2 << 30, Instances: 6},
+			ProjectQuota:          config.ResourceBudget{CPUMillis: 6000, MemoryBytes: 2 << 30, Instances: 6},
+			ServiceGatewayAddress: freeServiceGatewayAddress(t),
 		},
 	}
 	configData, err := json.Marshal(configuration)
