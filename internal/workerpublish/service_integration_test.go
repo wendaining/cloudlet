@@ -721,6 +721,27 @@ export default {
 			namespace.ProjectID != ownership.ProjectID || namespace.WorkerID != ownership.WorkerID || namespace.ClassName != "ObjectStore" || namespace.ID == uuid.Nil {
 			t.Fatalf("Durable Object registration: %+v %+v", ownership, namespace)
 		}
+		// The status API must return the identity persisted by the real
+		// deployment, which follows the documented derivation for every version.
+		namespacePath := "/api/v1/projects/" + otherProject.ID + "/workers/objects/durable-object-namespaces"
+		var listed apigen.WorkerDurableObjectNamespaceList
+		if err := json.Unmarshal(request(outsider, http.MethodGet, namespacePath, "", nil, http.StatusOK), &listed); err != nil {
+			t.Fatal(err)
+		}
+		expectedNamespaceID := uuid.NewSHA1(uuid.MustParse(otherProject.ID), []byte("cloudlet/durable-object/objects/ObjectStore"))
+		if len(listed.Namespaces) != 1 {
+			t.Fatalf("namespace status list: %+v", listed.Namespaces)
+		}
+		listedNamespace := listed.Namespaces[0]
+		if listedNamespace.Id != expectedNamespaceID || listedNamespace.Id != namespace.ID || listedNamespace.ClassName != "ObjectStore" {
+			t.Fatalf("namespace identity = %s, stored %s, expected %s", listedNamespace.Id, namespace.ID, expectedNamespaceID)
+		}
+		if listedNamespace.MigrationStatus != apigen.WorkerDurableObjectNamespaceMigrationStatus("active") ||
+			listedNamespace.OwnerExecutionId == nil || *listedNamespace.OwnerExecutionId != published.ExecutionId ||
+			listedNamespace.OwnerDeploymentId == nil || *listedNamespace.OwnerDeploymentId != published.Id {
+			t.Fatalf("namespace owner status: %+v", listedNamespace)
+		}
+		request(owner, http.MethodGet, namespacePath, "", nil, http.StatusNotFound)
 		// Exercise the storage guard directly. The first-publication API rejects
 		// another deployment before it reaches the storage claim.
 		competingOperation, _, err := operationStore.Register(ctx, operations.Registration{
