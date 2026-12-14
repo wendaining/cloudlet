@@ -352,7 +352,7 @@ func NewService(ctx context.Context, store *database.Store, docker *client.Clien
 	if _, err = s.reservations.SetHostCapacity(ctx, configuration.HostID, resources(configuration.HostBudget)); err != nil {
 		return nil, err
 	}
-	if err = s.restoreProjectNetworks(ctx); err != nil {
+	if err = s.recoverWorkerController(ctx); err != nil {
 		return nil, err
 	}
 	if _, err = s.publisher.Sync(ctx); err != nil {
