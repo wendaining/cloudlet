@@ -36,8 +36,9 @@ func TestWorkerReplicaScalingHTTP(t *testing.T) {
 	store, docker := openWorkerIntegrationRuntime(t, ctx)
 	configuration := config.WorkerRuntime{
 		Directory: t.TempDir(), HostID: "replicas-" + uuid.NewString(),
-		HostBudget:   config.ResourceBudget{CPUMillis: 8000, MemoryBytes: 2 << 30, Instances: 8},
-		ProjectQuota: config.ResourceBudget{CPUMillis: 3000, MemoryBytes: 768 << 20, Instances: 3},
+		HostBudget:            config.ResourceBudget{CPUMillis: 8000, MemoryBytes: 2 << 30, Instances: 8},
+		ProjectQuota:          config.ResourceBudget{CPUMillis: 3000, MemoryBytes: 768 << 20, Instances: 3},
+		ServiceGatewayAddress: freeServiceGatewayAddress(t),
 	}
 	secretKey := make([]byte, 32)
 	front, err := gateway.NewHandler(config.Config{APIAddress: "127.0.0.1:0", GatewayAddress: "127.0.0.1:0"}, slog.Default())
