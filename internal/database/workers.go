@@ -57,6 +57,8 @@ type WorkerDeployment struct {
 	Hostname           string
 	CPUMillis          int64
 	MemoryBytes        int64
+	DesiredReplicas    int64
+	EnvironmentFiles   map[string]string `gorm:"serializer:json;type:jsonb"`
 	State              string
 	Failure            string
 	CreatedAt          time.Time
@@ -103,8 +105,10 @@ type WorkerExecution struct {
 	ProjectID          uuid.UUID
 	WorkerID           uuid.UUID
 	DeploymentID       uuid.UUID
+	OperationID        uuid.UUID
 	Generation         uint64
 	ContainerID        string
+	Target             string
 	State              string
 	ObservationVersion int64
 	LastExit           WorkerExit `gorm:"embedded;embeddedPrefix:last_exit_"`
@@ -161,8 +165,14 @@ func (s *Store) CreateWorkerDeployment(ctx context.Context, name string, deploym
 	if deployment.CompatibilityFlags == nil {
 		deployment.CompatibilityFlags = []string{}
 	}
+	if deployment.DesiredReplicas == 0 {
+		deployment.DesiredReplicas = 1
+	}
+	if deployment.EnvironmentFiles == nil {
+		deployment.EnvironmentFiles = map[string]string{}
+	}
 	worker := Worker{ID: uuid.New(), ProjectID: deployment.ProjectID, Name: name}
-	execution := WorkerExecution{ID: uuid.New(), ProjectID: deployment.ProjectID, DeploymentID: deployment.ID, State: "pending"}
+	execution := WorkerExecution{ID: uuid.New(), ProjectID: deployment.ProjectID, DeploymentID: deployment.ID, OperationID: deployment.OperationID, State: "pending"}
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "project_id"}, {Name: "name"}}, DoNothing: true}).Create(&worker).Error; err != nil {
 			return fmt.Errorf("create Worker %s/%s: %w", deployment.ProjectID, name, err)
@@ -323,7 +333,7 @@ func (s *Store) WorkerDeployment(ctx context.Context, projectID, deploymentID uu
 		return deployment, WorkerExecution{}, fmt.Errorf("read Worker deployment %s service bindings: %w", deployment.ID, err)
 	}
 	var execution WorkerExecution
-	err := s.DB.WithContext(ctx).Where("project_id = ? AND deployment_id = ?", projectID, deploymentID).Take(&execution).Error
+	err := s.DB.WithContext(ctx).Where("project_id = ? AND deployment_id = ?", projectID, deploymentID).Order("generation ASC").Take(&execution).Error
 	return deployment, execution, err
 }
 
@@ -368,12 +378,18 @@ func (s *Store) WorkerServiceTarget(ctx context.Context, projectID, workerID uui
 	return WorkerServiceTarget{Worker: worker, Deployment: deployment, Execution: execution}, nil
 }
 
-func (s *Store) WorkerByID(ctx context.Context, projectID, workerID uuid.UUID) (Worker, error) {
-	var worker Worker
-	if err := s.DB.WithContext(ctx).Where("project_id = ? AND id = ?", projectID, workerID).Take(&worker).Error; err != nil {
-		return Worker{}, fmt.Errorf("read Worker %s in project %s: %w", workerID, projectID, err)
+// WorkerExecutions returns every execution created for one immutable
+// deployment, ordered by generation. A deployment can own several replicas
+// over its lifetime as it scales up and down.
+func (s *Store) WorkerExecutions(ctx context.Context, projectID, deploymentID uuid.UUID) ([]WorkerExecution, error) {
+	var executions []WorkerExecution
+	if err := s.DB.WithContext(ctx).
+		Where("project_id = ? AND deployment_id = ?", projectID, deploymentID).
+		Order("generation ASC").
+		Find(&executions).Error; err != nil {
+		return nil, fmt.Errorf("list executions for Worker deployment %s: %w", deploymentID, err)
 	}
-	return worker, nil
+	return executions, nil
 }
 
 func (s *Store) WorkerDeploymentByOperation(ctx context.Context, projectID, operationID uuid.UUID) (WorkerDeployment, WorkerExecution, error) {
@@ -427,7 +443,7 @@ func (s *Store) ActivateWorkerDeployment(ctx context.Context, deployment WorkerD
 		if err := tx.Model(&worker).Update("active_deployment_id", deployment.ID).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&WorkerExecution{}).Where("id = ? AND deployment_id = ?", execution.ID, deployment.ID).Updates(map[string]any{"container_id": execution.ContainerID, "state": "running"}).Error; err != nil {
+		if err := tx.Model(&WorkerExecution{}).Where("id = ? AND deployment_id = ?", execution.ID, deployment.ID).Updates(map[string]any{"container_id": execution.ContainerID, "target": target, "state": "running"}).Error; err != nil {
 			return err
 		}
 		route := ProjectRoute{ID: uuid.NewString(), ProjectID: deployment.ProjectID.String(), Resource: deployment.WorkerID.String(), Host: deployment.Hostname, PathPrefix: "/", Target: target}

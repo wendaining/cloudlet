@@ -93,6 +93,65 @@ func (h *handler) DeployWorker(c *gin.Context, projectID, name string, params ap
 	c.JSON(status, workerDeploymentResponse(result))
 }
 
+func (h *handler) ScaleWorker(c *gin.Context, projectID, name string, params apigen.ScaleWorkerParams) {
+	_, normalizedID, membership, ok := h.projectAccess(c, projectID)
+	if !ok {
+		return
+	}
+	if membership.Role != "owner" && membership.Role != "developer" {
+		c.JSON(http.StatusForbidden, apigen.Error{Message: "只有项目所有者和开发者可以扩缩容 Worker"})
+		return
+	}
+	if h.workers == nil {
+		c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: "Worker 执行环境未配置"})
+		return
+	}
+	contentType, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
+	if err != nil || contentType != "application/json" {
+		c.JSON(http.StatusBadRequest, apigen.Error{Message: "Worker 扩缩容请求需要 application/json"})
+		return
+	}
+	var request apigen.ScaleWorkerRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil {
+		c.JSON(http.StatusBadRequest, apigen.Error{Message: "Worker 扩缩容请求格式无效"})
+		return
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, apigen.Error{Message: "Worker 扩缩容请求需要单个 JSON 对象"})
+		return
+	}
+	result, err := h.workers.Scale(c.Request.Context(), uuid.MustParse(normalizedID), name, params.IdempotencyKey, workerpublish.ScaleRequest{Replicas: request.Replicas})
+	if err != nil {
+		var scaleFailure *workerpublish.ScaleFailureError
+		switch {
+		case errors.Is(err, fs.ErrInvalid):
+			c.JSON(http.StatusBadRequest, apigen.Error{Message: err.Error()})
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			c.JSON(http.StatusNotFound, apigen.Error{Message: "Worker 不存在"})
+		case errors.Is(err, database.ErrWorkerDeploymentNotReady),
+			errors.Is(err, database.ErrWorkerReplicasUnsupported),
+			errors.Is(err, database.ErrRouteConflict),
+			errors.Is(err, operations.ErrIdempotencyConflict),
+			errors.Is(err, operations.ErrStateConflict):
+			c.JSON(http.StatusConflict, apigen.Error{Message: err.Error()})
+		case errors.As(err, &scaleFailure) && scaleFailure.Kind == "capacity":
+			c.JSON(http.StatusTooManyRequests, workerReplicaSetResponse(result))
+		case errors.As(err, &scaleFailure) && scaleFailure.Kind == "runtime":
+			c.JSON(http.StatusUnprocessableEntity, workerReplicaSetResponse(result))
+		case errors.As(err, &scaleFailure) && scaleFailure.Kind == "conflict":
+			c.JSON(http.StatusConflict, apigen.Error{Message: scaleFailure.Message})
+		default:
+			h.logger.Error("Worker scale failed", "project", normalizedID, "worker", name, "operation", result.Operation.ID, "error", err)
+			h.failure(c, err)
+		}
+		return
+	}
+	c.JSON(http.StatusOK, workerReplicaSetResponse(result))
+}
+
 func (h *handler) GetWorkerDeployment(c *gin.Context, projectID, deploymentID string) {
 	_, normalizedID, _, ok := h.projectAccess(c, projectID)
 	if !ok {
@@ -237,6 +296,38 @@ func workerDeploymentResponse(result workerpublish.Result) apigen.WorkerDeployme
 		LastExit:        workerExecutionExitResponse(e.LastExit),
 		Secrets:         workerSecretBindingsResponse(d.Secrets),
 		ServiceBindings: workerServiceBindingsResponse(d.ServiceBindings),
+		DesiredReplicas: d.DesiredReplicas,
+		Replicas:        workerReplicaBindingsResponse(result.Executions, e),
+	}
+	return response
+}
+
+func workerReplicaSetResponse(result workerpublish.ScaleResult) apigen.WorkerReplicaSet {
+	ready := int64(0)
+	for _, execution := range result.Executions {
+		if execution.State == "running" && execution.Target != "" {
+			ready++
+		}
+	}
+	return apigen.WorkerReplicaSet{
+		WorkerId: result.Scale.WorkerID, DeploymentId: result.Scale.DeploymentID,
+		DesiredReplicas: result.Scale.DesiredReplicas, ReadyReplicas: ready,
+		Replicas:    workerReplicaBindingsResponse(result.Executions, database.WorkerExecution{}),
+		OperationId: result.Operation.ID, OperationPhase: string(result.Operation.Phase),
+		OperationOutcome: string(result.Operation.Outcome), Failure: result.Scale.Failure,
+	}
+}
+
+func workerReplicaBindingsResponse(executions []database.WorkerExecution, fallback database.WorkerExecution) []apigen.WorkerReplica {
+	if len(executions) == 0 && fallback.ID != uuid.Nil {
+		executions = []database.WorkerExecution{fallback}
+	}
+	response := make([]apigen.WorkerReplica, 0, len(executions))
+	for _, execution := range executions {
+		response = append(response, apigen.WorkerReplica{
+			ExecutionId: execution.ID, Generation: int64(execution.Generation),
+			ContainerId: execution.ContainerID, State: execution.State,
+		})
 	}
 	return response
 }

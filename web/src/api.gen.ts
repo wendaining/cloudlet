@@ -837,6 +837,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/workers/{name}/scale": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 设置活动 Worker 版本的期望副本数。扩容先完成容量准入和所有新副本的就绪检查，缩容先移除路由目标并排空请求。所有者和开发者可以调用，同一幂等键复用操作。 */
+        post: operations["scaleWorker"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/containers": {
         parameters: {
             query?: never;
@@ -1710,6 +1730,38 @@ export interface components {
             /** @description 被引用 Worker 的名称。 */
             target_worker_name: string;
         };
+        ScaleWorkerRequest: {
+            /**
+             * Format: int64
+             * @description 当前活动版本期望保留的副本数。
+             */
+            replicas: number;
+        };
+        WorkerReplica: {
+            /** Format: uuid */
+            execution_id: string;
+            /** Format: int64 */
+            generation: number;
+            container_id: string;
+            /** @description 执行状态，取值为 pending、running、draining 或 stopped。 */
+            state: string;
+        };
+        WorkerReplicaSet: {
+            /** Format: uuid */
+            worker_id: string;
+            /** Format: uuid */
+            deployment_id: string;
+            /** Format: int64 */
+            desired_replicas: number;
+            /** Format: int64 */
+            ready_replicas: number;
+            replicas: components["schemas"]["WorkerReplica"][];
+            /** Format: uuid */
+            operation_id: string;
+            operation_phase: string;
+            operation_outcome: string;
+            failure: string;
+        };
         WorkerDeployment: {
             /** Format: uuid */
             id: string;
@@ -1747,6 +1799,13 @@ export interface components {
             memory_bytes: number;
             /** Format: int64 */
             generation: number;
+            /**
+             * Format: int64
+             * @description 该部署当前期望的活动副本数。
+             */
+            desired_replicas: number;
+            /** @description 该部署的执行与副本记录，包含当前运行和已经停止的历史执行。 */
+            replicas: components["schemas"]["WorkerReplica"][];
             /** Format: date-time */
             created_at: string;
         };
@@ -3656,6 +3715,61 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    scaleWorker: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                projectID: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScaleWorkerRequest"];
+            };
+        };
+        responses: {
+            /** @description Worker 副本设置结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerReplicaSet"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            /** @description 新副本未就绪，原活动副本保持服务 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerReplicaSet"];
+                };
+            };
+            /** @description 容量不足，原活动副本保持服务 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerReplicaSet"];
+                };
+            };
+            500: components["responses"]["Error"];
             503: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };

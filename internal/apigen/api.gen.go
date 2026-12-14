@@ -743,6 +743,12 @@ type S3BindingInput struct {
 	SecretVersionId openapi_types.UUID `json:"secret_version_id"`
 }
 
+// ScaleWorkerRequest defines model for ScaleWorkerRequest.
+type ScaleWorkerRequest struct {
+	// Replicas 当前活动版本期望保留的副本数。
+	Replicas int64 `json:"replicas"`
+}
+
 // Session defines model for Session.
 type Session struct {
 	Projects []Project `json:"projects"`
@@ -886,26 +892,32 @@ type WorkerDeployment struct {
 	CompatibilityDate string `json:"compatibility_date"`
 
 	// CompatibilityFlags 该版本声明的兼容标志。成功版本的标志已由实际 workerd 验证。
-	CompatibilityFlags []string             `json:"compatibility_flags"`
-	ConfigDigest       string               `json:"config_digest"`
-	ContainerId        string               `json:"container_id"`
-	CpuMillis          int64                `json:"cpu_millis"`
-	CreatedAt          time.Time            `json:"created_at"`
-	Entry              string               `json:"entry"`
-	ExecutionId        openapi_types.UUID   `json:"execution_id"`
-	ExecutionState     string               `json:"execution_state"`
-	Failure            string               `json:"failure"`
-	Generation         int64                `json:"generation"`
-	Hostname           string               `json:"hostname"`
-	Id                 openapi_types.UUID   `json:"id"`
-	LastExit           *WorkerExecutionExit `json:"last_exit,omitempty"`
-	MemoryBytes        int64                `json:"memory_bytes"`
-	OperationId        openapi_types.UUID   `json:"operation_id"`
-	OperationOutcome   string               `json:"operation_outcome"`
-	OperationPhase     string               `json:"operation_phase"`
-	ProjectId          openapi_types.UUID   `json:"project_id"`
-	RuntimeImage       string               `json:"runtime_image"`
-	RuntimeVersion     string               `json:"runtime_version"`
+	CompatibilityFlags []string  `json:"compatibility_flags"`
+	ConfigDigest       string    `json:"config_digest"`
+	ContainerId        string    `json:"container_id"`
+	CpuMillis          int64     `json:"cpu_millis"`
+	CreatedAt          time.Time `json:"created_at"`
+
+	// DesiredReplicas 该部署当前期望的活动副本数。
+	DesiredReplicas  int64                `json:"desired_replicas"`
+	Entry            string               `json:"entry"`
+	ExecutionId      openapi_types.UUID   `json:"execution_id"`
+	ExecutionState   string               `json:"execution_state"`
+	Failure          string               `json:"failure"`
+	Generation       int64                `json:"generation"`
+	Hostname         string               `json:"hostname"`
+	Id               openapi_types.UUID   `json:"id"`
+	LastExit         *WorkerExecutionExit `json:"last_exit,omitempty"`
+	MemoryBytes      int64                `json:"memory_bytes"`
+	OperationId      openapi_types.UUID   `json:"operation_id"`
+	OperationOutcome string               `json:"operation_outcome"`
+	OperationPhase   string               `json:"operation_phase"`
+	ProjectId        openapi_types.UUID   `json:"project_id"`
+
+	// Replicas 该部署的执行与副本记录，包含当前运行和已经停止的历史执行。
+	Replicas       []WorkerReplica `json:"replicas"`
+	RuntimeImage   string          `json:"runtime_image"`
+	RuntimeVersion string          `json:"runtime_version"`
 
 	// Secrets 该版本固定绑定的项目凭据版本，仅包含名称与版本标识，不含明文。
 	Secrets []WorkerSecretBinding `json:"secrets"`
@@ -1018,6 +1030,29 @@ type WorkerExecutionExit struct {
 
 	// Reason 退出观察结果，包括正常退出、非零退出、内存超限、Docker 错误、容器缺失或容器未运行。
 	Reason string `json:"reason"`
+}
+
+// WorkerReplica defines model for WorkerReplica.
+type WorkerReplica struct {
+	ContainerId string             `json:"container_id"`
+	ExecutionId openapi_types.UUID `json:"execution_id"`
+	Generation  int64              `json:"generation"`
+
+	// State 执行状态，取值为 pending、running、draining 或 stopped。
+	State string `json:"state"`
+}
+
+// WorkerReplicaSet defines model for WorkerReplicaSet.
+type WorkerReplicaSet struct {
+	DeploymentId     openapi_types.UUID `json:"deployment_id"`
+	DesiredReplicas  int64              `json:"desired_replicas"`
+	Failure          string             `json:"failure"`
+	OperationId      openapi_types.UUID `json:"operation_id"`
+	OperationOutcome string             `json:"operation_outcome"`
+	OperationPhase   string             `json:"operation_phase"`
+	ReadyReplicas    int64              `json:"ready_replicas"`
+	Replicas         []WorkerReplica    `json:"replicas"`
+	WorkerId         openapi_types.UUID `json:"worker_id"`
 }
 
 // WorkerResourceStatus defines model for WorkerResourceStatus.
@@ -1207,6 +1242,11 @@ type DeployWorkerParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// ScaleWorkerParams defines parameters for ScaleWorker.
+type ScaleWorkerParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
@@ -1275,6 +1315,9 @@ type SetProjectWebhookJSONRequestBody SetProjectWebhookJSONBody
 
 // DeployWorkerJSONRequestBody defines body for DeployWorker for application/json ContentType.
 type DeployWorkerJSONRequestBody = DeployWorkerRequest
+
+// ScaleWorkerJSONRequestBody defines body for ScaleWorker for application/json ContentType.
+type ScaleWorkerJSONRequestBody = ScaleWorkerRequest
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -1818,6 +1861,18 @@ type ClientInterface interface {
 	//
 	// 项目成员查询 Worker 的 Durable Object 命名空间、当前执行所有者与迁移状态。命名空间标识由项目、Worker 与类名稳定推导，跨代码版本保持不变。.
 	ListWorkerDurableObjectNamespaces(ctx context.Context, projectID string, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ScaleWorkerWithBody performs a POST /api/v1/projects/{projectID}/workers/{name}/scale (the `ScaleWorker` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 设置活动 Worker 版本的期望副本数。扩容先完成容量准入和所有新副本的就绪检查，缩容先移除路由目标并排空请求。所有者和开发者可以调用，同一幂等键复用操作。.
+	ScaleWorkerWithBody(ctx context.Context, projectID string, name string, params *ScaleWorkerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ScaleWorker performs a POST /api/v1/projects/{projectID}/workers/{name}/scale (the `ScaleWorker` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 设置活动 Worker 版本的期望副本数。扩容先完成容量准入和所有新副本的就绪检查，缩容先移除路由目标并排空请求。所有者和开发者可以调用，同一幂等键复用操作。.
+	ScaleWorker(ctx context.Context, projectID string, name string, params *ScaleWorkerParams, body ScaleWorkerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetVersion performs a GET /api/v1/version (the `GetVersion` operationId) request.
 	GetVersion(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3242,6 +3297,38 @@ func (c *Client) DeployWorker(ctx context.Context, projectID string, name string
 // 项目成员查询 Worker 的 Durable Object 命名空间、当前执行所有者与迁移状态。命名空间标识由项目、Worker 与类名稳定推导，跨代码版本保持不变。.
 func (c *Client) ListWorkerDurableObjectNamespaces(ctx context.Context, projectID string, name string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListWorkerDurableObjectNamespacesRequest(c.Server, projectID, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ScaleWorkerWithBody performs a POST /api/v1/projects/{projectID}/workers/{name}/scale (the `ScaleWorker` operationId) request,
+// with any type of body and a specified content type.
+//
+// 设置活动 Worker 版本的期望副本数。扩容先完成容量准入和所有新副本的就绪检查，缩容先移除路由目标并排空请求。所有者和开发者可以调用，同一幂等键复用操作。.
+func (c *Client) ScaleWorkerWithBody(ctx context.Context, projectID string, name string, params *ScaleWorkerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewScaleWorkerRequestWithBody(c.Server, projectID, name, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ScaleWorker performs a POST /api/v1/projects/{projectID}/workers/{name}/scale (the `ScaleWorker` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 设置活动 Worker 版本的期望副本数。扩容先完成容量准入和所有新副本的就绪检查，缩容先移除路由目标并排空请求。所有者和开发者可以调用，同一幂等键复用操作。.
+func (c *Client) ScaleWorker(ctx context.Context, projectID string, name string, params *ScaleWorkerParams, body ScaleWorkerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewScaleWorkerRequest(c.Server, projectID, name, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6831,6 +6918,73 @@ func NewListWorkerDurableObjectNamespacesRequest(server string, projectID string
 	return req, nil
 }
 
+// NewScaleWorkerRequest calls the generic ScaleWorker builder with application/json body
+func NewScaleWorkerRequest(server string, projectID string, name string, params *ScaleWorkerParams, body ScaleWorkerJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewScaleWorkerRequestWithBody(server, projectID, name, params, "application/json", bodyReader)
+}
+
+// NewScaleWorkerRequestWithBody constructs an http.Request for the ScaleWorker method, with any body, and a specified content type
+func NewScaleWorkerRequestWithBody(server string, projectID string, name string, params *ScaleWorkerParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/workers/%s/scale", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewGetVersionRequest constructs an http.Request for the GetVersion method
 func NewGetVersionRequest(server string) (*http.Request, error) {
 	var err error
@@ -7516,6 +7670,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListWorkerDurableObjectNamespacesWithResponse(ctx context.Context, projectID string, name string, reqEditors ...RequestEditorFn) (*ListWorkerDurableObjectNamespacesResponse, error)
+
+	// ScaleWorkerWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/workers/{name}/scale (the `ScaleWorker` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 设置活动 Worker 版本的期望副本数。扩容先完成容量准入和所有新副本的就绪检查，缩容先移除路由目标并排空请求。所有者和开发者可以调用，同一幂等键复用操作。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ScaleWorkerWithBodyWithResponse(ctx context.Context, projectID string, name string, params *ScaleWorkerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ScaleWorkerResponse, error)
+
+	// ScaleWorkerWithResponse performs a POST /api/v1/projects/{projectID}/workers/{name}/scale (the `ScaleWorker` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 设置活动 Worker 版本的期望副本数。扩容先完成容量准入和所有新副本的就绪检查，缩容先移除路由目标并排空请求。所有者和开发者可以调用，同一幂等键复用操作。.
+	ScaleWorkerWithResponse(ctx context.Context, projectID string, name string, params *ScaleWorkerParams, body ScaleWorkerJSONRequestBody, reqEditors ...RequestEditorFn) (*ScaleWorkerResponse, error)
 
 	// GetVersionWithResponse performs a GET /api/v1/version (the `GetVersion` operationId) request.
 	//
@@ -12808,6 +12976,117 @@ func (r ListWorkerDurableObjectNamespacesResponse) ContentType() string {
 	return ""
 }
 
+type ScaleWorkerResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkerReplicaSet
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WorkerReplicaSet
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *WorkerReplicaSet
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ScaleWorkerResponse) GetJSON200() *WorkerReplicaSet {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ScaleWorkerResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ScaleWorkerResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ScaleWorkerResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ScaleWorkerResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ScaleWorkerResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ScaleWorkerResponse) GetJSON422() *WorkerReplicaSet {
+	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ScaleWorkerResponse) GetJSON429() *WorkerReplicaSet {
+	return r.JSON429
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ScaleWorkerResponse) GetJSON500() *Error {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ScaleWorkerResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ScaleWorkerResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ScaleWorkerResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ScaleWorkerResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ScaleWorkerResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ScaleWorkerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetVersionResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -14045,6 +14324,32 @@ func (c *ClientWithResponses) ListWorkerDurableObjectNamespacesWithResponse(ctx 
 		return nil, err
 	}
 	return ParseListWorkerDurableObjectNamespacesResponse(rsp)
+}
+
+// ScaleWorkerWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/workers/{name}/scale (the `ScaleWorker` operationId) request,
+// with any type of body and a specified content type.
+//
+// 设置活动 Worker 版本的期望副本数。扩容先完成容量准入和所有新副本的就绪检查，缩容先移除路由目标并排空请求。所有者和开发者可以调用，同一幂等键复用操作。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ScaleWorkerWithBodyWithResponse(ctx context.Context, projectID string, name string, params *ScaleWorkerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ScaleWorkerResponse, error) {
+	rsp, err := c.ScaleWorkerWithBody(ctx, projectID, name, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseScaleWorkerResponse(rsp)
+}
+
+// ScaleWorkerWithResponse performs a POST /api/v1/projects/{projectID}/workers/{name}/scale (the `ScaleWorker` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 设置活动 Worker 版本的期望副本数。扩容先完成容量准入和所有新副本的就绪检查，缩容先移除路由目标并排空请求。所有者和开发者可以调用，同一幂等键复用操作。.
+func (c *ClientWithResponses) ScaleWorkerWithResponse(ctx context.Context, projectID string, name string, params *ScaleWorkerParams, body ScaleWorkerJSONRequestBody, reqEditors ...RequestEditorFn) (*ScaleWorkerResponse, error) {
+	rsp, err := c.ScaleWorker(ctx, projectID, name, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseScaleWorkerResponse(rsp)
 }
 
 // GetVersionWithResponse performs a GET /api/v1/version (the `GetVersion` operationId) request.
@@ -18396,6 +18701,102 @@ func ParseListWorkerDurableObjectNamespacesResponse(rsp *http.Response) (*ListWo
 	return response, nil
 }
 
+// ParseScaleWorkerResponse parses an HTTP response from a ScaleWorkerWithResponse call
+func ParseScaleWorkerResponse(rsp *http.Response) (*ScaleWorkerResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ScaleWorkerResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkerReplicaSet
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WorkerReplicaSet
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest WorkerReplicaSet
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetVersionResponse parses an HTTP response from a GetVersionWithResponse call
 func ParseGetVersionResponse(rsp *http.Response) (*GetVersionResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -18650,6 +19051,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/projects/{projectID}/workers/{name}/durable-object-namespaces)
 	ListWorkerDurableObjectNamespaces(c *gin.Context, projectID string, name string)
+
+	// (POST /api/v1/projects/{projectID}/workers/{name}/scale)
+	ScaleWorker(c *gin.Context, projectID string, name string, params ScaleWorkerParams)
 
 	// (GET /api/v1/version)
 	GetVersion(c *gin.Context)
@@ -21323,6 +21727,67 @@ func (siw *ServerInterfaceWrapper) ListWorkerDurableObjectNamespaces(c *gin.Cont
 	siw.Handler.ListWorkerDurableObjectNamespaces(c, projectID, name)
 }
 
+// ScaleWorker operation middleware
+func (siw *ServerInterfaceWrapper) ScaleWorker(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", c.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter name: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ScaleWorkerParams
+
+	headers := c.Request.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandler(c, fmt.Errorf("Expected one value for Idempotency-Key, got %d", n), http.StatusBadRequest)
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter Idempotency-Key: %w", err), http.StatusBadRequest)
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		siw.ErrorHandler(c, fmt.Errorf("Header parameter Idempotency-Key is required, but not found"), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ScaleWorker(c, projectID, name, params)
+}
+
 // GetVersion operation middleware
 func (siw *ServerInterfaceWrapper) GetVersion(c *gin.Context) {
 
@@ -21420,6 +21885,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/workers/:name/deployments", wrapper.DeployWorker)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/workers/:name/durable-object-namespaces", wrapper.ListWorkerDurableObjectNamespaces)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID", wrapper.GetWorkerDeployment)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/workers/:name/scale", wrapper.ScaleWorker)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/containers", wrapper.CreateContainer)
 	router.DELETE(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID", wrapper.DeleteContainer)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/containers/:containerID", wrapper.GetContainer)

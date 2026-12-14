@@ -141,3 +141,31 @@ func TestObserveActualStateWithoutContainerReportsAbsent(t *testing.T) {
 	}
 	_ = database.WorkerExecution{}
 }
+
+func TestValidateScaleRequest(t *testing.T) {
+	for _, replicas := range []int64{1, 2, workerpublish.MaxReplicas} {
+		if err := workerpublish.ValidateScaleRequest("worker", "scale-key", workerpublish.ScaleRequest{Replicas: replicas}); err != nil {
+			t.Fatalf("valid replicas %d rejected: %v", replicas, err)
+		}
+	}
+	for _, test := range []struct {
+		name     string
+		worker   string
+		key      string
+		replicas int64
+	}{
+		{name: "zero", worker: "worker", key: "scale-key", replicas: 0},
+		{name: "negative", worker: "worker", key: "scale-key", replicas: -1},
+		{name: "above max", worker: "worker", key: "scale-key", replicas: workerpublish.MaxReplicas + 1},
+		{name: "invalid worker", worker: "../worker", key: "scale-key", replicas: 1},
+		{name: "blank key", worker: "worker", key: " ", replicas: 1},
+		{name: "long key", worker: "worker", key: strings.Repeat("a", 257), replicas: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := workerpublish.ValidateScaleRequest(test.worker, test.key, workerpublish.ScaleRequest{Replicas: test.replicas})
+			if !errors.Is(err, fs.ErrInvalid) {
+				t.Fatalf("validation returned %v, want fs.ErrInvalid", err)
+			}
+		})
+	}
+}
