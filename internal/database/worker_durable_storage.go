@@ -80,6 +80,20 @@ func (s *Store) WorkerDurableObjectNamespaces(ctx context.Context, projectID uui
 	return namespaces, nil
 }
 
+// WorkerDurableNamespaces returns the namespaces already registered for one
+// project Worker. A Worker without registered namespaces returns an empty
+// slice.
+func (s *Store) WorkerDurableNamespaces(ctx context.Context, projectID, workerID uuid.UUID) ([]WorkerDurableNamespace, error) {
+	namespaces := make([]WorkerDurableNamespace, 0)
+	if err := s.DB.WithContext(ctx).
+		Where("project_id = ? AND worker_id = ?", projectID, workerID).
+		Order("class_name, id").
+		Find(&namespaces).Error; err != nil {
+		return nil, fmt.Errorf("list Durable Object namespaces for Worker %s in project %s: %w", workerID, projectID, err)
+	}
+	return namespaces, nil
+}
+
 // ClaimWorkerDurableStorage assigns the storage to one pending execution.
 func (s *Store) ClaimWorkerDurableStorage(ctx context.Context, execution WorkerExecution, namespaces []durableobjects.Namespace) (WorkerDurableStorage, error) {
 	storage := WorkerDurableStorage{WorkerID: execution.WorkerID, ProjectID: execution.ProjectID, VolumeName: "cloudlet-do-" + execution.WorkerID.String()}

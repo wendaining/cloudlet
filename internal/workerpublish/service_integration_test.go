@@ -774,6 +774,11 @@ export default {
 		if ownership.OwnerExecutionID == nil || *ownership.OwnerExecutionID != published.ExecutionId {
 			t.Fatalf("competing claim changed the storage owner: %+v", ownership)
 		}
+		// Retire the simulated competing deployment so later publications are not
+		// blocked by its pending state.
+		if err := store.DB.Model(&database.WorkerDeployment{}).Where("id = ?", competingDeployment.ID).Update("state", "failed").Error; err != nil {
+			t.Fatal(err)
+		}
 		worker, err := docker.ContainerInspect(ctx, published.ContainerId, client.ContainerInspectOptions{})
 		if err != nil {
 			t.Fatal(err)
@@ -839,6 +844,40 @@ export default {
 		}
 		beta := call(public.URL, http.MethodPut, "beta", "second")
 		assertValue(call(public.URL, http.MethodPatch, "alpha", "rolled back"), alpha.ID, "first")
+		// A staged candidate that drops an existing namespace must be rejected
+		// before it can take the storage owner away from the serving version.
+		incompatible := input
+		incompatible.Stage = true
+		incompatible.DurableObjects = []workerpublish.DurableObjectBinding{{ClassName: "OtherStore", Bindings: []string{"STORE"}}}
+		rejected := decode(request(outsider, http.MethodPost, path, "dropped-class", incompatible, http.StatusUnprocessableEntity))
+		if rejected.State != "failed" || rejected.OperationOutcome != "failed" ||
+			!strings.Contains(rejected.Failure, "ObjectStore") || !strings.Contains(rejected.Failure, "missing") {
+			t.Fatalf("incompatible Durable Object declaration was not rejected: %+v", rejected)
+		}
+		var failedDeployment database.WorkerDeployment
+		if err := store.DB.Where("id = ?", rejected.Id).Take(&failedDeployment).Error; err != nil {
+			t.Fatal(err)
+		}
+		var servingWorker database.Worker
+		if err := store.DB.Where("id = ?", published.WorkerId).Take(&servingWorker).Error; err != nil {
+			t.Fatal(err)
+		}
+		var servingExecution database.WorkerExecution
+		if err := store.DB.Where("id = ?", published.ExecutionId).Take(&servingExecution).Error; err != nil {
+			t.Fatal(err)
+		}
+		if failedDeployment.State != "failed" || servingWorker.ActiveDeploymentID == nil || *servingWorker.ActiveDeploymentID != published.Id ||
+			servingExecution.State != "running" {
+			t.Fatalf("rejected migration changed the serving version: %+v %+v %+v", failedDeployment, servingWorker, servingExecution)
+		}
+		if err := store.DB.Where("worker_id = ?", published.WorkerId).Take(&ownership).Error; err != nil {
+			t.Fatal(err)
+		}
+		if ownership.OwnerExecutionID == nil || *ownership.OwnerExecutionID != published.ExecutionId {
+			t.Fatalf("rejected migration changed the storage owner: %+v", ownership)
+		}
+		assertValue(call(public.URL, http.MethodGet, "alpha", ""), alpha.ID, "first")
+		assertValue(call(public.URL, http.MethodGet, "beta", ""), beta.ID, "second")
 		if _, err := docker.ContainerRestart(ctx, published.ContainerId, client.ContainerRestartOptions{}); err != nil {
 			t.Fatal(err)
 		}
@@ -865,6 +904,7 @@ export default {
 		assertValue(call(endpoint, http.MethodGet, "alpha", ""), alpha.ID, "first")
 		assertValue(call(endpoint, http.MethodGet, "beta", ""), beta.ID, "second")
 		t.Logf("Durable Object namespace %s preserved separate SQLite values and rejected rolled-back writes after restarting container %s", namespace.ID, published.ContainerId)
+		t.Logf("incompatible declaration rejected with %q while deployment %s kept the storage owner", rejected.Failure, published.Id)
 	})
 	t.Run("activate ready version without interrupting requests", func(t *testing.T) {
 		activationProject, err := store.CreateProject(ctx, outsiderUser.ID, "Worker activation")

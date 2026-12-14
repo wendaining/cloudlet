@@ -89,6 +89,8 @@ GET /api/v1/projects/{projectID}/workers/{name}/durable-object-namespaces
 
 返回该 Worker 的 Durable Object 命名空间、当前执行所有者与迁移状态。命名空间标识由项目、Worker 名与类名稳定推导，跨代码版本保持不变。`migration_status` 取值：`unowned` 表示没有执行持有存储，`migrating` 表示候选执行已声明所有权但尚未成为活动版本，`active` 表示活动版本持有存储，`stale` 表示所有者执行已停止或其版本不再服务。未绑定 Durable Object 的 Worker 返回空数组；非项目成员与未知 Worker 返回 404。
 
+在交接变更存储所有者之前，发布流程会核对新声明与既有命名空间：每个已登记的命名空间都必须以相同的稳定标识和类名继续声明，新增类允许，删除或改名的类会以 422 拒绝并说明具体类名。拒绝发生在所有者变更之前，原活动版本继续服务，原有 Durable Object 数据仍可读取。
+
 ## 验收
 
 运行 `make dev`，使用项目所有者或 developer 会话发送上述发布请求。然后通过 Gateway 访问所声明的域名，核对 Worker 正文。读取 `Location`，比较上传模块的 SHA-256 与 `artifact_digest`，并用 Docker inspect 核对容器标识、归属标签和资源限制。用另一项目会话查询同一版本，确认返回 404。

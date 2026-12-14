@@ -72,7 +72,7 @@ func (h *handler) DeployWorker(c *gin.Context, projectID, name string, params ap
 			h.logger.Error("Worker publication failed", "project", normalizedID, "operation", result.Operation.ID, "error", err)
 			status := http.StatusInternalServerError
 			var preflight *workers.PreflightError
-			if errors.As(err, &preflight) || errors.Is(err, workerpublish.ErrRuntimeNotReady) {
+			if errors.As(err, &preflight) || errors.Is(err, workerpublish.ErrRuntimeNotReady) || errors.Is(err, workerpublish.ErrDurableObjectDeclarationIncompatible) {
 				status = http.StatusUnprocessableEntity
 			}
 			if errors.Is(err, capacity.ErrInsufficientCapacity) {
