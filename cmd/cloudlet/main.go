@@ -37,6 +37,7 @@ func main() {
 	root.SilenceErrors = true
 	root.AddCommand(newOperationCommand())
 	root.AddCommand(newTasksCommand())
+	root.AddCommand(newAgentCommand())
 	root.AddCommand(newInboxCommand())
 	root.AddCommand(newGoalsCommand())
 	root.AddCommand(newKnowledgeCommand())

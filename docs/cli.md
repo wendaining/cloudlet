@@ -36,3 +36,5 @@ cloudlet operation wait --project PROJECT_ID --id OPERATION_ID --timeout 30s --o
 ## 任务协作
 
 用 `cloudlet inbox` 查看发给自己的请求、任务和目标。使用 `cloudlet tasks`、`cloudlet goals` 和 `cloudlet knowledge` 管理项目内的工作。参数与示例见[任务协作](workboard.md)。
+
+使用 `cloudlet agent watch` 接收项目任务，参数与执行边界见[本地执行端](agent-runner.md)。

@@ -463,3 +463,13 @@ go test -race -count=1 -tags=integration -run '^TestWork(board|Review|Run)' ./in
 测试创建独立 PostgreSQL 数据库并执行迁移。通过实际管理服务验证并发编号、项目隔离、依赖环、检查项、评审送达、人工等待、标签、目标进度和归档。客户端测试编译 CLI 并连接真实 MCP 服务，跨两个账号核对同一任务的决策结果。
 
 TestWorkRunHandoff 使用真实的 45 秒租约，两个客户端竞争一项任务，两个调度器核对失联状态。检查接手次数、旧凭据、重复提交、人工答复和验收记录。TestWorkRunWakeCancel 检查到期恢复和取消执行。TestWorkRunEvidence 使用实际进程的退出码和输出摘要检查验收失败后的任务状态。
+
+## 本地 Codex 执行端
+
+用 `go test -race ./internal/agent ./pkg/client` 检查真实进程退出、摘要、超时、工作目录独占和连接地址。已登录 Codex 的本机可以运行下列测试，会调用真实模型。
+
+```sh
+go test -v -count=1 -tags=integration,codex -run '^TestCodexExecution$' ./internal/controlplane
+```
+
+测试创建独立的 Git 仓库与 PostgreSQL 项目。第一次执行请求用户选择版本文件名，检查答复前工作目录干净。提交答复后，第二个 CLI 进程接手任务。本地 cmp 核实文件内容与 git rev-parse HEAD 的完整输出一致。

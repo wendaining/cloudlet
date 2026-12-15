@@ -60,6 +60,7 @@ Go 使用 oapi-codegen 生成接口类型、Gin 服务端接口与客户端代�
 | Containers | Docker Engine、官方 Go SDK | 镜像、容器生命周期与资源配额 |
 | Browser Run | Node.js、TypeScript、Playwright、Chromium | 在受管理容器中执行浏览器会话 |
 | 任务协作 | PostgreSQL、GORM、MCP Go SDK、jsonschema-go | 事务内记录任务与活动，按 OpenAPI 生成类型推导工具参数，UUID 使用字符串 |
+| 本地执行端 | Codex CLI、os/exec、x/term | 结构化执行事件、工作目录独占、本地密码输入和独立进程验收 |
 | CLI | Go、Cobra | 命令、参数与共享 API 客户端 |
 | Agent 接口 | 官方 MCP Go SDK | 将管理 API 操作暴露为 MCP 工具 |
 | 单机部署 | Docker、Docker Compose | 部署管理服务、PostgreSQL 与所需运行环境 |

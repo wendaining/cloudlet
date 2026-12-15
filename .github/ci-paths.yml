@@ -43,6 +43,7 @@ tooling:
   - '!**/*.md'
 
 database:
+  - 'internal/agent/**'
   - 'internal/workboard/**'
   - 'internal/mcpserver/**'
   - 'pkg/client/workboard.go'
