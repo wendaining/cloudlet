@@ -103,3 +103,68 @@ test("核对容器实际状态、筛选和活动执行", async ({ page }) => {
     expect(response.status()).toBe(204);
   }
 });
+
+test("两个 Worker 的独立版本、实际响应和历史详情", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(140000);
+  const { root, suffix, create } = await workspace(page);
+  const deployed = [];
+  try {
+    for (const kind of ["revision", "build"]) {
+      const name = kind + "-" + suffix;
+      const module =
+        "export default {fetch(request,env){return Response.json({service:env.SERVICE,method:request.method})}}";
+      const item = await create("/workers/" + name + "/deployments", {
+        module,
+        environment: { SERVICE: name },
+        compatibility_date: "2026-10-12",
+        hostname: name + ".localhost",
+      });
+      deployed.push({ ...item, name });
+    }
+    await page.getByRole("button", { name: "刷新状态" }).click();
+    await page.getByText("Worker", { exact: true }).click();
+    for (const item of deployed) {
+      const resource = page.getByRole("article", {
+        name: item.name,
+        exact: true,
+      });
+      await resource.getByRole("button", { expanded: false }).click();
+      const activity = resource.locator("dl").filter({
+        has: page.getByText("活动版本", { exact: true }),
+      });
+      await expect(activity.getByText(item.id, { exact: true })).toBeVisible();
+      const history = resource.getByRole("region", { name: "部署历史" });
+      await history.getByText("当前版本", { exact: true }).click();
+      await expect(
+        history.getByText(item.artifact_digest, { exact: true }),
+      ).toBeVisible();
+      await expect(history.getByText(item.id, { exact: true })).toBeVisible();
+      await expect(page).toHaveURL(new RegExp("id=" + item.worker_id));
+      const [preview] = await Promise.all([
+        context.waitForEvent("page"),
+        resource.getByRole("link", { name: item.hostname }).click(),
+      ]);
+      await expect(preview).toHaveURL(
+        new RegExp("^http://" + item.hostname.replaceAll(".", "\\.") + ":"),
+      );
+      await expect(preview.locator("body")).toContainText(item.name);
+      await expect(preview.locator("body")).toContainText("GET");
+      await preview.close();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBeTruthy();
+    }
+  } finally {
+    for (const item of deployed) {
+      const res = await page.request.post(
+        root + "/worker-deployments/" + item.id + "/stop",
+      );
+      expect(res.status()).toBe(200);
+    }
+  }
+});

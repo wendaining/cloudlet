@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/wendaining/cloudlet/internal/containers"
 	"github.com/wendaining/cloudlet/internal/database"
 	"github.com/wendaining/cloudlet/internal/executions"
@@ -31,7 +32,40 @@ func (s *Service) recoverWorkerController(ctx context.Context) error {
 			return err
 		}
 	}
-	return s.recoverWorkerActivations(ctx)
+	if err := s.recoverWorkerActivations(ctx); err != nil {
+		return err
+	}
+	return s.recoverMissingRoutes(ctx)
+}
+
+// A controller may have lost an active Worker's route while its replicas
+// continued serving. Rebuild only after checking each actual execution.
+func (s *Service) recoverMissingRoutes(ctx context.Context) error {
+	missing, err := s.store.WorkersMissingRoutes(ctx, s.configuration.HostID, s.instance)
+	if err != nil {
+		return err
+	}
+	for _, d := range missing {
+		current, err := s.store.CurrentWorkerExecutions(ctx, d.ProjectID, d.ID)
+		if err != nil {
+			return err
+		}
+		endpoints := make(map[uuid.UUID]string, len(current))
+		for _, execution := range current {
+			if execution.State != "running" {
+				continue
+			}
+			target, err := s.verifyRunnableWorkerExecution(ctx, d, execution)
+			if err != nil {
+				return fmt.Errorf("verify Worker %s before restoring its route: %w", execution.ID, err)
+			}
+			endpoints[execution.ID] = target
+		}
+		if err := s.store.RestoreWorkerRoute(ctx, d, endpoints); err != nil {
+			return fmt.Errorf("restore Worker route %s: %w", d.Hostname, err)
+		}
+	}
+	return nil
 }
 
 // restoreProjectNetwork verifies the project bridge before any Worker route is

@@ -6016,6 +6016,10 @@ components:
           type: string
           format: uuid
           description: 最近一次部署版本标识。
+        gateway_url:
+          type: string
+          format: uri
+          description: 活动版本的 Gateway 地址。未配置监听端口时省略。
         desired_replicas:
           type: integer
           format: int64
@@ -6097,6 +6101,10 @@ components:
           type: string
           format: uuid
           description: 当前活动执行标识；容器已停止或失败时省略。
+        gateway_url:
+          type: string
+          format: uri
+          description: 当前活动执行对外提供的 Gateway 路径。
         execution_id:
           type: string
           format: uuid

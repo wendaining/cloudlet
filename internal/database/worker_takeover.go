@@ -21,6 +21,7 @@ func (s *Store) WorkerExecutionsForTakeover(ctx context.Context, hostID, environ
 		JOIN capacity_reservations r ON r.execution_id = e.id AND r.project_id = e.project_id
 		JOIN operations o ON o.id = d.operation_id AND o.project_id = d.project_id
 		WHERE r.host_id = ? AND r.container_environment = ?
+		  AND NOT (e.state = 'stopped' AND r.state = 'released' AND d.state = 'active')
 		  AND (d.state IN ('pending', 'ready', 'active')
 		       OR (d.state = 'retired' AND e.state <> 'stopped')
 		       OR (d.state = 'failed' AND o.outcome = 'in_progress'))
@@ -117,4 +118,84 @@ func (s *Store) FailWorkerTakeover(ctx context.Context, execution WorkerExecutio
 			Where("project_id = ? AND worker_id = ? AND owner_execution_id = ?", execution.ProjectID, execution.WorkerID, execution.ID).
 			Update("owner_execution_id", nil).Error
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+}
+
+// WorkersMissingRoutes returns only active versions with live reservations
+// on this controller. A stopped version or a route claimed by another owner
+// must never be reactivated.
+func (s *Store) WorkersMissingRoutes(ctx context.Context, hostID, environment string) ([]WorkerDeployment, error) {
+	var items []WorkerDeployment
+	err := s.DB.WithContext(ctx).Model(&WorkerDeployment{}).
+		Joins("JOIN workers w ON w.id=worker_deployments.worker_id AND w.active_deployment_id=worker_deployments.id").
+		Where(`worker_deployments.state='active' AND EXISTS (
+			SELECT 1 FROM worker_executions e JOIN capacity_reservations r ON r.execution_id=e.id AND r.project_id=e.project_id
+			WHERE e.deployment_id=worker_deployments.id AND e.state='running' AND r.state='active'
+			AND r.host_id=? AND r.container_environment=?
+		) AND NOT EXISTS (
+			SELECT 1 FROM project_routes p WHERE p.host=worker_deployments.hostname AND p.path_prefix='/'
+		)`, hostID, environment).Find(&items).Error
+	if err != nil {
+		return nil, fmt.Errorf("list active Workers without a route: %w", err)
+	}
+	return items, nil
+}
+
+func (s *Store) RestoreWorkerRoute(ctx context.Context, d WorkerDeployment, endpoints map[uuid.UUID]string) error {
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var snapshot int64
+		if err := tx.Raw("SELECT version FROM route_snapshot WHERE id=1 FOR UPDATE").Row().Scan(&snapshot); err != nil {
+			return err
+		}
+		var owner Worker
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("project_id=? AND id=?", d.ProjectID, d.WorkerID).Take(&owner).Error; err != nil {
+			return err
+		}
+		if owner.ActiveDeploymentID == nil || *owner.ActiveDeploymentID != d.ID {
+			return ErrWorkerDeploymentNotReady
+		}
+		var active WorkerDeployment
+		if err := tx.Where("project_id=? AND id=? AND state='active'", d.ProjectID, d.ID).Take(&active).Error; err != nil {
+			return err
+		}
+		if int64(len(endpoints)) != active.DesiredReplicas || len(endpoints) == 0 {
+			return ErrWorkerDeploymentNotReady
+		}
+		var conflict bool
+		if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM project_routes WHERE host=? AND (project_id<>? OR path_prefix='/'))", active.Hostname, d.ProjectID).Row().Scan(&conflict); err != nil {
+			return err
+		}
+		if conflict {
+			return ErrRouteConflict
+		}
+		var running []WorkerExecution
+		if err := tx.Where("project_id=? AND deployment_id=? AND state='running'", d.ProjectID, d.ID).Order("generation ASC").Find(&running).Error; err != nil {
+			return err
+		}
+		if len(running) != len(endpoints) {
+			return ErrWorkerDeploymentNotReady
+		}
+		targets := make([]string, 0, len(running))
+		for _, execution := range running {
+			target := endpoints[execution.ID]
+			if target == "" {
+				return ErrWorkerDeploymentNotReady
+			}
+			if target != execution.Target {
+				if err := tx.Model(&execution).Update("target", target).Error; err != nil {
+					return err
+				}
+			}
+			targets = append(targets, target)
+		}
+		route := ProjectRoute{ID: uuid.NewString(), ProjectID: d.ProjectID.String(), Resource: owner.ID.String(), Host: active.Hostname, PathPrefix: "/", Target: targets[0]}
+		if err := tx.Create(&route).Error; err != nil {
+			return routeWriteError("restore Worker route", err)
+		}
+		if len(targets) > 1 {
+			if err := replaceRouteTargets(tx, route.ID, targets); err != nil {
+				return err
+			}
+		}
+		return tx.Exec("UPDATE route_snapshot SET version=version+1 WHERE id=1").Error
+	})
 }

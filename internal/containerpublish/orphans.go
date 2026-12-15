@@ -29,7 +29,7 @@ type Orphan struct {
 }
 
 // ReportOrphans lists every managed container of this environment, reports the
-// ones that no longer have a containers record, and removes all project routes
+// runtime instances with no project resource and removes the project routes
 // owned by each reported resource. It observes each orphan through Docker and
 // groups the report by project. The containers are never stopped or removed:
 // cleanup is a separate explicit operation. Another instance's containers are
@@ -44,6 +44,9 @@ func (s *Service) ReportOrphans(ctx context.Context) ([]Orphan, error) {
 	}
 	orphans := make([]Orphan, 0)
 	for _, container := range managed {
+		if component := container.Labels[containers.LabelComponent]; component != "" && component != containers.ComponentRuntime {
+			continue
+		}
 		orphan := orphanFrom(container)
 		projectID, projectErr := uuid.Parse(orphan.ProjectID)
 		resourceID, resourceErr := uuid.Parse(orphan.ResourceID)
@@ -52,7 +55,7 @@ func (s *Service) ReportOrphans(ctx context.Context) ([]Orphan, error) {
 			orphans = append(orphans, orphan)
 			continue
 		}
-		exists, err := s.store.ContainerExists(ctx, projectID, resourceID)
+		exists, err := s.store.RuntimeResourceExists(ctx, projectID, resourceID)
 		if err != nil {
 			return nil, fmt.Errorf("check container record for Docker container %s: %w", container.ID, err)
 		}

@@ -5,9 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"net"
 	"net/http"
-	"net/url"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -85,10 +83,5 @@ func decodeStaticSiteHostname(reader io.Reader) (string, error) {
 }
 
 func staticSiteGatewayURL(hostname, port string) string {
-	host := hostname
-	if port != "80" {
-		host = net.JoinHostPort(hostname, port)
-	}
-	publicURL := url.URL{Scheme: "http", Host: host, Path: "/"}
-	return publicURL.String()
+	return resourceGatewayURL(hostname, port, "/")
 }

@@ -6,11 +6,13 @@ import {
   Box,
   ChevronDown,
   Cpu,
+  ExternalLink,
   RefreshCw,
   Search,
   TriangleAlert,
 } from 'lucide-react';
 import { useWorkspace } from '../work/hooks';
+import { WorkerHistory } from './WorkerHistory';
 import { EmptyState, Hint, Loading } from '../work/Shared';
 import { date } from '../work/labels';
 import { outcomeLabels, phaseLabels } from '../OperationList.filters';
@@ -58,7 +60,18 @@ function ResourceDetail({ item }: { item: Resource }) {
         </dd>
         <dt>服务地址</dt>
         <dd>
-          <code>{address(item)}</code>
+          {item.gateway_url ? (
+            <a
+              className={s.gateway}
+              href={item.gateway_url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <code>{address(item)}</code> <ExternalLink size={14} />{' '}
+            </a>
+          ) : (
+            <code>{address(item)}</code>
+          )}
         </dd>
         <dt>执行记录</dt>
         <dd>{stateLabel[item.execution_state] ?? item.execution_state}</dd>
@@ -87,6 +100,7 @@ function ResourceDetail({ item }: { item: Resource }) {
           ))}
         </section>
       )}
+      {worker && <WorkerHistory worker={item} />}
     </div>
   );
 }
