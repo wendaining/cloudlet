@@ -1,15 +1,16 @@
-# syntax=docker/dockerfile:1
 FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS toolchain
 
 # Use Debian's Git and its HTTP transport without shipping a shell, compiler
 # or package manager. Resolve the runtime libraries for the target architecture.
 FROM toolchain AS git-runtime
+WORKDIR /
 RUN set -eu; \
     mkdir /runtime; \
     cp -a --parents /usr/bin/git /usr/lib/git-core/git-remote-http /usr/lib/git-core/git-remote-https \
         /usr/share/git-core/templates /etc/ssl/certs/ca-certificates.crt /runtime; \
     ldd /usr/bin/git /usr/lib/git-core/git-remote-http > /tmp/git-libs; \
     awk '$2 == "=>" && $3 ~ /^\// { print $3 } $1 ~ /^\// && NF == 2 { print $1 }' /tmp/git-libs > /tmp/git-paths; \
+    sort -u /tmp/git-paths -o /tmp/git-paths; \
     xargs -r cp -L --parents -t /runtime < /tmp/git-paths
 
 FROM toolchain AS build
