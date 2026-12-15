@@ -21,6 +21,13 @@ export const activeID = (r: Resource) =>
   isWorker(r) ? r.active_deployment_id : r.active_execution_id;
 export const address = (r: Resource) =>
   isWorker(r) ? r.hostname : r.hostname + r.path_prefix;
+
+export function imageName(image: string, digest: string) {
+  const suffix = '@' + digest;
+  return digest && image.endsWith(suffix)
+    ? image.slice(0, -suffix.length)
+    : image;
+}
 export const stateLabel: Record<string, string> = {
   active: '提供服务',
   pending: '准备中',

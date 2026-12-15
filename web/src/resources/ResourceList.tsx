@@ -20,6 +20,7 @@ import {
   activeID,
   address,
   getResources,
+  imageName,
   isWorker,
   operationLabel,
   stateLabel,
@@ -78,7 +79,8 @@ function ResourceDetail({ item }: { item: Resource }) {
         <dt>最近操作</dt>
         <dd>
           {item.operation_action} ·{' '}
-          {phaseLabels[item.operation_phase] ?? item.operation_phase} ·{' '}
+          {item.operation_outcome === 'in_progress' &&
+            (phaseLabels[item.operation_phase] ?? item.operation_phase) + ' · '}
           {outcomeLabels[item.operation_outcome] ?? item.operation_outcome}
         </dd>
         <dt>操作编号</dt>
@@ -88,6 +90,35 @@ function ResourceDetail({ item }: { item: Resource }) {
         <dt>创建时间</dt>
         <dd>{date(item.created_at)}</dd>
       </dl>
+      {!worker && (
+        <section className={s.image} aria-label="容器镜像">
+          <h4>
+            <Box size={16} />
+            容器镜像
+          </h4>
+          <code>{imageName(item.image, item.image_digest)}</code>
+          <dl className={s.facts}>
+            <dt>镜像摘要</dt>
+            <dd>
+              <code>{item.image_digest}</code>
+            </dd>
+            <dt>执行序号</dt>
+            <dd>第 {item.generation} 次</dd>
+            <dt>服务端点</dt>
+            <dd>
+              <code>{item.gateway_url ?? '未发布'}</code>
+            </dd>
+            {!item.active_execution_id && (
+              <>
+                <dt>最近执行</dt>
+                <dd>
+                  <code>{item.execution_id}</code>
+                </dd>
+              </>
+            )}
+          </dl>
+        </section>
+      )}
       {worker && item.replicas.length > 0 && (
         <section className={s.replicas}>
           <h4>执行副本</h4>
@@ -251,6 +282,14 @@ export function ResourceList() {
                             <small>
                               {worker ? 'Worker' : '容器'} · {address(item)}
                             </small>
+                            {!worker && (
+                              <small
+                                className={s.imageLabel}
+                                title={item.image}
+                              >
+                                {imageName(item.image, item.image_digest)}
+                              </small>
+                            )}
                           </span>
                         </span>
                         <span className={s.code}>

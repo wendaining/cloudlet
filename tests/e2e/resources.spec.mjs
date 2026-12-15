@@ -90,6 +90,20 @@ test("核对容器实际状态、筛选和活动执行", async ({ page }) => {
     await expect(resource).toHaveCount(0);
     await page.getByLabel("搜索运行资源").fill(name);
     await expect(resource).toBeVisible();
+    await resource.getByRole("button", { expanded: false }).click();
+    const info = resource.getByRole("region", { name: "容器镜像" });
+    await expect(
+      info.getByText(container.image_digest, { exact: true }),
+    ).toBeVisible();
+    const service = resource.getByRole("link", { name: name + ".localhost/" });
+    const endpoint = await service.getAttribute("href");
+    expect(new URL(endpoint).hostname).toBe(name + ".localhost");
+    await expect(info.getByText(endpoint, { exact: true })).toBeVisible();
+    docker("stop", "--time", "3", id);
+    await refresh();
+    await expect(resource.getByText("已退出", { exact: true })).toBeVisible();
+    await expect(resource.getByText("提供服务", { exact: true })).toBeVisible();
+    await expect(resource.getByText(/运行状态异常/)).toBeVisible();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
