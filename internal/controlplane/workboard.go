@@ -93,6 +93,7 @@ func (h *handler) GetWorkInbox(c *gin.Context) {
 		h.workError(c, err)
 		return
 	}
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, workInboxResponse(inbox))
 }
 
@@ -765,17 +766,21 @@ func workInboxResponse(inbox workboard.Inbox) apigen.WorkInbox {
 	for _, task := range inbox.Tasks {
 		tasks = append(tasks, workTaskResponse(task))
 	}
-	requests := make([]apigen.WorkInboxRequest, 0, len(inbox.Requests))
-	for _, item := range inbox.Requests {
+	goals := make([]apigen.WorkGoal, 0, len(inbox.Goals))
+	for _, goal := range inbox.Goals {
+		goals = append(goals, workGoalResponse(goal))
+	}
+	return apigen.WorkInbox{Tasks: tasks, Requests: inboxRequestResponses(inbox.Requests), Goals: goals, UnreadUpdates: inbox.UnreadUpdates}
+}
+
+func inboxRequestResponses(items []workboard.InboxRequest) []apigen.WorkInboxRequest {
+	requests := make([]apigen.WorkInboxRequest, 0, len(items))
+	for _, item := range items {
 		requests = append(requests, apigen.WorkInboxRequest{
 			Request: workRequestResponse(item.TaskRequest), ProjectName: item.ProjectName,
 			TaskNumber: item.TaskNumber, TaskTitle: item.TaskTitle,
 			TaskStatus: apigen.WorkTaskStatus(item.TaskStatus), RequesterEmail: item.RequesterEmail,
 		})
 	}
-	goals := make([]apigen.WorkGoal, 0, len(inbox.Goals))
-	for _, goal := range inbox.Goals {
-		goals = append(goals, workGoalResponse(goal))
-	}
-	return apigen.WorkInbox{Tasks: tasks, Requests: requests, Goals: goals}
+	return requests
 }

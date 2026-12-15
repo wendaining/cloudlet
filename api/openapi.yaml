@@ -3200,6 +3200,185 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/activity:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: listWorkProjectActivity
+      description: 按登记顺序倒序读取当前项目的任务活动。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: before
+          in: query
+          description: 上一页的 next_before。
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: decisions_only
+          in: query
+          description: 只查看请求、评审和决策相关的活动。
+          schema: {type: boolean}
+      responses:
+        '200':
+          description: 按登记顺序倒序读取当前项目的任务活动。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkActivityFeed'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/inbox/updates:
+    get:
+      operationId: listWorkUpdates
+      description: 跨项目查看当前账号关注后的新活动，不包含逐条工具日志。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: before
+          in: query
+          description: 上一页的 next_before。
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: unread_only
+          in: query
+          description: 只查看尚未标记已读的更新。
+          schema: {type: boolean}
+      responses:
+        '200':
+          description: 跨项目查看当前账号关注后的新活动，不包含逐条工具日志。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkActivityFeed'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/inbox/history:
+    get:
+      operationId: listWorkInboxHistory
+      description: 按处理时间倒序读取发给自己或由自己处理的已答复和已撤回请求。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: before
+          in: query
+          description: 上一页的 next_before。
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: 按处理时间倒序读取发给自己或由自己处理的已答复和已撤回请求。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkRequestHistory'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/inbox/watches:
+    get:
+      operationId: listWorkWatches
+      description: 按关注时间倒序列出当前账号关注的任务和未读更新数。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: before
+          in: query
+          description: 上一页的 next_before。
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: 按关注时间倒序列出当前账号关注的任务和未读更新数。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkWatchPage'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/tasks/{taskID}/watch:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: taskID
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getWorkWatch
+      description: 读取当前账号对指定任务的关注状态。
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: 读取当前账号对指定任务的关注状态。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkTaskWatch'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: changeWorkWatch
+      description: 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeWorkWatchRequest'
+      responses:
+        '200':
+          description: 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkTaskWatch'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/inbox:
     get:
       operationId: getWorkInbox
@@ -6706,13 +6885,109 @@ components:
           type: string
           minLength: 1
           maxLength: 4000
+    WorkTaskWatch:
+      type: object
+      required: [project_id, project_name, task_id, task_number, task_title, watching, unread_count]
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        project_name:
+          type: string
+        task_id:
+          type: string
+          format: uuid
+        task_number:
+          type: integer
+          format: int64
+        task_title:
+          type: string
+        watching:
+          type: boolean
+        subscribed_at:
+          type: string
+          format: date-time
+        unread_count:
+          type: integer
+          format: int64
+        latest_event_id:
+          type: integer
+          format: int64
+          description: 关注后最新一条更新的编号。尚无更新时省略。
+    ChangeWorkWatchRequest:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [watch, unwatch, read]
+        through_event_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 仅 read 操作需要，必须是当前关注的任务产生的有效更新。
+    WorkWatchPage:
+      type: object
+      required: [watches]
+      properties:
+        watches:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkTaskWatch'
+        next_before:
+          type: string
+          format: uuid
+    WorkRequestHistory:
+      type: object
+      required: [requests]
+      properties:
+        requests:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkInboxRequest'
+        next_before:
+          type: string
+          format: uuid
+    WorkActivityFeed:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkFeedItem'
+        next_before:
+          type: integer
+          format: int64
+    WorkFeedItem:
+      type: object
+      required: [event, project_name, task_number, task_title, unread]
+      properties:
+        event:
+          $ref: '#/components/schemas/WorkTaskEvent'
+        project_name:
+          type: string
+        task_number:
+          type: integer
+          format: int64
+        task_title:
+          type: string
+        unread:
+          type: boolean
+          description: 在个人更新列表中表示尚未读过的活动。项目活动不包含个人已读状态。
     WorkInbox:
       type: object
       required:
+        - unread_updates
         - tasks
         - requests
         - goals
       properties:
+        unread_updates:
+          type: integer
+          format: int64
+          description: 当前账号关注后的未读活动总数。
         tasks:
           type: array
           items:

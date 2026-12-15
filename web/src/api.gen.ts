@@ -1355,6 +1355,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 按登记顺序倒序读取当前项目的任务活动。 */
+        get: operations["listWorkProjectActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 跨项目查看当前账号关注后的新活动，不包含逐条工具日志。 */
+        get: operations["listWorkUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 按处理时间倒序读取发给自己或由自己处理的已答复和已撤回请求。 */
+        get: operations["listWorkInboxHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/watches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 按关注时间倒序列出当前账号关注的任务和未读更新数。 */
+        get: operations["listWorkWatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 读取当前账号对指定任务的关注状态。 */
+        get: operations["getWorkWatch"];
+        put?: never;
+        /** @description 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。 */
+        post: operations["changeWorkWatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inbox": {
         parameters: {
             query?: never;
@@ -2972,7 +3063,65 @@ export interface components {
         WithdrawWorkRequestRequest: {
             reason: string;
         };
+        WorkTaskWatch: {
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            /** Format: uuid */
+            task_id: string;
+            /** Format: int64 */
+            task_number: number;
+            task_title: string;
+            watching: boolean;
+            /** Format: date-time */
+            subscribed_at?: string;
+            /** Format: int64 */
+            unread_count: number;
+            /**
+             * Format: int64
+             * @description 关注后最新一条更新的编号。尚无更新时省略。
+             */
+            latest_event_id?: number;
+        };
+        ChangeWorkWatchRequest: {
+            /** @enum {string} */
+            action: "watch" | "unwatch" | "read";
+            /**
+             * Format: int64
+             * @description 仅 read 操作需要，必须是当前关注的任务产生的有效更新。
+             */
+            through_event_id?: number;
+        };
+        WorkWatchPage: {
+            watches: components["schemas"]["WorkTaskWatch"][];
+            /** Format: uuid */
+            next_before?: string;
+        };
+        WorkRequestHistory: {
+            requests: components["schemas"]["WorkInboxRequest"][];
+            /** Format: uuid */
+            next_before?: string;
+        };
+        WorkActivityFeed: {
+            items: components["schemas"]["WorkFeedItem"][];
+            /** Format: int64 */
+            next_before?: number;
+        };
+        WorkFeedItem: {
+            event: components["schemas"]["WorkTaskEvent"];
+            project_name: string;
+            /** Format: int64 */
+            task_number: number;
+            task_title: string;
+            /** @description 在个人更新列表中表示尚未读过的活动。项目活动不包含个人已读状态。 */
+            unread: boolean;
+        };
         WorkInbox: {
+            /**
+             * Format: int64
+             * @description 当前账号关注后的未读活动总数。
+             */
+            unread_updates: number;
             tasks: components["schemas"]["WorkTask"][];
             requests: components["schemas"]["WorkInboxRequest"][];
             goals: components["schemas"]["WorkGoal"][];
@@ -6668,6 +6817,179 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkProjectActivity: {
+        parameters: {
+            query?: {
+                /** @description 上一页的 next_before。 */
+                before?: number;
+                limit?: number;
+                /** @description 只查看请求、评审和决策相关的活动。 */
+                decisions_only?: boolean;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按登记顺序倒序读取当前项目的任务活动。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkActivityFeed"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkUpdates: {
+        parameters: {
+            query?: {
+                /** @description 上一页的 next_before。 */
+                before?: number;
+                limit?: number;
+                /** @description 只查看尚未标记已读的更新。 */
+                unread_only?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 跨项目查看当前账号关注后的新活动，不包含逐条工具日志。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkActivityFeed"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkInboxHistory: {
+        parameters: {
+            query?: {
+                /** @description 上一页的 next_before。 */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按处理时间倒序读取发给自己或由自己处理的已答复和已撤回请求。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkRequestHistory"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkWatches: {
+        parameters: {
+            query?: {
+                /** @description 上一页的 next_before。 */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按关注时间倒序列出当前账号关注的任务和未读更新数。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkWatchPage"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 读取当前账号对指定任务的关注状态。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkTaskWatch"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    changeWorkWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeWorkWatchRequest"];
+            };
+        };
+        responses: {
+            /** @description 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkTaskWatch"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
