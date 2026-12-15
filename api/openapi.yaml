@@ -3690,6 +3690,34 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/executors:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listWorkExecutors
+      description: 查询本人在本项目的执行端最近联系和当前队列。不会返回其他成员的执行端。
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 最近联系过或有未结束工作的执行端
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkExecutors"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/projects/{projectID}/runs/claim:
     parameters:
       - name: projectID
@@ -7156,6 +7184,30 @@ components:
           type: string
           format: date-time
         lease_until:
+          type: string
+          format: date-time
+    WorkExecutors:
+      type: object
+      required: [executors]
+      properties:
+        executors:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkExecutor"
+    WorkExecutor:
+      type: object
+      required: [agent, recent, queued, running]
+      properties:
+        agent:
+          type: string
+        recent:
+          type: boolean
+          description: 是否在最近一个租约周期内轮询或续约过。
+        queued:
+          type: integer
+        running:
+          type: integer
+        last_seen_at:
           type: string
           format: date-time
     WorkRuns:

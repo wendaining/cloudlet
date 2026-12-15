@@ -181,6 +181,9 @@ func (s *Store) Claim(ctx context.Context, projectID, actorID uuid.UUID, agent s
 	}
 	var result Claim
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockExecutorMember(tx, projectID, actorID); err != nil {
+			return err
+		}
 		var run Run
 		// Lock the task and its one pending attempt together. SKIP LOCKED lets
 		// concurrent workers claim different tasks without waiting on one another.
@@ -196,6 +199,9 @@ func (s *Store) Claim(ctx context.Context, projectID, actorID uuid.UUID, agent s
     LIMIT 1 FOR UPDATE OF t,r SKIP LOCKED`, projectID, actorID, agent).Scan(&run).Error
 		if err != nil {
 			return fmt.Errorf("领取项目 %s 任务: %w", projectID, err)
+		}
+		if err := recordContact(tx, projectID, actorID, agent); err != nil {
+			return err
 		}
 		if run.ID == uuid.Nil {
 			return nil
@@ -279,6 +285,9 @@ func (r Run) active(now time.Time) error {
 func (s *Store) Renew(ctx context.Context, projectID, runID, actorID uuid.UUID, token string) (Run, error) {
 	var result Run
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockExecutorMember(tx, projectID, actorID); err != nil {
+			return err
+		}
 		r, err := lockRun(tx, projectID, runID)
 		if err != nil {
 			return err
@@ -296,6 +305,9 @@ func (s *Store) Renew(ctx context.Context, projectID, runID, actorID uuid.UUID, 
 		until := now.Add(LeaseDuration)
 		if err := tx.Model(&r).Update("lease_until", until).Error; err != nil {
 			return fmt.Errorf("续约执行 %s: %w", r.ID, err)
+		}
+		if err := recordContact(tx, projectID, actorID, r.Agent); err != nil {
+			return err
 		}
 		result = r
 		return nil

@@ -23,6 +23,26 @@ func runResponses(runs []workboard.Run) []apigen.WorkRun {
 	return result
 }
 
+func (h *handler) ListWorkExecutors(c *gin.Context, projectID uuid.UUID) {
+	user, _, member, ok := h.workProjectAccess(c, projectID)
+	if !ok || !h.workboardAvailable(c) || !requireWorkWriter(c, member) {
+		return
+	}
+	list, err := h.workboard.Executors(c.Request.Context(), projectID, uuid.MustParse(user.ID))
+	if err != nil {
+		h.workError(c, err)
+		return
+	}
+	res := apigen.WorkExecutors{Executors: make([]apigen.WorkExecutor, 0, len(list))}
+	for _, e := range list {
+		res.Executors = append(res.Executors, apigen.WorkExecutor{
+			Agent: e.Agent, LastSeenAt: e.LastSeenAt, Recent: e.Recent, Queued: e.Queued, Running: e.Running,
+		})
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, res)
+}
+
 func (h *handler) runWriter(c *gin.Context, projectID uuid.UUID, body any) (uuid.UUID, string, bool) {
 	user, _, member, ok := h.workProjectAccess(c, projectID)
 	if !ok || !h.workboardAvailable(c) || !requireWorkWriter(c, member) || !decodeWorkBody(c, body) {

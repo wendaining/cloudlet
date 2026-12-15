@@ -68,6 +68,9 @@ func (s *Store) Reconcile(ctx context.Context) error {
 				return fmt.Errorf("记录到期任务 %s: %w", task.ID, err)
 			}
 		}
+		if err := tx.Exec("DELETE FROM work_agent_contacts WHERE last_seen_at <= ?", now.Add(-24*time.Hour)).Error; err != nil {
+			return fmt.Errorf("清理执行端联系记录: %w", err)
+		}
 		return s.issueReviews(ctx, tx, now)
 	})
 	if err != nil {

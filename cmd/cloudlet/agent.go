@@ -151,6 +151,17 @@ func newAgentCommand() *cobra.Command {
 		}
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 	}}
-	root.AddCommand(watch, queue, list, cancel, evaluate)
+	status := &cobra.Command{Use: "status", Short: "Show the latest executor contacts and queue sizes for this account", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+		api, err := connect(cmd)
+		if err != nil {
+			return err
+		}
+		reply, err := api.ListWorkExecutors(cmd.Context(), cfg.ProjectID)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(reply)
+	}}
+	root.AddCommand(watch, queue, list, cancel, evaluate, status)
 	return root
 }

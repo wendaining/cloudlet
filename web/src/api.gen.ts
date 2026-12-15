@@ -1543,6 +1543,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/executors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 查询本人在本项目的执行端最近联系和当前队列。不会返回其他成员的执行端。 */
+        get: operations["listWorkExecutors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/runs/claim": {
         parameters: {
             query?: never;
@@ -3149,6 +3168,18 @@ export interface components {
             finished_at?: string;
             /** Format: date-time */
             lease_until?: string;
+        };
+        WorkExecutors: {
+            executors: components["schemas"]["WorkExecutor"][];
+        };
+        WorkExecutor: {
+            agent: string;
+            /** @description 是否在最近一个租约周期内轮询或续约过。 */
+            recent: boolean;
+            queued: number;
+            running: number;
+            /** Format: date-time */
+            last_seen_at?: string;
         };
         WorkRuns: {
             runs: components["schemas"]["WorkRun"][];
@@ -7092,6 +7123,32 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkExecutors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 最近联系过或有未结束工作的执行端 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkExecutors"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

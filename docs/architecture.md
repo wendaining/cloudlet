@@ -74,6 +74,7 @@ PostgreSQL 保存账号、成员、任务、执行权、活动、决策、目标
 | 资源 | 职责 |
 | --- | --- |
 | tasks、transitions、activity | 建立任务、变更状态、记录活动与分页追溯 |
+| executors | 按当前账号和项目汇总最近 24 小时的执行端联系、排队和有效执行数 |
 | checklist、dependencies、requests | 检查项、前置任务、答复和撤回 |
 | runs、claim、heartbeat、events、cancel | 分派、领取、续约、提交证据与停止执行 |
 | goals、reviews、knowledge | 目标关联与复查计划、人工评审和知识归档 |
