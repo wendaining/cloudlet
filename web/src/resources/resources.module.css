@@ -180,6 +180,37 @@
   border: 1px solid var(--line);
   border-radius: 13px;
 }
+.image {
+  min-width: 0;
+  background: var(--wash);
+  border-radius: 12px;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+.image h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+.image h4 svg {
+  color: var(--green);
+}
+.image .facts {
+  font-size: 12px;
+  grid-template-columns: 62px minmax(0, 1fr);
+}
+.image > code {
+  font-size: 13px;
+  font-weight: 600;
+}
+.identity .imageLabel {
+  font:
+    11px/1.55 ui-monospace,
+    monospace;
+  color: var(--subtle);
+}
 .replicas h4 {
   font-size: 14px;
   margin-bottom: 7px;
