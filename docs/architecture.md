@@ -38,6 +38,7 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | internal/workboard | 项目任务、执行队列、失联恢复、定期复查、资源归属与回收、站点验收、对照评测、活动、收件箱、决策、目标评审与知识库，接口见[任务协作](workboard.md) |
 | internal/agent | 本地 Codex 进程、租约续期、运行记录、独立验收、单页交付与对照执行，见[本地执行端](agent-runner.md) |
 | internal/siteartifact | 站点归档校验与提取。本地执行端和管理服务使用相同的单页读取规则 |
+| internal/evolution | [功能演化](evolution.md)的 Git 镜像、独立检出、只读容器验证与阶段记录 |
 | internal/operations | 操作记录的幂等登记、按项目查询与阶段推进 |
 | internal/capacity | 主机与项目容量的事务预留、容器绑定、确认释放、占用查询与项目额度调整 |
 | internal/executions | 容量准入后的容器启动、绑定校验、失败清理与确认释放 |
@@ -77,6 +78,7 @@ PostgreSQL 保存账号、成员、任务、执行权、活动、决策、目标
 | runs、claim、heartbeat、events、cancel | 分派、领取、续约、提交证据与停止执行 |
 | goals、reviews、knowledge | 目标关联与复查计划、人工评审和知识归档 |
 | checks、task-resources、evaluations | 站点验收、借用与回收、对照评测 |
+| evolutions、actions、graph | 创建和读取演化分析，检出历史提交，保存验证证据与阶段映射 |
 
 ### 项目与执行环境
 
