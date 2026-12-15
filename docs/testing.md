@@ -491,6 +491,8 @@ TestCodexWatchQueue 使用同一个常驻 CLI 处理三项工作。第一项只�
 
 ## 工作台界面
 
+使用构建后的 `web/dist` 测量首屏。打开浏览器网络面板并禁用缓存，分别用新会话访问未登录的首页、已登录的项目列表和任务详情链接。按脚本类型筛选请求，记录请求数、压缩响应大小和解压后的大小。登录前只查询会话，工作台脚本在登录成功后加载。打开连接执行端、验收和资源时检查各自的模块请求。
+
 运行 `make web-check` 验证执行时间、工具事件分组和验收有效性，以及接口类型与前端构建。运行 `make test-e2e` 在桌面和手机尺寸下验证任务创建、检查项、分派与取消、收件箱答复、目标评审、知识来源、状态筛选、站点切换、证据过期及重新验收。浏览器使用实际管理 API、PostgreSQL 和 Gateway。
 
 `go test -race -count=1 -tags=integration -run '^TestWork(ActivityFeed|WatchAcrossProjects|WatchedDecisions)$' ./internal/controlplane` 使用真实数据库、HTTP 和 MCP 验证跨任务活动、关注界限、翻页、事件重放、并发已读、答复和撤回，以及移除成员后的项目隔离。`tests/e2e/task-watch.spec.mjs` 用两个账号验证只读成员的关注、退订、待答复数量、未读提示和决策回顾。

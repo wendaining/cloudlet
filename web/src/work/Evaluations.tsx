@@ -243,7 +243,7 @@ function CaseResult({ item }: { item: Schema['WorkEvaluation'] }) {
   );
 }
 
-export function Evaluations({ detail }: { detail: Detail }) {
+export default function Evaluations({ detail }: { detail: Detail }) {
   const { project, session, api, isOwner } = useWorkspace();
   const [create, setCreate] = useState(false);
   const list = useQuery({

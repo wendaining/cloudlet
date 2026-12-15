@@ -34,7 +34,7 @@ const states: Record<string, string> = {
   changed: '实际资源已变更',
 };
 type Change = { resource: Resource; action: Action };
-export function Resources({
+export default function Resources({
   task,
   readOnly,
 }: {

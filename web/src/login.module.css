@@ -47,23 +47,81 @@
   letter-spacing: -0.03em;
   margin: 0 0 34px;
 }
-.form :global(input.ant-input-lg[type='email']),
-.form :global(.ant-input-affix-wrapper) {
-  font-size: 15px;
-  min-height: 46px;
-  padding-inline: 14px;
+.loading {
+  min-height: 100svh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  padding: 24px;
+  color: var(--subtle);
 }
-.form :global(.ant-form-item) {
-  margin-bottom: 22px;
-}
-.form :global(.ant-form-item-label > label) {
-  font-size: 14px;
+.form label {
+  display: block;
+  padding-block: 11px 18px;
   font-weight: 600;
 }
-.form :global(.ant-btn) {
-  margin-top: 10px;
+.form input,
+.primary {
   min-height: 46px;
+  width: 100%;
+  padding-inline: 14px;
+  border-radius: 11px;
   font-size: 15px;
+}
+.form input {
+  color: var(--text);
+  border: 1px solid #dce0ea;
+}
+.form input:hover,
+.form input:focus {
+  border-color: var(--blue);
+}
+.form input::placeholder {
+  color: var(--quiet);
+}
+.password {
+  position: relative;
+}
+.password,
+.form input[type='email'] {
+  margin-bottom: 22px;
+}
+.password input {
+  padding-right: 45px;
+}
+.password button {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 44px;
+  background: transparent;
+  border-radius: 9px;
+  border: 0;
+  color: var(--subtle);
+}
+.password button:hover {
+  color: var(--blue);
+}
+.primary {
+  color: white;
+  background: var(--blue);
+  border: 0;
+  box-shadow: 0 2px 4px #383ab81c;
+  margin-top: 10px;
+  font-weight: 550;
+}
+.primary:hover {
+  background: var(--blue-dark);
+}
+.primary:disabled {
+  opacity: 0.65;
+}
+.form [role='alert'],
+.loading [role='alert'] {
+  color: var(--red);
+  margin-bottom: 8px;
 }
 .mobileBrand {
   display: none;

@@ -26,3 +26,35 @@ test('登录、持久化会话和退出', async ({ page }, info) => {
   await expect(page.getByRole('textbox', { name: '邮箱' })).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
+
+test('登录前校验输入，保留自动填充和密码显示功能', async ({ page }) => {
+  const config = await loadConfig();
+  const calls = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/')) calls.push(pathname);
+  });
+  await page.goto('/projects');
+  const email = page.getByRole('textbox', { name: '邮箱' });
+  const password = page.getByLabel('密码', { exact: true });
+  const submit = page.getByRole('button', { name: '登录', exact: true });
+  await expect(email).toHaveAttribute('autocomplete', 'username');
+  await expect(password).toHaveAttribute('autocomplete', 'current-password');
+  await email.fill('invalid-address');
+  await submit.click();
+  await expect(email).toHaveJSProperty('validationMessage', '请输入有效邮箱');
+  await email.fill(config.env.CLOUDLET_DEV_EMAIL);
+  await submit.click();
+  await expect(password).toHaveJSProperty('validationMessage', '请输入密码');
+  await password.fill('检查可见性');
+  await page.getByRole('button', { name: '显示密码' }).click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await expect(password).toHaveValue('检查可见性');
+  await page.getByRole('button', { name: '隐藏密码' }).click();
+  await expect(password).toHaveAttribute('type', 'password');
+  expect([...new Set(calls)]).toEqual(['/api/v1/auth/session']);
+  await password.fill(config.env.CLOUDLET_DEV_PASSWORD);
+  await password.press('Enter');
+  await expect(page.getByRole('textbox', { name: '项目名称' })).toBeVisible();
+  await expect(page).toHaveURL('/projects');
+});

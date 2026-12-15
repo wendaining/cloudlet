@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { type UseQueryResult } from '@tanstack/react-query';
 import { Button, Checkbox, Form, Input, Popconfirm, Select, Tabs } from 'antd';
 import {
@@ -33,10 +33,11 @@ import { Actions } from './Actions';
 import { WatchButton } from './ActivityFeed';
 import { QueuedExecutor } from './Executors';
 import { Evidence, EvidenceBar } from './Evidence';
-import { Resources } from './Resources';
-import { Evaluations } from './Evaluations';
 import { TaskKnowledge } from './TaskKnowledge';
 import s from './panel.module.css';
+
+const Resources = lazy(() => import('./Resources'));
+const Evaluations = lazy(() => import('./Evaluations'));
 
 function Checklist({ detail }: { detail: Detail }) {
   const { api, canWrite, project } = useWorkspace();
@@ -376,7 +377,9 @@ function Panel({
                   check={check}
                   running={runs.some((r) => r.state === 'running')}
                 />
-                <Evaluations detail={detail} />
+                <Suspense fallback={<Loading />}>
+                  <Evaluations detail={detail} />
+                </Suspense>
               </>
             ),
           },
@@ -384,7 +387,12 @@ function Panel({
             key: 'resources',
             label: '资源',
             children: (
-              <Resources task={task} readOnly={!!detail.evaluation_source_id} />
+              <Suspense fallback={<Loading />}>
+                <Resources
+                  task={task}
+                  readOnly={!!detail.evaluation_source_id}
+                />
+              </Suspense>
             ),
           },
         ].filter(

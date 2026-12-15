@@ -6,7 +6,7 @@ import { createProject, projects, type Session } from './client';
 import projectsRules from './Projects.rules';
 import styles from './app.module.css';
 
-export function Projects() {
+export default function Projects() {
   const cache = useQueryClient();
   const navigate = useNavigate();
   const list = useQuery({ queryKey: ['projects'], queryFn: projects });
