@@ -74,9 +74,8 @@ export function Shell({ session }: { session: Session }) {
       sessionStorage.setItem(`cloudlet.project.${user.id}`, projectID);
   }, [projectID, role, user.id]);
   const inbox = useInbox(user.id);
-  const inboxCount = inbox.data
-    ? inbox.data.requests.length + inbox.data.unread_updates
-    : 0;
+  const pending = inbox.data?.requests.length ?? 0;
+  const unread = inbox.data?.unread_updates ?? 0;
   const signOut = useMutation({
     mutationFn: logout,
     onSuccess: async () => {
@@ -140,11 +139,28 @@ export function Shell({ session }: { session: Session }) {
       </Dropdown>
       <nav aria-label="主导航" onClick={close}>
         <NavLink to="/inbox" aria-label="收件箱">
-          <Inbox size={18} />
+          <span className={styles.inboxIcon}>
+            <Inbox size={18} />
+            {unread > 0 && (
+              <span
+                className={styles.unread}
+                role="img"
+                aria-label={`${unread} 条未读更新`}
+                title={`${unread} 条未读更新`}
+              />
+            )}
+          </span>
           收件箱
-          {inboxCount ? (
-            <span className={styles.count}>{inboxCount}</span>
-          ) : null}
+          {pending > 0 && (
+            <span
+              className={styles.count}
+              role="img"
+              aria-label={`${pending} 个待答复请求`}
+              title={`${pending} 个待答复请求`}
+            >
+              {pending}
+            </span>
+          )}
         </NavLink>
         <NavLink to="/projects" end>
           <Folders size={18} />

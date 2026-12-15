@@ -41,7 +41,7 @@ func (s *Store) Inbox(ctx context.Context, userID uuid.UUID) (Inbox, error) {
 	if result.Goals == nil {
 		result.Goals = []Goal{}
 	}
-	if err := watchedEvents(s.db.WithContext(ctx), userID).Where("e.id > w.read_through").Count(&result.UnreadUpdates).Error; err != nil {
+	if err := watchedEvents(s.db.WithContext(ctx), userID).Where(unreadEvent).Count(&result.UnreadUpdates).Error; err != nil {
 		return Inbox{}, fmt.Errorf("统计关注任务的未读活动: %w", err)
 	}
 	return result, nil

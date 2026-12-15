@@ -1,4 +1,9 @@
-import { Link, useOutletContext, useSearchParams } from 'react-router';
+import {
+  Link,
+  Navigate,
+  useOutletContext,
+  useSearchParams,
+} from 'react-router';
 import { Segmented } from 'antd';
 import {
   Inbox as InboxIcon,
@@ -37,8 +42,12 @@ export default function Inbox() {
   const projectName = (id: string) =>
     session.projects.find((p) => p.id === id)?.name ?? id;
   if (inbox.error) return <Hint error={inbox.error} />;
-  if (!inbox.data) return <Loading />;
+  if (!inbox.data || (!value && !inbox.isFetchedAfterMount)) return <Loading />;
   const { requests, tasks, goals, unread_updates: unread } = inbox.data;
+  if (!value) {
+    const initial = !requests.length && unread > 0 ? 'updates' : 'open';
+    return <Navigate replace to={`?view=${initial}`} />;
+  }
   return (
     <main className={s.page}>
       <div className={s.intro}>
@@ -48,7 +57,7 @@ export default function Inbox() {
       <Segmented
         aria-label="收件箱分类"
         value={view}
-        onChange={(v) => setParams(v === 'open' ? {} : { view: v })}
+        onChange={(v) => setParams({ view: v })}
         options={[
           { label: '待处理', value: 'open' },
           { label: unread ? `更新 ${unread}` : '更新', value: 'updates' },

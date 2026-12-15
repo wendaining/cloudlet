@@ -50,12 +50,15 @@ test("只读成员关注并核对新活动、决策和已处理请求", async ({
     summary: "线上文档已经就绪",
   });
   await navigate(page, "收件箱");
-  await page.getByText(/^更新( \d+)?$/).click();
+  await expect(page).toHaveURL(/\/inbox\?view=updates$/);
   const feed = page.getByRole("region", { name: "关注更新列表" });
   await expect(feed.getByText("已完成页面检查", { exact: true })).toBeVisible();
   await expect(feed.getByText("关注之前的活动")).toHaveCount(0);
   await expect(feed.getByText("线上文档已经就绪")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "关注更新" })).toBeVisible();
+  await page.getByText("待处理", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "需要我处理" })).toBeVisible();
+  await page.getByText("更新 1", { exact: true }).click();
   await post(address + "/activity", { summary: "新的交接记录" });
   await feed
     .getByRole("article")
@@ -67,6 +70,8 @@ test("只读成员关注并核对新活动、决策和已处理请求", async ({
   await expect(feed.getByText("已完成页面检查")).toHaveCount(0);
   await feed.getByRole("button", { name: "标记已读" }).click();
   await expect(feed.getByText("没有未读更新")).toBeVisible();
+  await expect(page).toHaveURL(/\/inbox\?view=updates$/);
+  await expect(page.getByRole("heading", { name: "关注更新" })).toBeVisible();
   const response = await request.get("/api/v1/inbox/watches");
   expect((await response.json()).watches).toEqual([]);
 
@@ -78,9 +83,23 @@ test("只读成员关注并核对新活动、决策和已处理请求", async ({
     recipient_id: viewer.user_id,
   });
   await page.goto("/inbox");
+  await expect(page).toHaveURL(/\/inbox\?view=open$/);
+  const menu = page.getByRole("button", { name: "打开导航" });
+  if (await menu.isVisible()) await menu.click();
+  const entry = page.getByRole("link", { name: "收件箱", exact: true });
+  await expect(entry.getByLabel("1 个待答复请求")).toBeVisible();
+  await expect(entry.getByLabel("1 条未读更新")).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath("inbox-pending.png"),
+    animations: "disabled",
+  });
+  if (await page.getByRole("dialog").isVisible())
+    await page.keyboard.press("Escape");
   await page.getByLabel("答复内容").fill("先供内部验证");
   await page.getByRole("button", { name: "提交答复" }).click();
   await expect(page.getByText("没有待答复的请求")).toBeVisible();
+  await expect(page.getByText("更新 1", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/inbox\?view=open$/);
   await page.getByText("已处理", { exact: true }).click();
   const history = page.getByRole("region", { name: "已处理记录" });
   await expect(history).toContainText(question.title);

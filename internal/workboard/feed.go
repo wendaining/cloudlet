@@ -25,6 +25,11 @@ type FeedOptions struct {
 	UnreadOnly    bool
 }
 
+// A member's own answer or withdrawal and its automatic task release
+// remain in the history without generating additional unread notifications.
+const unreadEvent = `e.id>w.read_through AND (e.actor_id IS DISTINCT FROM w.user_id
+    OR e.kind NOT IN ('request_answered','request_withdrawn','decision_resolved'))`
+
 func watchedEvents(db *gorm.DB, userID uuid.UUID) *gorm.DB {
 	return db.Table("work_task_events AS e").
 		Joins("JOIN work_task_watches w ON w.project_id=e.project_id AND w.task_id=e.task_id AND w.user_id=?", userID).
@@ -54,9 +59,9 @@ func (s *Store) ActivityFeed(ctx context.Context, userID uuid.UUID, projectID *u
 			q = q.Where("e.kind IN ?", []string{"decision", "requested", "request_answered", "request_withdrawn", "submit_review", "status_changed", "decision_resolved"})
 		}
 	} else {
-		q = watchedEvents(db, userID).Select(fields + ", e.id>w.read_through AS unread")
+		q = watchedEvents(db, userID).Select(fields + ", (" + unreadEvent + ") AS unread")
 		if in.UnreadOnly {
-			q = q.Where("e.id>w.read_through")
+			q = q.Where(unreadEvent)
 		}
 	}
 	q = q.Joins("JOIN work_tasks t ON t.project_id=e.project_id AND t.id=e.task_id").

@@ -49,7 +49,7 @@ func watchQuery(db *gorm.DB, userID uuid.UUID) *gorm.DB {
 	return db.Table("work_tasks AS t").
 		Select(`t.project_id, p.name AS project_name, t.id AS task_id, t.number AS task_number, t.title AS task_title,
 		  w.task_id IS NOT NULL AS watching, w.created_at AS subscribed_at,
-		  (SELECT count(*) FROM work_task_events e WHERE e.task_id=t.id AND e.id>w.read_through AND e.kind<>'tool') AS unread_count,
+		  (SELECT count(*) FROM work_task_events e WHERE e.task_id=t.id AND e.kind<>'tool' AND `+unreadEvent+`) AS unread_count,
 		  (SELECT max(e.id) FROM work_task_events e WHERE e.task_id=t.id AND e.id>w.after_event_id AND e.kind<>'tool') AS latest_event_id`).
 		Joins("JOIN project_members m ON m.project_id=t.project_id AND m.user_id=?", userID).
 		Joins("JOIN projects p ON p.id=t.project_id").

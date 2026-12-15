@@ -326,3 +326,46 @@ func TestWorkWatchAcrossProjects(t *testing.T) {
 		t.Fatal(private)
 	}
 }
+
+func TestWorkWatchedDecisions(t *testing.T) {
+	b := newBoardTest(t)
+	task := b.create(t, "检查交接")
+	path := b.base + "/tasks/" + task.Id.String()
+	inbox := b.server.URL + "/api/v1/inbox"
+	for _, caller := range []*http.Client{b.viewer, b.owner} {
+		requestJSON(t, caller, "POST", path+"/watch", map[string]string{"action": "watch"}, 200, nil)
+	}
+	ask := func(title string) apigen.WorkRequest {
+		t.Helper()
+		var item apigen.WorkRequest
+		requestJSON(t, b.owner, "POST", path+"/requests", map[string]any{"kind": "decision", "recipient_id": b.viewerID, "title": title, "body": "选择交付物", "blocking": true}, 201, &item)
+		return item
+	}
+	check := func(caller *http.Client, want int) {
+		t.Helper()
+		var summary apigen.WorkInbox
+		var state apigen.WorkTaskWatch
+		var watches apigen.WorkWatchPage
+		var updates apigen.WorkActivityFeed
+		requestJSON(t, caller, "GET", inbox, nil, 200, &summary)
+		requestJSON(t, caller, "GET", path+"/watch", nil, 200, &state)
+		requestJSON(t, caller, "GET", inbox+"/watches", nil, 200, &watches)
+		requestJSON(t, caller, "GET", inbox+"/updates?unread_only=true", nil, 200, &updates)
+		if len(watches.Watches) != 1 || len(updates.Items) != want || state.UnreadCount != int64(want) || summary.UnreadUpdates != int64(want) || watches.Watches[0].UnreadCount != int64(want) {
+			t.Fatalf("期望 %d 条未读，收件箱 %d，任务 %d，关注列表 %+v，未读活动 %+v", want, summary.UnreadUpdates, state.UnreadCount, watches.Watches, updates.Items)
+		}
+	}
+	first := ask("采用哪个版本")
+	requestJSON(t, b.viewer, "POST", b.base+"/requests/"+first.Id.String()+"/answer", map[string]string{"answer": "已验收的版本"}, 200, nil)
+	check(b.viewer, 1)
+	check(b.owner, 3)
+	second := ask("更新发布渠道")
+	requestJSON(t, b.owner, "POST", b.base+"/requests/"+second.Id.String()+"/withdraw", map[string]string{"reason": "沿用原渠道"}, 200, nil)
+	check(b.owner, 4)
+	check(b.viewer, 4)
+	var feed apigen.WorkActivityFeed
+	requestJSON(t, b.viewer, "GET", inbox+"/updates", nil, 200, &feed)
+	if len(feed.Items) != 6 || feed.Items[3].Event.Kind != "decision_resolved" || feed.Items[3].Unread || feed.Items[4].Event.Kind != "request_answered" || feed.Items[4].Unread {
+		t.Fatalf("个人更新应保留本人的操作历史并标记为已读: %+v", feed.Items)
+	}
+}
