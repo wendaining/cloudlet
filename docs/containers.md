@@ -146,6 +146,12 @@ Idempotency-Key: config-b
 
 更新与其他生命周期操作一样使用幂等键：相同请求返回同一结果，相同键更换请求内容返回 409。未登录返回 401，查看者返回 403，非项目成员或其他项目的容器返回 404，非法环境变量或命令返回 400。
 
+## 核对端口与路由
+
+创建时的 port 指定容器内的服务端口。Docker 为每个执行分配独立的宿主回环端口。可以同时运行多个使用 8080 的容器。请求域名中带有端口时返回 400。重复占用同一域名和路径时返回 409，原执行和路由保留。停止或删除执行后，Docker 释放对应的宿主端口。
+
+运行 `go test -race -count=1 -tags=integration -run '^TestContainerPublicationHTTP$' -v ./internal/containerpublish`，检查三个实际端点、冲突响应、停止和重启后的数据、删除及启动失败后的配额。`TestAdapterLifecycle` 和 `TestAdapterPrepareImage` 在 internal/containers 包中验证端口释放和镜像摘要错误。
+
 ## 查看最近日志
 
 项目成员（包括 viewer）可以通过管理 API 读取容器最近的标准输出与错误输出：
