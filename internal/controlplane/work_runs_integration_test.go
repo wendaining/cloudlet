@@ -244,3 +244,54 @@ func TestWorkRunEvidence(t *testing.T) {
 		}
 	})
 }
+
+func TestClaimPreservesAcceptanceAndCheckpoint(t *testing.T) {
+	b := newBoardTest(t)
+	t.Run("checklist", func(t *testing.T) {
+		item := b.create(t, "先核实批准，再执行")
+		path := b.base + "/tasks/" + item.Id.String() + "/checklist"
+		var checked apigen.WorkChecklistItem
+		requestJSON(t, b.owner, "POST", path, map[string]string{"title": "已核实提交"}, 201, &checked)
+		requestJSON(t, b.owner, "PATCH", path+"/"+checked.Id.String(), map[string]bool{"completed": true}, 200, &checked)
+		b.queue(t, b.detail(t, item.Id).Task, 1)
+		c := b.claim(t, true)
+		if c.Run.TaskId != item.Id || len(c.Detail.Checklist) != 1 || c.Detail.Checklist[0].CompletedAt == nil {
+			t.Fatal("领取时丢失人工确认")
+		}
+		defer requestJSON(t, b.owner, "POST", b.base+"/runs/"+c.Run.Id.String()+"/cancel", map[string]string{"reason": "结束领取检查"}, 200, nil)
+		requestJSON(t, b.owner, "POST", path, map[string]string{"title": "临时补充要求"}, 409, nil)
+		requestJSON(t, b.owner, "PATCH", path+"/"+checked.Id.String(), map[string]bool{"completed": false}, 409, nil)
+		requestJSON(t, b.owner, "DELETE", path+"/"+checked.Id.String(), nil, 409, nil)
+		after := b.detail(t, item.Id)
+		if len(after.Checklist) != 1 || after.Checklist[0].Id != checked.Id || after.Checklist[0].CompletedBy == nil || *after.Checklist[0].CompletedBy != b.ownerID {
+			t.Fatal("执行期间人工确认的检查项被改动")
+		}
+	})
+	t.Run("checkpoint", func(t *testing.T) {
+		item := b.create(t, "核对检查记录")
+		first := b.queue(t, item, 1)
+		c := b.claim(t, true)
+		var saved apigen.WorkTaskEvent
+		events := b.base + "/runs/" + first.Id.String() + "/events"
+		proof, err := exec.CommandContext(t.Context(), "git", "rev-parse", "HEAD").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		summary := "核对 Git 提交 " + strings.TrimSpace(string(proof))
+		requestJSON(t, b.owner, "POST", events, map[string]any{"kind": "checkpoint", "lease_token": *c.LeaseToken, "replay_key": uuid.New(), "summary": summary}, 200, &saved)
+		for i := 1; i <= 51; i++ {
+			version, err := exec.CommandContext(t.Context(), "git", "version").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			requestJSON(t, b.owner, "POST", events, map[string]any{"kind": "tool", "lease_token": *c.LeaseToken, "replay_key": uuid.New(), "summary": fmt.Sprintf("%d %s", i, strings.TrimSpace(string(version)))}, 200, nil)
+		}
+		requestJSON(t, b.owner, "POST", b.base+"/runs/"+first.Id.String()+"/cancel", map[string]string{"reason": "移交下一轮核实"}, 200, nil)
+		b.queue(t, b.detail(t, item.Id).Task, 0)
+		delivery := b.claim(t, true)
+		last := delivery.Detail.LastCheckpoint
+		if len(delivery.Detail.Activity) != 50 || last == nil || last.Id != saved.Id || last.RunId == nil || *last.RunId != first.Id || last.Summary != summary {
+			t.Fatalf("接手未保留检查点，近期活动 %d 条，检查点 %+v", len(delivery.Detail.Activity), last)
+		}
+	})
+}

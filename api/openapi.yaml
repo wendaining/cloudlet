@@ -6282,6 +6282,8 @@ components:
         - available_actions
         - runs
       properties:
+        last_checkpoint:
+          $ref: '#/components/schemas/WorkTaskEvent'
         evaluation_source_id:
           type: string
           format: uuid
@@ -7159,6 +7161,16 @@ components:
         - site_name
         - expected_text
       properties:
+        run_id:
+          type: string
+          format: uuid
+          description: 运行中由执行端提供，与 lease_token 同时提交。
+        lease_token:
+          type: string
+          minLength: 32
+          maxLength: 128
+          writeOnly: true
+          description: 仅供本轮执行端复验使用，不保存到验收记录。
         expected_version:
           type: integer
         site_name:

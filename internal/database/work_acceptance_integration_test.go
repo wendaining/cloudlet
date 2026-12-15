@@ -176,6 +176,73 @@ func TestWorkAcceptance(t *testing.T) {
 	if err != nil || earlier.JSON200 == nil || len(earlier.JSON200.Checks) != 1 || earlier.JSON200.Checks[0].Id != one.Id {
 		t.Fatalf("初次验收记录: %v %v", err, earlier)
 	}
+	t.Run("keep accepted criteria during a run", func(t *testing.T) {
+		cli, err := client.New(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cli.Login(ctx, emails[0], password); err != nil {
+			t.Fatal(err)
+		}
+		next, err := cli.CreateWorkTask(ctx, project.ID, apigen.CreateWorkTaskRequest{Title: "复验课程目录"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		initial := check(next.Id, "courses", "课程目录")
+		if !initial.Passed {
+			t.Fatal("原始验收失败")
+		}
+		_, err = cli.QueueWorkRun(ctx, project.ID, next.Id.String(), apigen.QueueWorkRunRequest{Agent: "inspect", ExpectedVersion: task(next.Id).Task.Version})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim, err := cli.ClaimWorkRun(ctx, project.ID, apigen.ClaimWorkRunRequest{Agent: "inspect"})
+		if err != nil || claim.Run == nil || claim.Detail == nil {
+			t.Fatal("未领取复验任务", err)
+		}
+		override := apigen.CheckWorkSiteRequest{ExpectedVersion: claim.Detail.Task.Version, SiteName: "documents", ExpectedText: "查询文档"}
+		confirm := func(payload apigen.CheckWorkSiteRequest, status int) *apigen.WorkCheck {
+			t.Helper()
+			result, err := api.CheckWorkSiteWithResponse(ctx, pid, next.Id, payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.StatusCode() != status {
+				t.Fatalf("验收响应为 HTTP %d，预期 HTTP %d", result.StatusCode(), status)
+			}
+			if bytes.Contains(result.Body, []byte(*claim.LeaseToken)) {
+				t.Fatal("验收响应泄露执行凭据")
+			}
+			return result.JSON201
+		}
+		confirm(override, 409)
+		override.RunId = &claim.Run.Id
+		confirm(override, 400)
+		override.LeaseToken = new(uuid.NewString())
+		confirm(override, 403)
+		override.LeaseToken = claim.LeaseToken
+		confirm(override, 409)
+		if latest := task(next.Id); latest.Check.Id != initial.Id || latest.Task.Version != claim.Detail.Task.Version {
+			t.Fatal("未授权提交覆盖了之前的验收条件")
+		}
+		verify := override
+		verify.SiteName, verify.ExpectedText = initial.SiteName, initial.ExpectedText
+		verified := confirm(verify, 201)
+		if verified == nil || !verified.Passed || verified.Id == initial.Id {
+			t.Fatal("执行端复验没有产生独立记录")
+		}
+		if _, err := cli.CancelWorkRun(ctx, project.ID, claim.Run.Id.String(), apigen.CancelWorkRunRequest{Reason: "改为人工验收"}); err != nil {
+			t.Fatal(err)
+		}
+		verify.ExpectedVersion = task(next.Id).Task.Version
+		confirm(verify, 409)
+		override.ExpectedVersion = verify.ExpectedVersion
+		override.LeaseToken = nil
+		override.RunId = nil
+		if manual := confirm(override, 201); manual == nil || manual.SiteName != "documents" || !manual.Passed {
+			t.Fatal("取消执行后不能修改验收条件")
+		}
+	})
 	unpublish, err := api.UnpublishStaticSiteWithResponse(ctx, project.ID, "courses")
 	if err != nil || unpublish.StatusCode() != 204 {
 		t.Fatalf("停止发布: %v %v", err, unpublish)

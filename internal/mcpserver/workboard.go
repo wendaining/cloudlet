@@ -123,9 +123,13 @@ func registerWorkboardTools(server *mcp.Server, endpoint string) {
 	boardTool(server, endpoint, "check_site", "Record the actual Gateway home page status, expected text match and version of a published site in this project.",
 		func(ctx context.Context, api *client.Client, in struct {
 			taskRef
-			apigen.CheckWorkSiteRequest
+			SiteName        string `json:"site_name"`
+			ExpectedText    string `json:"expected_text"`
+			ExpectedVersion int    `json:"expected_version"`
 		}) (apigen.WorkCheck, error) {
-			return api.CheckWorkSite(ctx, in.ProjectID, in.TaskID, in.CheckWorkSiteRequest)
+			return api.CheckWorkSite(ctx, in.ProjectID, in.TaskID, apigen.CheckWorkSiteRequest{
+				SiteName: in.SiteName, ExpectedText: in.ExpectedText, ExpectedVersion: in.ExpectedVersion,
+			})
 		})
 	boardTool(server, endpoint, "queue_run", "Queue a task you own for a named local executor. Use the current task version.",
 		func(ctx context.Context, api *client.Client, in struct {
