@@ -6,6 +6,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
+| [任务协作](workboard.md) | 任务交接、收件箱、目标、知识库和 Agent 工具 |
 | [架构概览](architecture.md) | 当前能力、模块边界、接口与运行边界 |
 | [平台资源与部署设计](platform-design.md) | 资源身份、项目权限、不可变部署与恢复规则 |
 | [执行环境设计](runtime-design.md) | Workers、Durable Objects、Containers 与 Browser Run |

@@ -102,6 +102,6 @@ func staticSiteResponse(version database.StaticSiteVersion) apigen.StaticSiteVer
 		SiteId:         version.SiteID,
 		ArtifactDigest: version.ArtifactDigest,
 		CreatedAt:      version.CreatedAt,
-		Status:         apigen.Ready,
+		Status:         apigen.StaticSiteVersionStatusReady,
 	}
 }

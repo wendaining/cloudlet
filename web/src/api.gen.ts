@@ -1117,6 +1117,373 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 读取项目任务，按项目内编号倒序分页。查看者可以读取，非项目成员返回 404。 */
+        get: operations["listWorkTasks"];
+        put?: never;
+        /** @description 项目所有者或开发者创建任务。新任务进入待处理状态并获得项目内连续编号。 */
+        post: operations["createWorkTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 读取任务、清单、依赖、请求、最近活动和当前状态允许的操作。 */
+        get: operations["getWorkTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description 更新任务字段，不修改任务状态。请求必须携带当前版本号。 */
+        patch: operations["updateWorkTask"];
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 执行受控任务状态转换。完成前置任务时，同一事务会将仅等待依赖的任务恢复为待处理。 */
+        post: operations["transitionWorkTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get: operations["listWorkTaskActivity"];
+        put?: never;
+        /** @description 追加评论、证据或进展说明，不改变任务当前状态。 */
+        post: operations["addWorkTaskActivity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/checklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addWorkChecklistItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/checklist/{itemID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                itemID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteWorkChecklistItem"];
+        options?: never;
+        head?: never;
+        patch: operations["updateWorkChecklistItem"];
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/dependencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 添加同一项目内的前置任务。依赖形成循环时返回 409。 */
+        post: operations["addWorkTaskDependency"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/dependencies/{blockerID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                blockerID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["removeWorkTaskDependency"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 向项目成员发出决策、问题、评审或通知。阻塞请求会让任务进入等待评审状态。 */
+        post: operations["createWorkTaskRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/requests/{requestID}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                requestID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["answerWorkRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/requests/{requestID}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                requestID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdrawWorkRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 汇总当前账号负责的未完成任务、发给当前账号的开放请求和负责的活跃目标。 */
+        get: operations["getWorkInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        get: operations["listWorkGoals"];
+        put?: never;
+        post: operations["createWorkGoal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/goals/{goalID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                goalID: string;
+            };
+            cookie?: never;
+        };
+        get: operations["getWorkGoal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateWorkGoal"];
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/goals/{goalID}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                goalID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["linkWorkGoalTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/goals/{goalID}/tasks/{taskID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                goalID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["unlinkWorkGoalTask"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/goals/{goalID}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                goalID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createWorkGoalReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/knowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        get: operations["listWorkKnowledge"];
+        put?: never;
+        post: operations["createWorkKnowledge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/knowledge/{entryID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                entryID: string;
+            };
+            cookie?: never;
+        };
+        get: operations["getWorkKnowledge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateWorkKnowledge"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1998,6 +2365,368 @@ export interface components {
             operation_outcome: string;
             /** Format: date-time */
             created_at: string;
+        };
+        /** @enum {string} */
+        WorkTaskStatus: "ready" | "in_progress" | "waiting" | "human_review" | "parked" | "done" | "closed";
+        /** @enum {string} */
+        WorkTaskPriority: "high" | "normal" | "low";
+        /** @enum {string} */
+        WorkTaskAction: "start" | "progress" | "wait" | "resume" | "submit_review" | "complete" | "park" | "unpark" | "close" | "reopen";
+        /** @enum {string} */
+        WorkRequestKind: "decision" | "question" | "review" | "fyi";
+        /** @enum {string} */
+        WorkRequestStatus: "open" | "answered" | "withdrawn";
+        /** @enum {string} */
+        WorkGoalStatus: "active" | "paused" | "achieved" | "closed";
+        /** @enum {string} */
+        WorkGoalAssessment: "on_track" | "at_risk" | "off_track";
+        WorkTask: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: int64 */
+            number: number;
+            title: string;
+            description: string;
+            status: components["schemas"]["WorkTaskStatus"];
+            priority: components["schemas"]["WorkTaskPriority"];
+            next_step: string;
+            outcome: string;
+            waiting_reason: string;
+            closed_reason: string;
+            /** Format: date-time */
+            parked_until?: string;
+            /** Format: uuid */
+            owner_id?: string;
+            /** Format: uuid */
+            reviewer_id?: string;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            due_at?: string;
+            /** Format: date-time */
+            eta_at?: string;
+            tags: string[];
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            completed_at?: string;
+            version: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WorkTaskEvent: {
+            /** Format: int64 */
+            id: number;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            task_id: string;
+            /** Format: uuid */
+            actor_id?: string;
+            actor_email?: string;
+            kind: string;
+            summary: string;
+            detail: string;
+            from_status?: components["schemas"]["WorkTaskStatus"];
+            to_status?: components["schemas"]["WorkTaskStatus"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        WorkChecklistItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            task_id: string;
+            position: number;
+            title: string;
+            /** Format: date-time */
+            completed_at?: string;
+            /** Format: uuid */
+            completed_by?: string;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WorkDependency: {
+            /** Format: uuid */
+            task_id: string;
+            /** Format: uuid */
+            blocker_id: string;
+            /** Format: int64 */
+            blocker_number: number;
+            blocker_title: string;
+            blocker_status: components["schemas"]["WorkTaskStatus"];
+            /** Format: uuid */
+            blocker_owner?: string;
+        };
+        WorkRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            task_id: string;
+            kind: components["schemas"]["WorkRequestKind"];
+            title: string;
+            body: string;
+            options: string[];
+            /** Format: uuid */
+            requester_id: string;
+            /** Format: uuid */
+            recipient_id: string;
+            blocking: boolean;
+            status: components["schemas"]["WorkRequestStatus"];
+            answer: string;
+            /** Format: uuid */
+            resolved_by?: string;
+            /** Format: date-time */
+            resolved_at?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WorkTaskDetail: {
+            task: components["schemas"]["WorkTask"];
+            checklist: components["schemas"]["WorkChecklistItem"][];
+            dependencies: components["schemas"]["WorkDependency"][];
+            requests: components["schemas"]["WorkRequest"][];
+            activity: components["schemas"]["WorkTaskEvent"][];
+            available_actions: components["schemas"]["WorkTaskAction"][];
+        };
+        WorkTaskPage: {
+            tasks: components["schemas"]["WorkTask"][];
+            /** Format: int64 */
+            next_before?: number;
+        };
+        WorkTaskActivityPage: {
+            events: components["schemas"]["WorkTaskEvent"][];
+            /** Format: int64 */
+            next_before?: number;
+        };
+        CreateWorkTaskRequest: {
+            title: string;
+            description?: string;
+            next_step?: string;
+            priority?: components["schemas"]["WorkTaskPriority"];
+            /** Format: uuid */
+            owner_id?: string;
+            /** Format: uuid */
+            reviewer_id?: string;
+            /** Format: date-time */
+            due_at?: string;
+            /** Format: date-time */
+            eta_at?: string;
+            tags?: string[];
+        };
+        UpdateWorkTaskRequest: {
+            expected_version: number;
+            title?: string;
+            description?: string;
+            next_step?: string;
+            priority?: components["schemas"]["WorkTaskPriority"];
+            /** Format: uuid */
+            owner_id?: string;
+            clear_owner?: boolean;
+            /** Format: uuid */
+            reviewer_id?: string;
+            clear_reviewer?: boolean;
+            /** Format: date-time */
+            due_at?: string;
+            clear_due_at?: boolean;
+            /** Format: date-time */
+            eta_at?: string;
+            clear_eta_at?: boolean;
+            tags?: string[];
+        };
+        TransitionWorkTaskRequest: {
+            action: components["schemas"]["WorkTaskAction"];
+            expected_version: number;
+            note?: string;
+            next_step?: string;
+            waiting_reason?: string;
+            outcome?: string;
+            closed_reason?: string;
+            /** Format: date-time */
+            parked_until?: string;
+            /** Format: uuid */
+            reviewer_id?: string;
+        };
+        AddWorkTaskActivityRequest: {
+            summary: string;
+            detail?: string;
+        };
+        AddWorkChecklistItemRequest: {
+            title: string;
+        };
+        UpdateWorkChecklistItemRequest: {
+            title?: string;
+            completed?: boolean;
+        };
+        AddWorkDependencyRequest: {
+            /** Format: uuid */
+            blocker_id: string;
+        };
+        CreateWorkRequestRequest: {
+            kind: components["schemas"]["WorkRequestKind"];
+            title: string;
+            body: string;
+            options?: string[];
+            /** Format: uuid */
+            recipient_id: string;
+            blocking?: boolean;
+        };
+        AnswerWorkRequestRequest: {
+            answer: string;
+        };
+        WithdrawWorkRequestRequest: {
+            reason: string;
+        };
+        WorkInbox: {
+            tasks: components["schemas"]["WorkTask"][];
+            requests: components["schemas"]["WorkInboxRequest"][];
+            goals: components["schemas"]["WorkGoal"][];
+        };
+        WorkInboxRequest: {
+            request: components["schemas"]["WorkRequest"];
+            project_name: string;
+            /** Format: int64 */
+            task_number: number;
+            task_title: string;
+            task_status: components["schemas"]["WorkTaskStatus"];
+            requester_email: string;
+        };
+        WorkGoal: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            title: string;
+            description: string;
+            outcome: string;
+            status: components["schemas"]["WorkGoalStatus"];
+            /** Format: uuid */
+            owner_id?: string;
+            /** Format: date-time */
+            due_at?: string;
+            tags: string[];
+            version: number;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            task_count: number;
+            completed_task_count: number;
+        };
+        WorkGoalReview: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            goal_id: string;
+            /** Format: uuid */
+            reviewer_id: string;
+            assessment: components["schemas"]["WorkGoalAssessment"];
+            summary: string;
+            next_action: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        WorkGoalDetail: {
+            goal: components["schemas"]["WorkGoal"];
+            tasks: components["schemas"]["WorkTask"][];
+            reviews: components["schemas"]["WorkGoalReview"][];
+        };
+        CreateWorkGoalRequest: {
+            title: string;
+            description?: string;
+            outcome?: string;
+            /** Format: uuid */
+            owner_id?: string;
+            /** Format: date-time */
+            due_at?: string;
+            tags?: string[];
+        };
+        UpdateWorkGoalRequest: {
+            expected_version: number;
+            title?: string;
+            description?: string;
+            outcome?: string;
+            status?: components["schemas"]["WorkGoalStatus"];
+            /** Format: uuid */
+            owner_id?: string;
+            /** Format: date-time */
+            due_at?: string;
+            clear_due_at?: boolean;
+            tags?: string[];
+        };
+        LinkWorkGoalTaskRequest: {
+            /** Format: uuid */
+            task_id: string;
+        };
+        CreateWorkGoalReviewRequest: {
+            assessment: components["schemas"]["WorkGoalAssessment"];
+            summary: string;
+            next_action?: string;
+        };
+        WorkKnowledgeEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            title: string;
+            body: string;
+            tags: string[];
+            /** Format: uuid */
+            owner_id?: string;
+            /** Format: uuid */
+            source_task_id?: string;
+            version: number;
+            /** Format: date-time */
+            archived_at?: string;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: uuid */
+            updated_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WorkKnowledgePage: {
+            entries: components["schemas"]["WorkKnowledgeEntry"][];
+            /** Format: uuid */
+            next_cursor?: string;
+        };
+        CreateWorkKnowledgeRequest: {
+            title: string;
+            body: string;
+            tags?: string[];
+            /** Format: uuid */
+            owner_id?: string;
+            /** Format: uuid */
+            source_task_id?: string;
+        };
+        UpdateWorkKnowledgeRequest: {
+            expected_version: number;
+            title?: string;
+            body?: string;
+            tags?: string[];
+            /** Format: uuid */
+            owner_id?: string;
+            archived?: boolean;
         };
     };
     responses: {
@@ -4634,6 +5363,832 @@ export interface operations {
                 };
             };
             503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkTasks: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["WorkTaskStatus"];
+                priority?: components["schemas"]["WorkTaskPriority"];
+                owner_id?: string;
+                mine?: boolean;
+                unassigned?: boolean;
+                tag?: string;
+                q?: string;
+                /** @description 读取编号小于该值的任务。 */
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 项目任务页 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkTaskPage"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorkTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkTaskRequest"];
+            };
+        };
+        responses: {
+            /** @description 已创建任务 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkTask"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 任务详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkTaskDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateWorkTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkTaskRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的任务 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkTask"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    transitionWorkTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransitionWorkTaskRequest"];
+            };
+        };
+        responses: {
+            /** @description 转换后的任务 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkTask"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkTaskActivity: {
+        parameters: {
+            query?: {
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 任务活动页 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkTaskActivityPage"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    addWorkTaskActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddWorkTaskActivityRequest"];
+            };
+        };
+        responses: {
+            /** @description 已追加活动 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkTaskEvent"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    addWorkChecklistItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddWorkChecklistItemRequest"];
+            };
+        };
+        responses: {
+            /** @description 已添加检查项 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkChecklistItem"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteWorkChecklistItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                itemID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除检查项 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateWorkChecklistItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                itemID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkChecklistItemRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的检查项 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkChecklistItem"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    addWorkTaskDependency: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddWorkDependencyRequest"];
+            };
+        };
+        responses: {
+            /** @description 已添加依赖 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkDependency"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    removeWorkTaskDependency: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                blockerID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已移除依赖 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorkTaskRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkRequestRequest"];
+            };
+        };
+        responses: {
+            /** @description 已创建请求 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkRequest"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    answerWorkRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                requestID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerWorkRequestRequest"];
+            };
+        };
+        responses: {
+            /** @description 已回答的请求 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkRequest"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    withdrawWorkRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                requestID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithdrawWorkRequestRequest"];
+            };
+        };
+        responses: {
+            /** @description 已撤回的请求 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkRequest"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前账号的任务收件箱 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkInbox"];
+                };
+            };
+            401: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkGoals: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["WorkGoalStatus"];
+                q?: string;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 项目目标 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkGoal"][];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorkGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkGoalRequest"];
+            };
+        };
+        responses: {
+            /** @description 已创建目标 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkGoal"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                goalID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 目标详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkGoalDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateWorkGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                goalID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkGoalRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的目标 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkGoal"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    linkWorkGoalTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                goalID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkWorkGoalTaskRequest"];
+            };
+        };
+        responses: {
+            /** @description 已关联任务 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    unlinkWorkGoalTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                goalID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已移除关联 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorkGoalReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                goalID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkGoalReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 已记录评审 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkGoalReview"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkKnowledge: {
+        parameters: {
+            query?: {
+                q?: string;
+                tag?: string;
+                include_archived?: boolean;
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 知识条目页 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkKnowledgePage"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorkKnowledge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkKnowledgeRequest"];
+            };
+        };
+        responses: {
+            /** @description 已创建知识条目 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkKnowledgeEntry"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkKnowledge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                entryID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 知识条目 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkKnowledgeEntry"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateWorkKnowledge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                entryID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkKnowledgeRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的知识条目 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkKnowledgeEntry"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

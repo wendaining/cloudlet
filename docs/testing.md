@@ -450,3 +450,14 @@ go test -race -count=1 -tags=integration -run '^TestBrowserCookieAndDownloadIsol
 升级验收使用 `TestLegacyWorkerTakeoverPreservesDurableStorage`。该测试先在 Docker 默认网桥上运行真实 Worker 并写入 Durable Object，再启动新控制器。旧域名应返回 404，旧执行和容量预留应释放。用新幂等键重新发布同名 Worker 后，应只加入所属项目网桥，并能通过原域名读取升级前写入的值。
 
 在 PR 记录环境、执行步骤、HTTP 状态和可核对的结果。记录 Secret 版本标识即可。
+
+## 任务协作
+
+在已连接 Docker 的开发环境运行以下检查。完整集成流程也会执行这些测试。
+
+```sh
+go test -race -count=1 ./internal/workboard ./cmd/cloudlet ./internal/mcpserver
+go test -race -count=1 -tags=integration -run '^TestWork(board|Review)' ./internal/controlplane
+```
+
+测试创建独立 PostgreSQL 数据库并执行迁移。通过实际管理服务验证并发编号、项目隔离、依赖环、检查项、评审送达、人工等待、标签、目标进度和归档。客户端测试编译 CLI 并连接真实 MCP 服务，跨两个账号核对同一任务的决策结果。

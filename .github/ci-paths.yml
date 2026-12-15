@@ -43,6 +43,10 @@ tooling:
   - '!**/*.md'
 
 database:
+  - 'internal/workboard/**'
+  - 'internal/mcpserver/**'
+  - 'pkg/client/workboard.go'
+  - 'cmd/cloudlet/**'
   - 'internal/database/**'
   - 'internal/browser/**'
   - 'runtimes/browser/**'

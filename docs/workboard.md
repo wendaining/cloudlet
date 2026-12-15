@@ -1,0 +1,48 @@
+# 任务协作
+
+一项任务保留原始要求、负责人、下一步、检查项、依赖、决策和结果。每次交接先读取任务详情。先核实已经完成的检查，再处理下一步。把能复用的结论写入知识库，并关联来源任务。目标页按已完成的关联任务计数，评审记录单独说明目标是否达成。
+
+## 从同一项任务继续
+
+在已登录的管理会话中设置 CLOUDLET_COOKIE 和项目编号。命令中的任务 ID 使用创建结果里的 id。项目内编号只供阅读。
+
+```sh
+cloudlet tasks create --project "$PROJECT" --title '核对预览页' \
+  --description '匿名访问预览页可以看见本次发布版本' --next-step '检查首页' --output json
+cloudlet tasks get "$TASK" --project "$PROJECT" --output json
+cloudlet tasks transition "$TASK" --project "$PROJECT" --action start --expected-version 1
+cloudlet tasks checklist add "$TASK" '核对公开页面的版本' --project "$PROJECT"
+cloudlet inbox --output json
+```
+
+每次提交任务、目标或知识条目的修改都带上读取到的版本。收到 HTTP 409 后重新读取，检查他人已经提交的变化。详情中的 available_actions 根据权限、依赖和检查项计算。项目所有者和开发者可以修改任务，查看者只能读取并答复发给自己的请求。非成员访问项目资源返回 404。
+
+## 任务如何继续
+
+| 事件 | 结果 |
+| --- | --- |
+| 增加尚未完成的前置任务 | 下游进入等待。系统拒绝循环依赖 |
+| 完成或移除最后一个前置任务 | 只等待依赖的任务恢复就绪。人工等待原因继续保留 |
+| 提交评审或发起阻塞请求 | 请求进入接收人的收件箱。最后一项阻塞请求解决后，系统再次检查依赖和等待原因 |
+| 完成检查并提交结果 | 任务进入完成状态，目标进度随之更新 |
+| 关闭任务 | 保存关闭原因。关闭的任务无法满足下游的完成条件 |
+| 重新打开任务 | 保留历史活动，重新计算上下游任务的等待状态 |
+
+任务活动按事件编号倒序读取。每次操作记录操作者和时间。重复提交内容相同的答复只保留一份。已处理的请求拒绝不同的答复。
+
+## 接口
+
+项目资源使用 `/api/v1/projects/{projectID}` 前缀。完整参数见 [OpenAPI](../api/openapi.yaml)。CLI 和 MCP 通过 pkg/client 使用同一管理 API。MCP 地址为 `/mcp`，使用调用人的管理会话。
+
+| 工作 | HTTP 资源 | MCP 工具 |
+| --- | --- | --- |
+| 任务 | tasks、transitions | list_tasks、get_task、create_task、update_task、transition_task |
+| 活动 | activity | list_task_activity、add_task_activity |
+| 检查项 | checklist | add_checklist_item、update_checklist_item、remove_checklist_item |
+| 依赖 | dependencies | add_task_dependency、remove_task_dependency |
+| 决策与评审 | requests | request_decision、answer_request、withdraw_request |
+| 个人收件箱 | /api/v1/inbox | list_inbox |
+| 目标 | goals、reviews | list_goals、get_goal、create_goal、update_goal、record_goal_review、link_goal_task、unlink_goal_task |
+| 知识库 | knowledge | list_knowledge、get_knowledge、create_knowledge、update_knowledge |
+
+知识条目支持标签、文本搜索、来源任务和归档。归档后仍能通过原 ID 查询。活动、答复和知识条目对项目成员可见，避免写入凭据及含有敏感信息的终端输出。
