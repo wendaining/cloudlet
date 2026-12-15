@@ -61,27 +61,42 @@ type QueueInput struct {
 
 var agentName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
 
-func (s *Store) ListRuns(ctx context.Context, projectID uuid.UUID, taskID, before *uuid.UUID, limit int) ([]Run, *uuid.UUID, error) {
-	size, err := normalizePageLimit(limit)
+type RunFilter struct {
+	TaskID, Before, RequestedBy *uuid.UUID
+	ActiveOnly                  bool
+	Limit                       int
+}
+
+func (s *Store) ListRuns(ctx context.Context, projectID uuid.UUID, filter RunFilter) ([]Run, *uuid.UUID, error) {
+	size, err := normalizePageLimit(filter.Limit)
 	if err != nil {
 		return nil, nil, err
 	}
 	db := s.db.WithContext(ctx)
 	q := db.Model(&Run{}).Omit("lease_hash").Where("project_id = ?", projectID)
-	if taskID != nil {
-		q = q.Where("task_id = ?", *taskID)
+	if filter.TaskID != nil {
+		q = q.Where("task_id = ?", *filter.TaskID)
 	}
-	if before != nil {
+	if filter.RequestedBy != nil {
+		q = q.Where("requested_by = ?", *filter.RequestedBy)
+	}
+	if filter.ActiveOnly {
+		q = q.Where("state IN ('queued','running')")
+	}
+	if filter.Before != nil {
 		var cursor Run
-		read := db.Select("task_id", "created_at", "id").Where("id = ? AND project_id = ?", *before, projectID).Take(&cursor)
+		read := db.Select("task_id", "requested_by", "created_at", "id").Where("id = ? AND project_id = ?", *filter.Before, projectID).Take(&cursor)
 		if errors.Is(read.Error, gorm.ErrRecordNotFound) {
 			return nil, nil, invalid("执行记录游标无效")
 		}
 		if read.Error != nil {
 			return nil, nil, fmt.Errorf("读取执行记录游标: %w", read.Error)
 		}
-		if taskID != nil && cursor.TaskID != *taskID {
+		if filter.TaskID != nil && cursor.TaskID != *filter.TaskID {
 			return nil, nil, invalid("游标与任务不符")
+		}
+		if filter.RequestedBy != nil && cursor.RequestedBy != *filter.RequestedBy {
+			return nil, nil, invalid("游标与分派人不符")
 		}
 		q = q.Where("(created_at,id) < (?,?)", cursor.CreatedAt, cursor.ID)
 	}

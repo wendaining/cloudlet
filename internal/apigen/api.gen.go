@@ -1703,6 +1703,9 @@ type WorkChecklistItem struct {
 type WorkChecks struct {
 	Checks     []WorkCheck         `json:"checks"`
 	NextBefore *openapi_types.UUID `json:"next_before,omitempty"`
+
+	// Sources 按任务 UUID 索引本页涉及的来源任务，包含当前标题和项目内编号。
+	Sources WorkTaskSources `json:"sources"`
 }
 
 // WorkClaim defines model for WorkClaim.
@@ -1978,6 +1981,9 @@ type WorkRunState string
 type WorkRuns struct {
 	NextBefore *openapi_types.UUID `json:"next_before,omitempty"`
 	Runs       []WorkRun           `json:"runs"`
+
+	// Sources 按任务 UUID 索引本页涉及的来源任务，包含当前标题和项目内编号。
+	Sources WorkTaskSources `json:"sources"`
 }
 
 // WorkTask defines model for WorkTask.
@@ -2059,6 +2065,15 @@ type WorkTaskPage struct {
 
 // WorkTaskPriority defines model for WorkTaskPriority.
 type WorkTaskPriority string
+
+// WorkTaskSource defines model for WorkTaskSource.
+type WorkTaskSource struct {
+	Number int64  `json:"number"`
+	Title  string `json:"title"`
+}
+
+// WorkTaskSources 按任务 UUID 索引本页涉及的来源任务，包含当前标题和项目内编号。
+type WorkTaskSources map[string]WorkTaskSource
 
 // WorkTaskStatus defines model for WorkTaskStatus.
 type WorkTaskStatus string
@@ -2501,8 +2516,14 @@ type CancelContainerStartParams struct {
 // ListWorkRunsParams defines parameters for ListWorkRuns.
 type ListWorkRunsParams struct {
 	TaskId *openapi_types.UUID `form:"task_id,omitempty" json:"task_id,omitempty"`
-	Limit  *int                `form:"limit,omitempty" json:"limit,omitempty"`
-	Before *openapi_types.UUID `form:"before,omitempty" json:"before,omitempty"`
+
+	// RequestedBy 只返回指定账号分派的记录。
+	RequestedBy *openapi_types.UUID `form:"requested_by,omitempty" json:"requested_by,omitempty"`
+
+	// ActiveOnly 只返回排队和执行中的记录。
+	ActiveOnly *bool               `form:"active_only,omitempty" json:"active_only,omitempty"`
+	Limit      *int                `form:"limit,omitempty" json:"limit,omitempty"`
+	Before     *openapi_types.UUID `form:"before,omitempty" json:"before,omitempty"`
 }
 
 // ListStaticSitesParams defines parameters for ListStaticSites.
@@ -3269,7 +3290,7 @@ type ClientInterface interface {
 
 	// ListWorkRuns performs a GET /api/v1/projects/{projectID}/runs (the `ListWorkRuns` operationId) request.
 	//
-	// 按时间倒序查看执行历史。.
+	// 按时间倒序查看执行历史和本页来源任务，可按分派人和未结束的执行筛选。.
 	ListWorkRuns(ctx context.Context, projectID openapi_types.UUID, params *ListWorkRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ClaimWorkRunWithBody performs a POST /api/v1/projects/{projectID}/runs/claim (the `ClaimWorkRun` operationId) request,
@@ -5173,7 +5194,7 @@ func (c *Client) GetProjectResources(ctx context.Context, projectID string, reqE
 
 // ListWorkRuns performs a GET /api/v1/projects/{projectID}/runs (the `ListWorkRuns` operationId) request.
 //
-// 按时间倒序查看执行历史。.
+// 按时间倒序查看执行历史和本页来源任务，可按分派人和未结束的执行筛选。.
 func (c *Client) ListWorkRuns(ctx context.Context, projectID openapi_types.UUID, params *ListWorkRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListWorkRunsRequest(c.Server, projectID, params)
 	if err != nil {
@@ -10223,6 +10244,30 @@ func NewListWorkRunsRequest(server string, projectID openapi_types.UUID, params 
 
 		}
 
+		if params.RequestedBy != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "requested_by", *params.RequestedBy, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ActiveOnly != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "active_only", *params.ActiveOnly, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Limit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
@@ -14052,7 +14097,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListWorkRunsWithResponse performs a GET /api/v1/projects/{projectID}/runs (the `ListWorkRuns` operationId) request.
 	//
-	// 按时间倒序查看执行历史。.
+	// 按时间倒序查看执行历史和本页来源任务，可按分派人和未结束的执行筛选。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListWorkRunsWithResponse(ctx context.Context, projectID openapi_types.UUID, params *ListWorkRunsParams, reqEditors ...RequestEditorFn) (*ListWorkRunsResponse, error)
@@ -25415,7 +25460,7 @@ func (c *ClientWithResponses) GetProjectResourcesWithResponse(ctx context.Contex
 
 // ListWorkRunsWithResponse performs a GET /api/v1/projects/{projectID}/runs (the `ListWorkRuns` operationId) request.
 //
-// 按时间倒序查看执行历史。.
+// 按时间倒序查看执行历史和本页来源任务，可按分派人和未结束的执行筛选。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ListWorkRunsWithResponse(ctx context.Context, projectID openapi_types.UUID, params *ListWorkRunsParams, reqEditors ...RequestEditorFn) (*ListWorkRunsResponse, error) {
@@ -37280,6 +37325,22 @@ func (siw *ServerInterfaceWrapper) ListWorkRuns(c *gin.Context) {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "task_id", c.Request.URL.Query(), &params.TaskId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter task_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "requested_by" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "requested_by", c.Request.URL.Query(), &params.RequestedBy, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter requested_by: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "active_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "active_only", c.Request.URL.Query(), &params.ActiveOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter active_only: %w", err), http.StatusBadRequest)
 		return
 	}
 

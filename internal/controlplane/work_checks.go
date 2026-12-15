@@ -38,7 +38,15 @@ func (h *handler) ListWorkChecks(c *gin.Context, projectID uuid.UUID, params api
 		h.workError(c, err)
 		return
 	}
-	result := apigen.WorkChecks{Checks: make([]apigen.WorkCheck, len(checks)), NextBefore: next}
+	ids := make([]uuid.UUID, len(checks))
+	for i := range checks {
+		ids[i] = checks[i].TaskID
+	}
+	sources, ok := h.taskSources(c, projectID, ids)
+	if !ok {
+		return
+	}
+	result := apigen.WorkChecks{Checks: make([]apigen.WorkCheck, len(checks)), NextBefore: next, Sources: sources}
 	for i := range checks {
 		result.Checks[i] = *checkResponse(&checks[i])
 	}

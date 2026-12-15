@@ -1665,7 +1665,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description 按时间倒序查看执行历史。 */
+        /** @description 按时间倒序查看执行历史和本页来源任务，可按分派人和未结束的执行筛选。 */
         get: operations["listWorkRuns"];
         put?: never;
         post?: never;
@@ -3411,7 +3411,17 @@ export interface components {
             /** Format: date-time */
             last_seen_at?: string;
         };
+        WorkTaskSource: {
+            /** Format: int64 */
+            number: number;
+            title: string;
+        };
+        /** @description 按任务 UUID 索引本页涉及的来源任务，包含当前标题和项目内编号。 */
+        WorkTaskSources: {
+            [key: string]: components["schemas"]["WorkTaskSource"];
+        };
         WorkRuns: {
+            sources: components["schemas"]["WorkTaskSources"];
             runs: components["schemas"]["WorkRun"][];
             /** Format: uuid */
             next_before?: string;
@@ -3507,6 +3517,7 @@ export interface components {
             checked_at: string;
         };
         WorkChecks: {
+            sources: components["schemas"]["WorkTaskSources"];
             checks: components["schemas"]["WorkCheck"][];
             /** Format: uuid */
             next_before?: string;
@@ -7564,6 +7575,10 @@ export interface operations {
         parameters: {
             query?: {
                 task_id?: string;
+                /** @description 只返回指定账号分派的记录。 */
+                requested_by?: string;
+                /** @description 只返回排队和执行中的记录。 */
+                active_only?: boolean;
                 limit?: number;
                 before?: string;
             };
