@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -31,6 +32,9 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 	}
 	if _, err := uuid.Parse(cfg.ProjectID); err != nil {
 		return fmt.Errorf("invalid project: %w", err)
+	}
+	if err := api.CheckAgentEndpoint(); err != nil {
+		return err
 	}
 	if cfg.Agent == "" || cfg.Timeout <= 0 || cfg.Poll < time.Second || cfg.Turns < 1 || cfg.Turns > 20 {
 		return errors.New("provide a name, a positive timeout, a poll interval of at least 1s and 1 to 20 turns")
@@ -243,6 +247,11 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 			feedback = ""
 		case "done":
 			event.Kind = "checkpoint"
+			event.Summary = "等待本地程序验收"
+			step := "运行本地验收程序"
+			event.NextStep = &step
+			note := strings.TrimSpace(res.Summary + "\n" + res.Detail)
+			event.Detail = &note
 			if err := r.report(ctx, c, event); err != nil {
 				return empty, err
 			}

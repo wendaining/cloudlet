@@ -17,7 +17,7 @@ import (
 	"github.com/wendaining/cloudlet/internal/mcpserver"
 )
 
-func boardCLI(t *testing.T, b *boardTest) func(any, ...string) {
+func boardCommand(t *testing.T, b *boardTest) func(...string) *exec.Cmd {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "cloudlet")
 	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "../../cmd/cloudlet").CombinedOutput(); err != nil {
@@ -31,10 +31,20 @@ func boardCLI(t *testing.T, b *boardTest) func(any, ...string) {
 	if len(cookies) != 1 {
 		t.Fatal("缺少登录会话")
 	}
+	return func(args ...string) *exec.Cmd {
+		t.Helper()
+		params := []string{args[0], "--project", b.project.String(), "--endpoint", b.server.URL}
+		cmd := exec.CommandContext(t.Context(), binary, append(params, args[1:]...)...)
+		cmd.Env = append(os.Environ(), "CLOUDLET_COOKIE="+cookies[0].String())
+		return cmd
+	}
+}
+func boardCLI(t *testing.T, b *boardTest) func(any, ...string) {
+	t.Helper()
+	build := boardCommand(t, b)
 	return func(dest any, args ...string) {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), binary, append(args, "--project", b.project.String(), "--endpoint", b.server.URL, "--output", "json")...)
-		cmd.Env = append(os.Environ(), "CLOUDLET_COOKIE="+cookies[0].String())
+		cmd := build(append(args, "--output", "json")...)
 		data, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("cloudlet %v: %v %s", args, err, data)

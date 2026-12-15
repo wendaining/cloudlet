@@ -8,9 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 
-	"github.com/wendaining/cloudlet/internal/agent"
 	"github.com/wendaining/cloudlet/internal/apigen"
 	"github.com/wendaining/cloudlet/pkg/client"
 )
@@ -55,10 +53,17 @@ func TestCodexExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.queue(t, task, 1)
-	cfg := agent.Config{Agent: "lab", ProjectID: b.project.String(), Directory: dir, Sandbox: "workspace-write", Verify: []string{"cmp", expected, "VERSION"}, Timeout: 5 * time.Minute, Poll: time.Second, Once: true, Turns: 2}
-	if err := agent.Watch(t.Context(), api, cfg, os.Stdout); err != nil {
-		t.Fatal(err)
+	build := boardCommand(t, b)
+	run := func() {
+		t.Helper()
+		cmd := build("agent", "watch", "--workspace", dir, "--name", "lab", "--sandbox", "workspace-write", "--timeout", "5m", "--turns", "2", "--once", "--", "cmp", expected, "VERSION")
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
 	}
+	run()
 	d := b.detail(t, task.Id)
 	if len(d.Requests) != 1 || d.Task.Status != "human_review" {
 		t.Fatal("需要先发起决策")
@@ -66,12 +71,10 @@ func TestCodexExecution(t *testing.T) {
 	if len(git("status", "--porcelain")) != 0 {
 		t.Fatal("决策前修改了工作区")
 	}
-	if _, err := api.AnswerWorkRequest(t.Context(), cfg.ProjectID, d.Requests[0].Id.String(), apigen.AnswerWorkRequestRequest{Answer: "VERSION"}); err != nil {
+	if _, err := api.AnswerWorkRequest(t.Context(), b.project.String(), d.Requests[0].Id.String(), apigen.AnswerWorkRequestRequest{Answer: "VERSION"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := agent.Watch(t.Context(), api, cfg, os.Stdout); err != nil {
-		t.Fatal(err)
-	}
+	run()
 	actual, err := os.ReadFile(filepath.Join(dir, "VERSION"))
 	if err != nil || !bytes.Equal(actual, revision) {
 		t.Fatalf("版本文件 %q 和提交 %q 不符: %v", actual, revision, err)
