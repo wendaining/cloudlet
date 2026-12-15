@@ -194,18 +194,21 @@ func (s *Store) ContainerByOperation(ctx context.Context, projectID, operationID
 	return container, execution, nil
 }
 
-// ContainerExists reports whether one project resource record exists. It does
-// not require an execution and is used to tell a recorded container from a
-// managed Docker container whose metadata is missing.
-func (s *Store) ContainerExists(ctx context.Context, projectID, containerID uuid.UUID) (bool, error) {
-	if projectID == uuid.Nil || containerID == uuid.Nil {
-		return false, fmt.Errorf("check container: project and container IDs are required: %w", fs.ErrInvalid)
+// RuntimeResourceExists covers every resource owner using the shared Docker
+// adapter. Only a missing resource permits removal of its Gateway routes.
+func (s *Store) RuntimeResourceExists(ctx context.Context, projectID, resourceID uuid.UUID) (bool, error) {
+	if projectID == uuid.Nil || resourceID == uuid.Nil {
+		return false, fmt.Errorf("check runtime: project and resource IDs are required: %w", fs.ErrInvalid)
 	}
 	var exists bool
 	if err := s.DB.WithContext(ctx).
-		Raw("SELECT EXISTS (SELECT 1 FROM containers WHERE project_id = ? AND id = ?)", projectID, containerID).
+		Raw(`SELECT EXISTS(
+			SELECT 1 FROM containers WHERE project_id=? AND id=?
+			UNION ALL SELECT 1 FROM workers WHERE project_id=? AND id=?
+			UNION ALL SELECT 1 FROM browser_sessions WHERE project_id=? AND id=?
+		)`, projectID, resourceID, projectID, resourceID, projectID, resourceID).
 		Row().Scan(&exists); err != nil {
-		return false, fmt.Errorf("check container %s in project %s: %w", containerID, projectID, err)
+		return false, fmt.Errorf("check runtime resource %s in project %s: %w", resourceID, projectID, err)
 	}
 	return exists, nil
 }
