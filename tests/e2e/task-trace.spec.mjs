@@ -195,6 +195,21 @@ test("旧任务执行记录仍显示来源，可筛选分派人并直达对应�
   await panel.getByRole("button", { name: "显示全部" }).click();
   await expect(panel).toContainText("release-notes / 2");
   await expect(page).toHaveURL(new RegExp(address + "$"));
+  await page.goto(address + "#requests");
+  const requests = page.getByRole("tab", { name: /请求/ });
+  await expect(requests).toHaveAttribute("aria-selected", "true");
+  await page.goto(address + "#run-" + first.id);
+  await expect(panel).toContainText("发布前检查未找到归档");
+  await page.getByRole("tab", { name: "资源", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(address + "#resources$"));
+  await page.reload();
+  await expect(
+    page.getByRole("tab", { name: "资源", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await page.goto(address + "#evidence");
+  await expect(
+    page.getByRole("tab", { name: "验收", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

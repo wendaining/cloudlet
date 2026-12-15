@@ -23,6 +23,16 @@ export const runText: Record<Run['state'], string> = {
   succeeded: '已通过',
   cancelled: '已取消',
 };
+export function taskSection(hash: string, trial: boolean) {
+  if (hash === '#resources') return 'resources';
+  if (trial) return 'activity';
+  if (hash === '#evidence' || hash.startsWith('#evaluation-'))
+    return 'evidence';
+  if (hash === '#requests') return 'requests';
+  if (hash === '#steps') return 'steps';
+  return 'activity';
+}
+
 export function agentLabel(agent: string) {
   if (!agent.startsWith('evaluation-')) return agent;
   if (agent.endsWith('-baseline')) return '原始组';

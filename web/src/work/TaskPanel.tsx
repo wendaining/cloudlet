@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { type Detail } from './api';
-import { agentLabel, date, runText, taskContext } from './labels';
+import { agentLabel, date, runText, taskContext, taskSection } from './labels';
 import { useWorkspace, useChange, useTasks } from './hooks';
 import {
   Decision,
@@ -210,14 +210,7 @@ function Panel({
   const timeline = useTimeline(detail);
   const { hash, pathname, search } = useLocation();
   const navigate = useNavigate();
-  const [tab, setTab] = useState(
-    !detail.evaluation_source_id &&
-      (hash.startsWith('#evaluation') || hash === '#evidence')
-      ? 'evidence'
-      : hash === '#requests' && !detail.evaluation_source_id
-        ? 'requests'
-        : 'activity',
-  );
+  const tab = taskSection(hash, !!detail.evaluation_source_id);
   const selected = /^#run-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/u.exec(
     hash,
   )?.[1];
@@ -231,12 +224,11 @@ function Panel({
   useEffect(() => {
     if (selected && !historyBusy) openAttempt(selected);
   }, [selected, historyBusy]);
-  function select(id?: string) {
-    if (id || selected)
-      navigate(
-        { pathname, search, hash: id ? '#run-' + id : '' },
-        { replace: true },
-      );
+  function openSection(section: string) {
+    navigate(
+      { pathname, search, hash: section === 'activity' ? '' : '#' + section },
+      { replace: true },
+    );
   }
   const recent = runs[0];
   const owner = members.find((m) => m.user_id === task.owner_id);
@@ -246,8 +238,7 @@ function Panel({
   const done = detail.checklist.filter((step) => step.completed_at).length;
   const context = taskContext(task);
   const action = (id?: string) => {
-    select(id);
-    setTab('activity');
+    openSection(id ? 'run-' + id : 'activity');
   };
   return (
     <article className={s.panel} aria-label="任务详情">
@@ -338,20 +329,11 @@ function Panel({
         select={action}
       />
       {check && (
-        <EvidenceBar
-          check={check}
-          open={() => {
-            select();
-            setTab('evidence');
-          }}
-        />
+        <EvidenceBar check={check} open={() => openSection('evidence')} />
       )}
       <Tabs
         activeKey={tab}
-        onChange={(value) => {
-          setTab(value);
-          select(undefined);
-        }}
+        onChange={openSection}
         destroyOnHidden
         className={s.tabs}
         tabBarGutter={22}
@@ -364,7 +346,7 @@ function Panel({
                 detail={detail}
                 timeline={timeline}
                 selected={selected}
-                clear={() => select(undefined)}
+                clear={() => action()}
               />
             ),
           },

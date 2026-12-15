@@ -1,12 +1,26 @@
 import { it, expect } from 'vitest';
 import {
   agentLabel,
+  taskSection,
   checkText,
   groupActivity,
   reviewResult,
   timeSpan,
   trace,
 } from './labels';
+
+it('任务链接在当前地址选择页签，评测任务只开放活动和资源', () => {
+  for (const section of ['steps', 'requests', 'evidence', 'resources']) {
+    expect(taskSection('#' + section, false)).toBe(section);
+    expect(taskSection('#' + section, true)).toBe(
+      section === 'resources' ? 'resources' : 'activity',
+    );
+  }
+  expect(taskSection('#evaluation-1', false)).toBe('evidence');
+  expect(taskSection('#evaluation-1', true)).toBe('activity');
+  expect(taskSection('#unknown', false)).toBe('activity');
+  expect(taskSection('', false)).toBe('activity');
+});
 
 it('区分评测组与普通执行端名称', () => {
   expect(agentLabel('evaluation-123-baseline')).toBe('原始组');
