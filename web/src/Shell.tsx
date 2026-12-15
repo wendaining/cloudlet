@@ -70,18 +70,17 @@ export function Shell({ session }: { session: Session }) {
   });
   const role = members.data?.find((m) => m.user_id === user.id)?.role;
   useEffect(() => {
-    if (projectID && role)
+    if (
+      projectID &&
+      (role || session.projects.some((item) => item.id === projectID))
+    )
       sessionStorage.setItem(`cloudlet.project.${user.id}`, projectID);
-  }, [projectID, role, user.id]);
+  }, [projectID, role, user.id, session.projects]);
   const inbox = useInbox(user.id);
   const signOut = useMutation({
     mutationFn: logout,
-    onSuccess: async () => {
-      await cache.cancelQueries();
-      cache.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' });
-      cache.setQueryData(['session'], null);
-      navigate('/', { replace: true });
-    },
+    // Start the next session at the root without reusing the outgoing account's router or cache.
+    onSuccess: () => window.location.replace('/'),
   });
   const selected = projectID ? site.data : current;
   const root = selected ? `/projects/${selected.id}` : null;

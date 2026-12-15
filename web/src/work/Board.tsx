@@ -17,6 +17,7 @@ import {
 } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTasks, useWorkspace } from './hooks';
+import { useRememberTask } from './taskSession';
 import type { Task } from './api';
 import { activeRun, date, options, statusText, taskContext } from './labels';
 import { EmptyState, Hint, Loading, Priority, Status } from './Shared';
@@ -82,6 +83,7 @@ export default function Board() {
           ? 2500
           : 7500,
   });
+  useRememberTask(session.user.id, project.id, taskID, detail);
   const back = root + location.search;
   const to = (t: Task) => root + '/tasks/' + t.id + location.search;
   const createButton = canWrite ? (

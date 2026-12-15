@@ -9,6 +9,8 @@ export function Login() {
   const auth = useMutation({
     mutationFn: login,
     onSuccess: (account) => {
+      // An expired session can leave the previous user's project data in memory.
+      cache.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' });
       cache.setQueryData(['session'], account);
     },
   });
