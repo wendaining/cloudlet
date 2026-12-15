@@ -94,7 +94,7 @@ func (s *Store) issueReviews(ctx context.Context, tx *gorm.DB, now time.Time) er
      SELECT 1 FROM work_goal_cycles cycle JOIN work_tasks t ON t.id=cycle.task_id
      WHERE cycle.goal_id=g.id AND t.status NOT IN ('done','closed')
     )
-    ORDER BY g.review_next_at,g.id LIMIT 25 FOR UPDATE OF g SKIP LOCKED`, now).Scan(&goals).Error
+    ORDER BY g.review_next_at,g.id LIMIT 25 FOR SHARE OF m SKIP LOCKED FOR UPDATE OF g SKIP LOCKED`, now).Scan(&goals).Error
 	if err != nil {
 		return fmt.Errorf("查询到期复查目标: %w", err)
 	}

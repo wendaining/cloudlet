@@ -129,11 +129,16 @@ function GoalView({ id, edit }: { id: string; edit: (goal: Goal) => void }) {
       </div>
       <div className={s.entryMeta}>
         <span>
-          {owner?.email} / {goalText[goal.status]}
+          {owner?.email ?? '待指定负责人'} / {goalText[goal.status]}
         </span>
         {goal.due_at && <time>截止 {date(goal.due_at)}</time>}
       </div>
       <Tags tags={goal.tags} />
+      {!goal.owner_id && goal.review_count > 0 && (
+        <p className={s.prose}>
+          复查计划已停用。编辑目标并指定负责人后，由新负责人安排下一次复查。
+        </p>
+      )}
       <p className={s.prose}>{goal.description}</p>
       {goal.outcome && (
         <>
@@ -163,7 +168,7 @@ function GoalView({ id, edit }: { id: string; edit: (goal: Goal) => void }) {
           <Link to={`/projects/${project.id}/tasks/${t.id}`}>
             #{t.number} {t.title}
           </Link>
-          {canWrite && t.id !== goal.review_last_task_id && (
+          {canWrite && !data.data.review_task_ids.includes(t.id) && (
             <Popconfirm
               title="移除任务关联？"
               onConfirm={() => change.mutate(() => api.unlink(id, t.id))}

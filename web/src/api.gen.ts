@@ -2979,6 +2979,8 @@ export interface components {
             created_at: string;
         };
         WorkGoalDetail: {
+            /** @description 按复查轮次排列的任务编号。每一轮与目标的关联都需要保留。 */
+            review_task_ids: string[];
             goal: components["schemas"]["WorkGoal"];
             tasks: components["schemas"]["WorkTask"][];
             reviews: components["schemas"]["WorkGoalReview"][];

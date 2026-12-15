@@ -154,7 +154,12 @@ func (s *Store) GetGoal(ctx context.Context, projectID, goalID uuid.UUID) (GoalD
 	if err != nil {
 		return GoalDetail{}, err
 	}
-	detail := GoalDetail{Goal: goal}
+	detail := GoalDetail{Goal: goal, ReviewTaskIDs: []uuid.UUID{}}
+	if err := s.db.WithContext(ctx).Table("work_goal_cycles").
+		Where("project_id=? AND goal_id=?", projectID, goalID).Order("cycle").
+		Pluck("task_id", &detail.ReviewTaskIDs).Error; err != nil {
+		return GoalDetail{}, fmt.Errorf("获取目标 %s 的复查任务: %w", goalID, err)
+	}
 	if err := s.db.WithContext(ctx).Table("work_tasks AS task").
 		Select("task.*").
 		Joins("JOIN work_goal_tasks AS link ON link.project_id = task.project_id AND link.task_id = task.id").
@@ -228,6 +233,16 @@ func (s *Store) UpdateGoal(ctx context.Context, projectID, goalID, actorID uuid.
 	now := time.Now().UTC()
 	var updated Goal
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
+		if input.ReviewPlan != nil {
+			var allowed bool
+			if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM project_members
+				WHERE project_id=? AND user_id=? AND role IN ('owner','developer') FOR SHARE)`, projectID, actorID).Row().Scan(&allowed); err != nil {
+				return err
+			}
+			if !allowed {
+				return forbidden("只有具备写入权限的负责人可以安排复查")
+			}
+		}
 		var goal Goal
 		if err := tx.Where("project_id = ? AND id = ?", projectID, goalID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&goal).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
