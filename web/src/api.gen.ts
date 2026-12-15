@@ -5714,7 +5714,7 @@ export interface operations {
             query?: {
                 /** @description 日志起始时间，省略时取截止时间之前 15 分钟。与截止时间的范围最多 1 小时。 */
                 since?: string;
-                /** @description 日志截止时间，省略时使用当前时间。不能晚于当前时间或早于起始时间。 */
+                /** @description 日志截止时间，省略时使用 Docker Engine 当前时间。不能晚于该时间或早于起始时间。 */
                 until?: string;
                 /** @description 最多读取的末尾日志行数。 */
                 tail?: number;
@@ -5773,7 +5773,7 @@ export interface operations {
     followContainerLogs: {
         parameters: {
             query?: {
-                /** @description 回放起始时间，省略时取当前时间之前 15 分钟。不能晚于当前时间；回放条数由 tail 限定，因此可以早于快照日志的 1 小时窗口。 */
+                /** @description 回放起始时间，省略时取 Docker Engine 当前时间之前 15 分钟。不能晚于该时间。回放条数由 tail 限定，可以早于快照日志的 1 小时窗口。 */
                 since?: string;
                 /** @description 跟随前最多回放的末尾日志条数。 */
                 tail?: number;

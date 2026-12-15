@@ -258,6 +258,20 @@ func TestContainerFollowLogsHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	followPath := collectionPath + "/" + created.Id.String() + "/logs/stream"
+	beforeFollow := dockerClock(t, ctx, docker)
+	initial, err := service.FollowLogs(ctx, uuid.MustParse(project.ID), created.Id, containerpublish.FollowLogRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := initial.Close(); err != nil {
+		t.Fatal(err)
+	}
+	afterFollow := dockerClock(t, ctx, docker)
+	boundary := initial.Since.Add(containers.DefaultLogWindow)
+	if boundary.Before(beforeFollow) || boundary.After(afterFollow) {
+		t.Fatalf("follow window starts at %s, expected %s before Docker time between %s and %s", initial.Since, containers.DefaultLogWindow, beforeFollow, afterFollow)
+	}
+	logConnections.waitForOpenConnections(t, 0)
 
 	// Access rules match the snapshot endpoint: viewers may follow, non-members
 	// and other projects are not found, invalid parameters are rejected.
@@ -266,7 +280,8 @@ func TestContainerFollowLogsHTTP(t *testing.T) {
 	request(viewer, http.MethodGet, followPath+"?tail=0", "", nil, http.StatusBadRequest)
 	request(viewer, http.MethodGet, followPath+"?tail=1001", "", nil, http.StatusBadRequest)
 	request(viewer, http.MethodGet, followPath+"?since=not-a-time", "", nil, http.StatusBadRequest)
-	request(viewer, http.MethodGet, followPath+"?since="+url.QueryEscape(time.Now().Add(time.Hour).Format(time.RFC3339)), "", nil, http.StatusBadRequest)
+	request(viewer, http.MethodGet, followPath+"?since="+url.QueryEscape(time.Time{}.Format(time.RFC3339)), "", nil, http.StatusBadRequest)
+	request(viewer, http.MethodGet, followPath+"?since="+url.QueryEscape(afterFollow.Add(time.Hour).Format(time.RFC3339)), "", nil, http.StatusBadRequest)
 	request(viewer, http.MethodGet, collectionPath+"/"+uuid.NewString()+"/logs/stream", "", nil, http.StatusNotFound)
 	request(outsider, http.MethodGet, "/api/v1/projects/"+otherProject.ID+"/containers/"+created.Id.String()+"/logs/stream", "", nil, http.StatusNotFound)
 
@@ -303,7 +318,7 @@ func TestContainerFollowLogsHTTP(t *testing.T) {
 		return "", 0, false
 	}
 
-	streamResponse, streamCancel := openFollow(viewer, followPath, "?tail=2")
+	streamResponse, streamCancel := openFollow(viewer, followPath, "?tail=2&since="+url.QueryEscape(dockerClock(t, ctx, docker).Format(time.RFC3339Nano)))
 	if got := streamResponse.Header.Get("Content-Type"); !strings.HasPrefix(got, "text/event-stream") {
 		t.Fatalf("follow logs Content-Type = %q, want text/event-stream", got)
 	}

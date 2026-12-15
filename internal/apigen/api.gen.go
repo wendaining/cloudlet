@@ -2280,7 +2280,7 @@ type GetContainerLogsParams struct {
 	// Since 日志起始时间，省略时取截止时间之前 15 分钟。与截止时间的范围最多 1 小时。
 	Since *time.Time `form:"since,omitempty" json:"since,omitempty"`
 
-	// Until 日志截止时间，省略时使用当前时间。不能晚于当前时间或早于起始时间。
+	// Until 日志截止时间，省略时使用 Docker Engine 当前时间。不能晚于该时间或早于起始时间。
 	Until *time.Time `form:"until,omitempty" json:"until,omitempty"`
 
 	// Tail 最多读取的末尾日志行数。
@@ -2289,7 +2289,7 @@ type GetContainerLogsParams struct {
 
 // FollowContainerLogsParams defines parameters for FollowContainerLogs.
 type FollowContainerLogsParams struct {
-	// Since 回放起始时间，省略时取当前时间之前 15 分钟。不能晚于当前时间；回放条数由 tail 限定，因此可以早于快照日志的 1 小时窗口。
+	// Since 回放起始时间，省略时取 Docker Engine 当前时间之前 15 分钟。不能晚于该时间。回放条数由 tail 限定，可以早于快照日志的 1 小时窗口。
 	Since *time.Time `form:"since,omitempty" json:"since,omitempty"`
 
 	// Tail 跟随前最多回放的末尾日志条数。
