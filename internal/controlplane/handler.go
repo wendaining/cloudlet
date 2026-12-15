@@ -132,10 +132,9 @@ func newHandler(store *database.Store, sites *staticdeploy.Service, browserServi
 	}
 	sessionStore := postgresstore.New(store.SQL)
 	h.sessions = scs.New()
-	h.sessions.Store = sessionStore
+	h.sessions.Store = activeSessions{PostgresStore: sessionStore, db: store.SQL, codec: h.sessions.Codec}
 	h.sessions.HashTokenInStore = true
 	h.sessions.Lifetime = 24 * time.Hour
-	h.sessions.IdleTimeout = time.Hour
 	h.sessions.Cookie.Name = "cloudlet_" + cfg.Instance + "_session"
 	h.sessions.Cookie.HttpOnly = true
 	h.sessions.Cookie.SameSite = http.SameSiteLaxMode
