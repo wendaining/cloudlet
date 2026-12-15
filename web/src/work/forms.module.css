@@ -1,0 +1,41 @@
+.form {
+  margin-top: 22px;
+}
+.form :global(.ant-form-item) {
+  margin-bottom: 17px;
+}
+.form :global(.ant-form-item-label > label) {
+  font-weight: 550;
+  font-size: 13px;
+}
+.form :global(.ant-select) {
+  width: 100%;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+.footer {
+  margin-top: 20px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.more {
+  padding-inline: 0;
+}
+.note {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--subtle);
+  margin: 8px 0 15px;
+}
+@media (max-width: 520px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .form :global(.ant-form-item) {
+    margin-bottom: 12px;
+  }
+}

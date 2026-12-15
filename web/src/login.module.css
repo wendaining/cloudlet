@@ -1,0 +1,86 @@
+.screen {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  min-height: 100svh;
+  padding: 16px;
+}
+.mural {
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(
+    157deg,
+    #f4f6ff 6%,
+    #edefff 49%,
+    #e6ecff 82%,
+    #f1f8ff
+  );
+  border-radius: 25px;
+  overflow: hidden;
+}
+.legend {
+  padding: clamp(28px, 4vw, 76px) clamp(32px, 5vw, 90px) 0;
+  z-index: 1;
+}
+.legend h2 {
+  font-size: clamp(32px, 3.2vw, 60px);
+  margin: clamp(64px, 12vh, 160px) 0 14px;
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+}
+.legend p {
+  font-size: 16px;
+  color: #566383;
+  max-width: 390px;
+  line-height: 1.8;
+  margin: 0 0 12px;
+}
+.access {
+  display: grid;
+  place-items: center;
+  padding: 40px;
+}
+.form {
+  width: min(100%, 360px);
+}
+.form h1 {
+  font-size: 29px;
+  letter-spacing: -0.03em;
+  margin: 0 0 34px;
+}
+.form :global(input.ant-input-lg[type='email']),
+.form :global(.ant-input-affix-wrapper) {
+  font-size: 15px;
+  min-height: 46px;
+  padding-inline: 14px;
+}
+.form :global(.ant-form-item) {
+  margin-bottom: 22px;
+}
+.form :global(.ant-form-item-label > label) {
+  font-size: 14px;
+  font-weight: 600;
+}
+.form :global(.ant-btn) {
+  margin-top: 10px;
+  min-height: 46px;
+  font-size: 15px;
+}
+.mobileBrand {
+  display: none;
+}
+@media (max-width: 760px) {
+  .mural {
+    display: none;
+  }
+  .screen {
+    display: block;
+    background: linear-gradient(#f2f5ff, #fff 45%);
+  }
+  .access {
+    padding: 12vh 16px 24px;
+  }
+  .mobileBrand {
+    display: block;
+    margin-bottom: 60px;
+  }
+}

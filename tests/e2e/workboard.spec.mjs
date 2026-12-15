@@ -1,0 +1,232 @@
+import { zipSync, strToU8 } from "fflate";
+import { expect, test } from "@playwright/test";
+import { loadConfig } from "../../scripts/development/config.mjs";
+import { login, navigate } from "./navigation.mjs";
+
+async function workspace(page) {
+  const config = await loadConfig();
+  await login(page, config);
+  await navigate(page, "全部项目");
+  await page
+    .getByRole("textbox", { name: "项目名称" })
+    .fill("任务验收 " + Date.now());
+  await page.getByRole("button", { name: "创建项目", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "任务板" })).toBeVisible();
+  return new URL(page.url()).pathname.split("/")[2];
+}
+
+async function createTask(page, name) {
+  await page.getByRole("button", { name: "新建任务" }).click();
+  const dialog = page.getByRole("dialog", { name: "新建任务" });
+  await dialog.getByLabel("任务名称").fill(name);
+  await dialog
+    .getByLabel("要求与验收条件")
+    .fill("确认当前版本可用并且已记录核实方式。");
+  await dialog.getByLabel("下一步").fill("读取公开页面。");
+  await dialog.getByRole("button", { name: "创建任务" }).click();
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  return new URL(page.url()).pathname.split("/").at(-1);
+}
+
+async function more(page, name) {
+  await page.getByRole("button", { name: "更多任务操作" }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+test("检查项、阻塞请求、跨页答复与验收", async ({ page }, info) => {
+  test.setTimeout(90000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const project = await workspace(page);
+  const id = await createTask(page, "检查本次发布");
+  const taskURL = page.url();
+  await page.getByRole("tab", { name: "检查与依赖" }).click();
+  await page.getByRole("textbox", { name: "检查项" }).fill("确认页面标题");
+  await page.getByRole("button", { name: "添加", exact: true }).click();
+  const check = page.getByRole("checkbox", { name: "确认页面标题" });
+  await expect(check).toBeVisible();
+  await check.click();
+  await expect(check).toBeChecked();
+  await more(page, "发起请求");
+  const ask = page.getByRole("dialog", { name: "发起请求" });
+  await ask.getByLabel("请求标题").fill("选择发布范围");
+  await ask.getByLabel("请求内容").fill("现在发布预览吗？");
+  await ask.getByRole("button", { name: "发送请求" }).click();
+  await expect(
+    page.getByRole("heading", { name: "选择发布范围" }),
+  ).toBeVisible();
+  await navigate(page, "收件箱");
+  await expect(page.getByRole("heading", { name: "需要我处理" })).toBeVisible();
+  const card = page.getByRole("article").filter({
+    has: page.locator(`a[href="/projects/${project}/tasks/${id}"]`),
+  });
+  await card.getByRole("textbox", { name: "答复内容" }).fill("先发布预览");
+  await card.getByRole("button", { name: "提交答复" }).click();
+  await expect(card).toHaveCount(0);
+  await page.goto(taskURL);
+  await page.getByRole("tab", { name: /请求/ }).click();
+  await expect(page.getByText("先发布预览", { exact: true })).toBeVisible();
+  await more(page, "手动开始");
+  await page.getByRole("button", { name: "确认手动开始" }).click();
+  await page.getByRole("button", { name: "完成任务", exact: true }).click();
+  await page.getByLabel("完成结果与验收依据").fill("已核实标题");
+  await page.getByRole("button", { name: "确认完成任务" }).click();
+  await expect(
+    page.getByRole("button", { name: "重新打开", exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page
+      .getByRole("article", { name: "任务详情" })
+      .getByText("已核实标题", { exact: true }),
+  ).toBeVisible();
+  const response = await page.request.get(
+    `/api/v1/projects/${project}/tasks/${id}`,
+  );
+  expect(response.ok()).toBeTruthy();
+  const saved = await response.json();
+  expect(saved.task.status).toBe("done");
+  expect(saved.checklist[0].completed_at).toBeTruthy();
+  expect(saved.requests[0].answer).toBe("先发布预览");
+  await expect(
+    page.getByRole("button", { name: "重新打开", exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({ path: info.outputPath("task.png"), fullPage: true });
+  expect(errors).toEqual([]);
+});
+
+test("分派、取消、目标关联、知识来源和看板筛选", async ({ page }, info) => {
+  test.setTimeout(90000);
+  const project = await workspace(page);
+  const id = await createTask(page, "核对验收清单");
+  await page.getByRole("button", { name: "交给 Agent" }).click();
+  await page.getByRole("button", { name: "确认分派" }).click();
+  await page.getByRole("button", { name: "取消执行" }).click();
+  await page.getByLabel("取消原因").fill("本地尚未启动执行端");
+  await page.getByRole("button", { name: "确认取消执行" }).click();
+  await expect(page.getByText(/已取消/).first()).toBeVisible();
+  await navigate(page, "执行记录");
+  await expect(page).toHaveURL(/\/runs$/);
+  await expect(page.getByRole("link", { name: /核对验收清单/ })).toBeVisible();
+  await navigate(page, "目标");
+  await page.getByRole("button", { name: "新建目标" }).click();
+  await page.getByLabel("目标名称").fill("验证交付");
+  await page.getByLabel("验收标准").fill("核实所有任务");
+  await page.getByRole("button", { name: "创建目标" }).click();
+  await page.getByRole("combobox", { name: "关联已有任务" }).click();
+  await page
+    .locator(".ant-select-item-option-content")
+    .filter({ hasText: "核对验收清单" })
+    .click();
+  await expect(page.getByText("0 / 1 已完成")).toBeVisible();
+  await page.getByRole("button", { name: "记录评审" }).click();
+  await page.getByLabel("评审依据").fill("已经建立可复验的清单");
+  await page.getByRole("button", { name: "保存评审" }).click();
+  await expect(page.getByText("已经建立可复验的清单")).toBeVisible();
+  await navigate(page, "知识库");
+  await page.getByRole("button", { name: "新建知识" }).click();
+  const form = page.getByRole("dialog", { name: "新建知识" });
+  await form.getByLabel("标题").fill("验收方法");
+  await form.getByLabel("正文").fill("从发布页读取当前版本");
+  await form.getByLabel("来源任务").click();
+  await page
+    .locator(".ant-select-item-option-content")
+    .filter({ hasText: "核对验收清单" })
+    .click();
+  await form.getByRole("button", { name: "保存知识" }).click();
+  await page.getByRole("link", { name: "打开来源任务" }).click();
+  await expect(page).toHaveURL(
+    new RegExp("/projects/" + project + "/tasks/" + id + "$"),
+  );
+  await navigate(page, "任务板");
+  await page.getByText("看板", { exact: true }).click();
+  await page.getByRole("textbox", { name: "搜索任务" }).fill("未登记的标题");
+  await expect(page.getByText("没有符合条件的任务")).toBeVisible();
+  await page.getByRole("button", { name: "清除筛选" }).click();
+  await expect(page.getByRole("link", { name: /核对验收清单/ })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({ path: info.outputPath("board.png"), fullPage: true });
+});
+
+test("实际站点切换后标出过期证据，重新验收并保留历史", async ({
+  page,
+}, info) => {
+  test.setTimeout(60000);
+  const project = await workspace(page);
+  const task = await createTask(page, "复验站点版本");
+  const path = `/api/v1/projects/${project}/sites/preview`;
+  const upload = async (html) => {
+    const result = await page.request.post(path + "/versions", {
+      headers: { "Content-Type": "application/zip" },
+      data: Buffer.from(zipSync({ "index.html": strToU8(html) })),
+    });
+    expect(result.status()).toBe(201);
+    return (await result.json()).id;
+  };
+  const first = await upload("<h1>版本一</h1>");
+  const host = `work-${project}.localhost`;
+  const published = await page.request.post(
+    `${path}/versions/${first}/publish`,
+    { data: { hostname: host } },
+  );
+  expect(published.ok()).toBe(true);
+  await page.getByRole("tab", { name: "验收", exact: true }).click();
+  await page.getByRole("combobox", { name: "站点名称" }).click();
+  await page
+    .locator(".ant-select-item-option-content")
+    .filter({ hasText: "preview" })
+    .click();
+  await page.getByLabel("首页应包含的正文").fill("版本一");
+  await page.getByRole("button", { name: "执行验收" }).click();
+  const detail = page.getByRole("article", { name: "任务详情" });
+  await expect(
+    detail.getByRole("button", { name: /验收通过 HTTP 200/ }),
+  ).toBeVisible();
+  const next = await upload("<h1>版本二</h1>");
+  const active = await page.request.get(path + "/publication");
+  const swapped = await page.request.post(`${path}/versions/${next}/activate`, {
+    data: { expected_revision: (await active.json()).revision },
+  });
+  expect(swapped.ok()).toBe(true);
+  await page.reload();
+  await detail.getByRole("button", { name: /需要重验/ }).click();
+  await detail.getByRole("button", { name: "重新验收" }).click();
+  await expect(
+    detail.getByRole("button", { name: /验收未通过 HTTP 200/ }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "修改条件" }).click();
+  await detail.getByLabel("首页应包含的正文").fill("版本二");
+  await detail.getByRole("button", { name: "执行验收" }).click();
+  await expect(
+    detail.getByRole("button", { name: /验收通过 HTTP 200/ }),
+  ).toBeVisible();
+  const checks = await page.request.get(
+    `/api/v1/projects/${project}/checks?task_id=${task}`,
+  );
+  const { checks: history } = await checks.json();
+  expect(history.map((item) => item.passed)).toEqual([true, false, true]);
+  expect(history.map((item) => item.version_id)).toEqual([next, next, first]);
+  await expect(detail.getByRole("link", { name: "打开预览" })).toBeVisible();
+  await detail.getByRole("tabpanel").locator("summary").first().click();
+  await expect(
+    detail.locator("details[open]").getByText(history[0].response_digest),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: info.outputPath("evidence.png"),
+    fullPage: true,
+  });
+});
