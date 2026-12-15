@@ -268,7 +268,8 @@ type InboxRequest struct {
 }
 
 type Inbox struct {
-	Tasks    []Task         `json:"tasks"`
-	Requests []InboxRequest `json:"requests"`
-	Goals    []Goal         `json:"goals"`
+	UnreadUpdates int64          `json:"unread_updates"`
+	Tasks         []Task         `json:"tasks"`
+	Requests      []InboxRequest `json:"requests"`
+	Goals         []Goal         `json:"goals"`
 }
