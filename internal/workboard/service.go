@@ -24,6 +24,7 @@ const (
 type Store struct {
 	db       *gorm.DB
 	instance string
+	runtime  Runtime
 }
 
 func NewStore(db *gorm.DB, instance string) (*Store, error) {

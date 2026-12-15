@@ -160,6 +160,14 @@ func TestWorkAcceptance(t *testing.T) {
 		t.Fatal(ok)
 	}
 	complete(a, 200)
+	keep, err := api.AttachWorkResourceWithResponse(ctx, pid, a, apigen.AttachWorkResourceRequest{Kind: "file", Reference: ok.VersionId.String(), Reason: "保留验收版本"})
+	if err != nil || keep.JSON201 == nil || keep.JSON201.Identity != ok.ArtifactDigest {
+		t.Fatal("不能保留原验收版本", err, keep)
+	}
+	unrelated, err := api.AttachWorkResourceWithResponse(ctx, pid, a, apigen.AttachWorkResourceRequest{Kind: "file", Reference: two.VersionId.String(), Reason: "核对其他任务的发布版本"})
+	if err != nil || unrelated.StatusCode() != 409 {
+		t.Fatal("已结束任务登记了无关文件", err)
+	}
 	history, err := api.ListWorkChecksWithResponse(ctx, pid, &apigen.ListWorkChecksParams{TaskId: &a, Limit: new(2)})
 	if err != nil || history.JSON200 == nil || len(history.JSON200.Checks) != 2 || history.JSON200.Checks[1].Id != failed.Id || history.JSON200.NextBefore == nil {
 		t.Fatalf("历史记录: %v %v", err, history)
