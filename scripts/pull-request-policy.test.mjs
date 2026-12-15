@@ -49,6 +49,26 @@ test('普通 PR 与关联任务负责人不一致时失败', () => {
   );
 });
 
+test('集成 PR 从单独一行的 Closes 确认主任务，逐项检查各层状态', () => {
+  const related = taskIssue({ number: 303, assignees: { nodes: [{ login: 'wendaining' }] } });
+  const integrated = (issue, body = 'Closes #302\nFixes #303') => pullRequest({
+    body, closingIssuesReferences: { nodes: [issue, taskIssue()] },
+  });
+  assert.doesNotThrow(() => validatePullRequestPolicy(integrated(related)));
+  assert.throws(() => validatePullRequestPolicy(integrated({ ...related, state: 'CLOSED' })), /开放的 Issue/);
+  assert.throws(() => validatePullRequestPolicy(integrated({ ...related, labels: { nodes: [] } })), /type 标签/);
+  assert.throws(() => validatePullRequestPolicy(integrated(related, 'Closes #301\nFixes #303')), /主任务/);
+  assert.throws(() => validatePullRequestPolicy(integrated(related, 'Closes #303\nFixes #302')), /负责人/);
+  assert.throws(() => validatePullRequestPolicy(integrated(related, 'Closes #302\nCloses #303')), /Closes/);
+});
+
+test('非默认分支的子 PR 保留一项明确任务', () => {
+  const child = pullRequest({ baseRefName: 'feature/integration', body: 'Closes #302' });
+  assert.doesNotThrow(() => validatePullRequestPolicy(child, taskIssue()));
+  child.closingIssuesReferences.nodes.push(taskIssue({ number: 303 }));
+  assert.throws(() => validatePullRequestPolicy(child, taskIssue()), /只能关联一个/);
+});
+
 test('Dependabot PR 未关联任务时通过', () => {
   assert.doesNotThrow(() =>
     validatePullRequestPolicy(
