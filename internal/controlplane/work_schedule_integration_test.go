@@ -102,3 +102,59 @@ func TestWorkReviewPlan(t *testing.T) {
 		t.Fatal("停用后创建了新任务")
 	}
 }
+
+func TestWorkReviewFailureAndAchievement(t *testing.T) {
+	b := newBoardTest(t)
+	board, err := workboard.NewStore(b.store.DB, "integration")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reconcile := func() {
+		t.Helper()
+		if err := board.Reconcile(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var goal apigen.WorkGoal
+	requestJSON(t, b.owner, "POST", b.base+"/goals", map[string]string{"title": "复查发布渠道", "outcome": "预览站点有可供验收的版本"}, 201, &goal)
+	url := b.base + "/goals/" + goal.Id.String()
+	schedule := func(version int) {
+		t.Helper()
+		requestJSON(t, b.owner, "PATCH", url, map[string]any{
+			"expected_version": version,
+			"review_plan":      map[string]any{"agent": "lab", "minutes": 15},
+		}, 200, nil)
+	}
+	schedule(goal.Version)
+	reconcile()
+	claim := b.claim(t, true)
+	reason := "预览站点没有可供验收的版本"
+	requestJSON(t, b.owner, "POST", b.base+"/runs/"+claim.Run.Id.String()+"/events", map[string]any{
+		"kind": "fail", "summary": reason, "lease_token": *claim.LeaseToken, "replay_key": claim.Run.Id,
+	}, 200, nil)
+	task := b.detail(t, claim.Run.TaskId)
+	if task.Task.Status != "ready" || len(task.Runs) != 1 || task.Runs[0].State != "failed" || task.Runs[0].Summary != reason {
+		t.Fatalf("复查失败后未保留原因及后续处理入口 %+v", task.Runs)
+	}
+	var current apigen.WorkGoalDetail
+	requestJSON(t, b.owner, "GET", url, nil, 200, &current)
+	schedule(current.Goal.Version)
+	reconcile()
+	b.claim(t, false)
+	// Release the failed cycle before reconciling the achieved goal. An open
+	// task would block the next cycle even if stopping the plan were broken.
+	b.transition(t, task.Task, "close", map[string]any{"closed_reason": "已改用独立验收渠道"}, 200)
+	var due apigen.WorkGoalDetail
+	requestJSON(t, b.owner, "GET", url, nil, 200, &due)
+	if due.Goal.ReviewPlan == nil || due.Goal.ReviewCount != 1 {
+		t.Fatalf("未处理的失败复查应阻止新一轮分派 %+v", due.Goal)
+	}
+	requestJSON(t, b.owner, "PATCH", url, map[string]any{"expected_version": due.Goal.Version, "status": "achieved"}, 200, nil)
+	reconcile()
+	b.claim(t, false)
+	var done apigen.WorkGoalDetail
+	requestJSON(t, b.owner, "GET", url, nil, 200, &done)
+	if done.Goal.Status != "achieved" || done.Goal.ReviewPlan != nil || done.Goal.ReviewCount != 1 || len(done.Tasks) != 1 || done.Tasks[0].Id != claim.Run.TaskId {
+		t.Fatalf("达成目标后应停止复查并保留来源任务 %+v", done)
+	}
+}

@@ -1,18 +1,63 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Button, Form, Input, InputNumber, Modal, Popconfirm } from 'antd';
 import { CalendarClock } from 'lucide-react';
 import { Link } from 'react-router';
 import type { Goal, Task } from './api';
 import { useWorkspace, useChange } from './hooks';
-import { date, statusText } from './labels';
+import { date, reviewResult } from './labels';
 import { Hint } from './Shared';
 import { ExecutorField } from './Executors';
 import s from './pages.module.css';
 import f from './forms.module.css';
 
+function LatestReview({ task, cycle }: { task: Task; cycle: number }) {
+  const { api, session, project } = useWorkspace();
+  const needsResult = task.status === 'ready' || task.status === 'human_review';
+  const detail = useQuery({
+    queryKey: ['work', session.user.id, project.id, 'task', task.id],
+    queryFn: () => api.task(task.id),
+    enabled: needsResult,
+    refetchInterval: (q) =>
+      !q.state.error &&
+      q.state.data?.task.status === 'ready' &&
+      q.state.data.runs[0]?.state === 'queued'
+        ? 6000
+        : false,
+  });
+  const latest =
+    needsResult && detail.data && detail.data.task.version >= task.version
+      ? detail.data
+      : undefined;
+  const result = reviewResult(
+    latest?.task.status ?? task.status,
+    latest?.runs[0],
+    latest?.requests.find((r) => r.blocking && r.status === 'open'),
+  );
+  return (
+    <>
+      <div className={s.reviewResult}>
+        <Link
+          className={s.reference}
+          to={`/projects/${project.id}/tasks/${task.id}`}
+        >
+          第 {cycle} 次复查 / #{task.number}
+        </Link>
+        {(!needsResult || latest) && (
+          <span className={s.state} data-state={result.state}>
+            {result.label}
+          </span>
+        )}
+      </div>
+      {result.reason && <p>{result.reason}</p>}
+      {needsResult && <Hint error={detail.error} />}
+    </>
+  );
+}
+
 type Values = { agent: string; minutes: number; first?: string };
 export function ReviewPlan({ goal, tasks }: { goal: Goal; tasks: Task[] }) {
-  const { api, session, project, canWrite } = useWorkspace();
+  const { api, session, canWrite } = useWorkspace();
   const [editing, setEditing] = useState<number>();
   const save = useChange(() => setEditing(undefined));
   const canPlan =
@@ -34,7 +79,7 @@ export function ReviewPlan({ goal, tasks }: { goal: Goal; tasks: Task[] }) {
     );
   };
   return (
-    <section className={s.schedule}>
+    <section className={s.schedule} aria-label="定期复查">
       <h3>
         <CalendarClock size={18} />
         定期复查
@@ -42,19 +87,17 @@ export function ReviewPlan({ goal, tasks }: { goal: Goal; tasks: Task[] }) {
       {plan?.next_at ? (
         <p>
           {plan.agent} 每 {plan.minutes} 分钟检查一次，下一次计划在{' '}
-          {date(plan.next_at)}。未完成的复查会阻止重复分派。
+          {date(plan.next_at)}。本轮完成或关闭后才会分派下一轮。
         </p>
       ) : (
         <p>复查计划未启用。</p>
       )}
       {last && (
-        <Link
-          className={s.reference}
-          to={`/projects/${project.id}/tasks/${last.id}`}
-        >
-          第 {goal.review_count} 次复查 / #{last.number}{' '}
-          {statusText[last.status]}
-        </Link>
+        <LatestReview
+          key={`${last.id}:${last.version}`}
+          task={last}
+          cycle={goal.review_count}
+        />
       )}
       {canPlan && (
         <div className={s.buttons}>
