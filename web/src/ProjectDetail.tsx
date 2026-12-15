@@ -7,12 +7,14 @@ import projectsRules from './Projects.rules';
 import { ProjectMembers } from './ProjectMembers';
 import { BrowserSession } from './BrowserSession';
 import { OperationList } from './OperationList';
+import { ResourceList } from './resources/ResourceList';
 import { StaticSiteList } from './StaticSiteList';
 import { useWorkspace } from './work/hooks';
 import styles from './app.module.css';
 
 const sections = [
   ['settings', '成员与设置'],
+  ['resources', '运行资源'],
   ['sites', '站点'],
   ['operations', '操作历史'],
   ['browser', '浏览器'],
@@ -132,6 +134,7 @@ export default function ProjectDetail() {
           <ProjectMembers projectID={projectID} accountID={session.user.id} />
         </>
       )}
+      {section === 'resources' && <ResourceList />}
       {section === 'sites' && <StaticSiteList {...props} />}
       {section === 'operations' && <OperationList {...props} />}
       {section === 'browser' && (
