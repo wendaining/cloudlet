@@ -1,10 +1,19 @@
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Activity, Detail, Run } from './api';
 import { useWorkspace } from './hooks';
 
 type Item = { id: string | number };
 type Page<T extends Item> = { items: T[]; next?: T['id'] };
+
+export function appendPage<T extends Item>(
+  current: Page<T>,
+  cursor: T['id'],
+  older: Page<T>,
+): Page<T> {
+  if (current.next !== cursor) return current;
+  return { items: [...current.items, ...older.items], next: older.next };
+}
 
 // The detail endpoint returns a sliding window. IDs of adjacent task events
 // need not be consecutive, so only a shared record establishes continuity.
@@ -28,13 +37,20 @@ function useHistory<T extends Item>(
   read: (before: T['id']) => Promise<Page<T>>,
 ) {
   type Match = (item: T) => boolean;
+  const cache = useQueryClient();
+  const fetchPage = (before: T['id']) =>
+    cache.fetchQuery({
+      queryKey: [...key, 'before', before],
+      queryFn: () => read(before),
+      gcTime: 0,
+    });
 
   async function readUntil(before: T['id'], match?: Match): Promise<Page<T>> {
     const items: T[] = [];
-    let page = await read(before);
+    let page = await fetchPage(before);
     while (match && page.next !== undefined && !page.items.some(match)) {
       items.push(...page.items);
-      page = await read(page.next);
+      page = await fetchPage(page.next);
     }
     return { items: [...items, ...page.items], next: page.next };
   }
@@ -61,10 +77,7 @@ function useHistory<T extends Item>(
     mutationFn: (page: { items: T[]; next: T['id']; match?: Match }) =>
       readUntil(page.next, page.match),
     onSuccess: (older, page) =>
-      save((latest) => ({
-        items: [...(latest ?? page).items, ...older.items],
-        next: older.next,
-      })),
+      save((latest) => appendPage(latest ?? page, page.next, older)),
   });
   const load = (match?: Match) => {
     if (more.isPending || gap.isFetching) return;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { type UseQueryResult } from '@tanstack/react-query';
 import { Button, Checkbox, Form, Input, Popconfirm, Select, Tabs } from 'antd';
 import {
@@ -14,7 +14,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { type Detail } from './api';
 import { agentLabel, date, runText, taskContext } from './labels';
 import { useWorkspace, useChange, useTasks } from './hooks';
@@ -207,15 +207,36 @@ function Panel({
   const { members, session, isOwner, canWrite } = useWorkspace();
   const { task, requests, check, runs } = detail;
   const timeline = useTimeline(detail);
-  const { hash } = useLocation();
+  const { hash, pathname, search } = useLocation();
+  const navigate = useNavigate();
   const [tab, setTab] = useState(
-    !detail.evaluation_source_id && hash.startsWith('#evaluation')
+    !detail.evaluation_source_id &&
+      (hash.startsWith('#evaluation') || hash === '#evidence')
       ? 'evidence'
       : hash === '#requests' && !detail.evaluation_source_id
         ? 'requests'
         : 'activity',
   );
-  const [selected, select] = useState<string>();
+  const selected = /^#run-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/u.exec(
+    hash,
+  )?.[1];
+  const openAttempt = useEffectEvent((id: string) => timeline.showRun(id));
+  const historyBusy = Boolean(
+    timeline.runs.loading ||
+    timeline.activity.loading ||
+    timeline.runs.error ||
+    timeline.activity.error,
+  );
+  useEffect(() => {
+    if (selected && !historyBusy) openAttempt(selected);
+  }, [selected, historyBusy]);
+  function select(id?: string) {
+    if (id || selected)
+      navigate(
+        { pathname, search, hash: id ? '#run-' + id : '' },
+        { replace: true },
+      );
+  }
   const recent = runs[0];
   const owner = members.find((m) => m.user_id === task.owner_id);
   const pending = requests.filter(
@@ -226,7 +247,6 @@ function Panel({
   const action = (id?: string) => {
     select(id);
     setTab('activity');
-    if (id) timeline.showRun(id);
   };
   return (
     <article className={s.panel} aria-label="任务详情">
@@ -256,7 +276,7 @@ function Panel({
       <div className={s.meta}>
         <span>
           <UserRound size={14} />
-          {owner?.email ?? '未分配'}
+          {owner?.email ?? (task.owner_id ? '负责人已离开项目' : '未分配')}
         </span>
         <Priority task={task} />
         <WatchButton taskID={task.id} />
@@ -316,7 +336,15 @@ function Panel({
         selected={selected}
         select={action}
       />
-      {check && <EvidenceBar check={check} open={() => setTab('evidence')} />}
+      {check && (
+        <EvidenceBar
+          check={check}
+          open={() => {
+            select();
+            setTab('evidence');
+          }}
+        />
+      )}
       <Tabs
         activeKey={tab}
         onChange={(value) => {

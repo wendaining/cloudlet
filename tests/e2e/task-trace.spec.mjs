@@ -126,6 +126,75 @@ test("短时决策可以按编号查看，执行超过二十次仍保留早期�
   await expect(decision).toHaveAttribute("aria-pressed", "true");
   await expect(panel.getByText("确认发布范围", { exact: true })).toBeVisible();
   await expect(attempts.getByRole("button")).toHaveCount(23);
+  await page.reload();
+  await expect(decision).toHaveAttribute("aria-pressed", "true");
+  await expect(attempts.getByRole("button")).toHaveCount(23);
+  await expect(panel.getByText("确认发布范围", { exact: true })).toBeVisible();
+  await expect(panel.getByText(/未满足发布条件/)).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("旧任务执行记录仍显示来源，可筛选分派人并直达对应轮次", async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const title = "验证交接报告中的首次执行";
+  const { post, base, address, detail } = await createTask(page, title);
+  const queue = async () => {
+    const { task } = await detail();
+    return post(address + "/runs", {
+      agent: "release-notes",
+      expected_version: task.version,
+      retries: 0,
+    });
+  };
+  const first = await queue();
+  const claim = await post(base + "/runs/claim", { agent: "release-notes" });
+  await post(base + "/runs/" + claim.run.id + "/events", {
+    lease_token: claim.lease_token,
+    replay_key: randomUUID(),
+    kind: "fail",
+    summary: "发布前检查未找到归档",
+  });
+  const second = await queue();
+  for (let i = 0; i < 51; i++)
+    await post(base + "/tasks", { title: "后续任务 " + i });
+  await page.goto(base + "/runs");
+  const rows = page.getByRole("link", { name: new RegExp(title) });
+  await expect(rows).toHaveCount(2);
+  const current = page.getByRole("checkbox", { name: "只看排队和执行中" });
+  await current.click();
+  await expect(current).toBeChecked();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute("href", address + "#run-" + second.id);
+  const owner = page.getByRole("combobox", { name: "按分派人筛选" });
+  await owner.click();
+  await page
+    .locator(".ant-select-item-option")
+    .filter({ hasText: (await loadConfig()).env.CLOUDLET_DEV_EMAIL })
+    .click();
+  await expect(page).toHaveURL(new RegExp(first.requested_by));
+  await page.reload();
+  await expect(current).toBeChecked();
+  await expect(rows).toHaveCount(1);
+  await current.click();
+  await expect(current).not.toBeChecked();
+  await expect(rows).toHaveCount(2);
+  await rows.filter({ hasText: "发布前检查未找到归档" }).click();
+  await expect(page).toHaveURL(new RegExp("#run-" + first.id + "$"));
+  const panel = page.getByRole("tabpanel");
+  await expect(panel).toContainText("发布前检查未找到归档");
+  await expect(panel).not.toContainText("release-notes / 2");
+  await expect(panel.getByRole("button", { name: "显示全部" })).toBeVisible();
+  await page.reload();
+  await expect(panel).toContainText("发布前检查未找到归档");
+  await panel.getByRole("button", { name: "显示全部" }).click();
+  await expect(panel).toContainText("release-notes / 2");
+  await expect(page).toHaveURL(new RegExp(address + "$"));
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
