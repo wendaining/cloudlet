@@ -22,6 +22,7 @@ import { type Detail, type Run, type Schema, type Task } from './api';
 import { actionText, activeRun, kindText, options } from './labels';
 import { Hint } from './Shared';
 import { TaskForm } from './TaskForm';
+import { ExecutorField } from './Executors';
 import s from './forms.module.css';
 
 type Action = Schema['WorkTaskAction'] | 'queue' | 'cancel' | 'ask' | 'edit';
@@ -212,19 +213,7 @@ export function Actions({ detail }: { detail: Detail }) {
                 <p className={s.note}>
                   由你在本机启动的同名执行端领取。执行端失联时，新会话可以从最近的进度继续。
                 </p>
-                <Form.Item
-                  label="执行端名称"
-                  name="agent"
-                  rules={[
-                    {
-                      required: true,
-                      pattern: /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/,
-                      message: '使用字母、数字、点、下划线或连字符',
-                    },
-                  ]}
-                >
-                  <Input />
-                </Form.Item>
+                <ExecutorField />
                 <Form.Item
                   label="允许自动恢复的次数"
                   name="retries"

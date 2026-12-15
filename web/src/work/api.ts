@@ -32,6 +32,12 @@ export const inbox = () => data(client.GET('/api/v1/inbox'));
 
 export function boardAPI(projectID: string) {
   return {
+    executors: () =>
+      data(
+        client.GET('/api/v1/projects/{projectID}/executors', {
+          params: { path: { projectID } },
+        }),
+      ),
     evaluations: (taskID: string) =>
       data(
         client.GET('/api/v1/projects/{projectID}/tasks/{taskID}/evaluations', {

@@ -1,6 +1,7 @@
 import { Suspense, useState, useEffect } from 'react';
 import {
   Button,
+  Checkbox,
   Dropdown,
   Drawer,
   Modal,
@@ -24,7 +25,6 @@ import {
   ChevronDown,
   ChevronsUpDown,
   CircleHelp,
-  Command,
   FolderKanban,
   Folders,
   GitFork,
@@ -46,12 +46,18 @@ import {
   type Session,
 } from './client';
 import { boardAPI } from './work/api';
+import { ExecutorList } from './work/Executors';
 import { lastProject, useInbox, type Workspace } from './work/hooks';
 import styles from './shell.module.css';
 
 export function Shell({ session }: { session: Session }) {
   const [menu, setMenu] = useState(false);
   const [info, setInfo] = useState<'environment' | 'agent'>();
+  const [agent, setAgent] = useState('codex');
+  function connect(name: string) {
+    setAgent(name);
+    setInfo('agent');
+  }
   const { projectID } = useParams();
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -216,6 +222,7 @@ export function Shell({ session }: { session: Session }) {
           canWrite: role !== 'viewer',
           isOwner: role === 'owner',
           api: boardAPI(projectID),
+          connect,
         }
       : undefined;
   const loadError = site.error ?? members.error;
@@ -252,7 +259,7 @@ export function Shell({ session }: { session: Session }) {
             <h1>{section}</h1>
           </div>
           {workspace?.canWrite && (
-            <button className={styles.agent} onClick={() => setInfo('agent')}>
+            <button className={styles.agent} onClick={() => connect('codex')}>
               <Terminal size={16} />
               连接执行端
               <ChevronDown size={13} />
@@ -302,8 +309,20 @@ export function Shell({ session }: { session: Session }) {
         footer={null}
         destroyOnHidden
       >
-        {info === 'agent' && projectID ? (
-          <Connect projectID={projectID} email={user.email} />
+        {info === 'agent' && workspace?.canWrite ? (
+          <>
+            <ExecutorList
+              workspace={workspace}
+              agent={agent}
+              select={setAgent}
+            />
+            <Connect
+              key={agent}
+              projectID={workspace.project.id}
+              email={user.email}
+              agent={agent}
+            />
+          </>
         ) : info === 'environment' ? (
           <Environment />
         ) : null}
@@ -332,24 +351,45 @@ function Environment() {
   );
 }
 
-function Connect({ projectID, email }: { projectID: string; email: string }) {
-  const line = `cloudlet agent watch --endpoint ${location.origin} --project ${projectID} --email '${email.replaceAll("'", "'\\''")}' --workspace "$PWD" -- go test ./...`;
+function Connect({
+  projectID,
+  email,
+  agent,
+}: {
+  projectID: string;
+  email: string;
+  agent: string;
+}) {
+  const [write, setWrite] = useState(false);
+  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  const line = [
+    'cloudlet agent watch',
+    `--endpoint ${quote(location.origin)}`,
+    `--project ${projectID}`,
+    `--email ${quote(email)}`,
+    `--name ${quote(agent)} --workspace "$PWD"`,
+    ...(write ? ['--sandbox workspace-write'] : []),
+    '-- go test ./...',
+  ].join(' \\\n  ');
   return (
     <div className={styles.connect}>
       <p>
-        在已登录 Codex 的电脑上，进入可信的 Git 工作目录。把示例中的{' '}
-        <code>go test ./...</code> 换成该项目的验收命令。
+        登录 Codex，进入可信的 Git 工作目录。把 <code>go test ./...</code>{' '}
+        换成项目的验收命令。
       </p>
+      <Checkbox
+        checked={write}
+        onChange={(event) => setWrite(event.target.checked)}
+      >
+        允许 Codex 修改工作目录
+      </Checkbox>
       <Typography.Paragraph
         copyable={{ text: line, tooltips: ['复制命令', '已复制'] }}
       >
         <code>{line}</code>
       </Typography.Paragraph>
       <p>
-        <Command size={16} />
-        在终端输入 Cloudlet 密码。分派任务时选择名称 <b>codex</b>
-        。默认只读，允许修改文件时在第一个独立的 <code>--</code> 前添加{' '}
-        <code>--sandbox workspace-write</code>。
+        在终端执行命令并输入 Cloudlet 密码。分派任务时选择 <b>{agent}</b>。
       </p>
     </div>
   );
