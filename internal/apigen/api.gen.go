@@ -1461,6 +1461,9 @@ type Session struct {
 type StaticSiteActivationRequest struct {
 	// ExpectedRevision 最近一次从发布查询或切换响应取得的修订值。
 	ExpectedRevision time.Time `json:"expected_revision"`
+
+	// ExpectedSingleHostname 指定后，站点必须只绑定这个域名。切换时域名不符或有其他别名会返回 409。
+	ExpectedSingleHostname *string `json:"expected_single_hostname,omitempty"`
 }
 
 // StaticSiteActivePublication defines model for StaticSiteActivePublication.

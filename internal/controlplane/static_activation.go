@@ -7,13 +7,13 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/wendaining/cloudlet/internal/apigen"
 	"github.com/wendaining/cloudlet/internal/database"
 	"github.com/wendaining/cloudlet/internal/routes"
+	"github.com/wendaining/cloudlet/internal/sitehttp"
 	"github.com/wendaining/cloudlet/internal/staticdeploy"
 	"gorm.io/gorm"
 )
@@ -55,16 +55,16 @@ func (h *handler) ActivateStaticSiteVersion(c *gin.Context, projectID, siteName,
 		c.JSON(http.StatusNotFound, apigen.Error{Message: "站点版本不存在"})
 		return
 	}
-	revision, err := decodeActivationRevision(http.MaxBytesReader(c.Writer, c.Request.Body, 4096))
+	request, err := decodeStaticSiteSwitch(http.MaxBytesReader(c.Writer, c.Request.Body, 4096))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, apigen.Error{Message: "站点切换请求必须包含有效的修订值"})
+		c.JSON(http.StatusBadRequest, apigen.Error{Message: "请检查站点切换请求中的发布修订值和域名"})
 		return
 	}
 	port, ok := h.staticSiteGatewayPort(c)
 	if !ok {
 		return
 	}
-	publication, err := h.sites.SwitchVersion(c.Request.Context(), h.siteRoutes, projectID, siteName, id, revision)
+	publication, err := h.sites.SwitchVersion(c.Request.Context(), h.siteRoutes, projectID, siteName, id, request)
 	var syncErr *routes.SyncError
 	switch {
 	case errors.As(err, &syncErr):
@@ -74,6 +74,8 @@ func (h *handler) ActivateStaticSiteVersion(c *gin.Context, projectID, siteName,
 		c.JSON(http.StatusNotFound, apigen.Error{Message: "站点尚未发布或目标版本不存在"})
 	case errors.Is(err, database.ErrStaticSiteRevisionConflict):
 		c.JSON(http.StatusConflict, apigen.Error{Message: "发布修订值已变化，请重新查询当前发布"})
+	case errors.Is(err, database.ErrStaticSiteDomainConflict):
+		c.JSON(http.StatusConflict, apigen.Error{Message: "站点必须仅绑定指定的域名"})
 	case errors.Is(err, routes.ErrStaticSiteNotReady):
 		c.JSON(http.StatusConflict, apigen.Error{Message: "站点版本文件尚未就绪"})
 	case err != nil:
@@ -110,24 +112,32 @@ func (h *handler) UnpublishStaticSite(c *gin.Context, projectID, siteName string
 	}
 }
 
-func decodeActivationRevision(reader io.Reader) (time.Time, error) {
+func decodeStaticSiteSwitch(reader io.Reader) (database.StaticSiteSwitch, error) {
 	var request apigen.StaticSiteActivationRequest
 	decoder := json.NewDecoder(reader)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil {
-		return time.Time{}, fmt.Errorf("decode static site activation request: %w", err)
+		return database.StaticSiteSwitch{}, fmt.Errorf("decode static site activation request: %w", err)
 	}
 	var trailing json.RawMessage
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		if err != nil {
-			return time.Time{}, fmt.Errorf("decode trailing activation request data: %w", err)
+			return database.StaticSiteSwitch{}, fmt.Errorf("decode trailing activation request data: %w", err)
 		}
-		return time.Time{}, errors.New("unexpected trailing activation request data")
+		return database.StaticSiteSwitch{}, errors.New("unexpected trailing activation request data")
 	}
 	if request.ExpectedRevision.IsZero() {
-		return time.Time{}, errors.New("static site activation revision is required")
+		return database.StaticSiteSwitch{}, errors.New("static site activation revision is required")
 	}
-	return request.ExpectedRevision, nil
+	conditions := database.StaticSiteSwitch{ExpectedRevision: request.ExpectedRevision}
+	if request.ExpectedSingleHostname != nil {
+		host, err := sitehttp.PublicationHostname(*request.ExpectedSingleHostname)
+		if err != nil {
+			return database.StaticSiteSwitch{}, err
+		}
+		conditions.ExpectedSingleHostname = host
+	}
+	return conditions, nil
 }
 
 func (h *handler) staticSiteActivationAvailable(c *gin.Context) bool {

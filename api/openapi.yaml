@@ -5228,6 +5228,11 @@ components:
           type: string
           format: date-time
           description: 最近一次从发布查询或切换响应取得的修订值。
+        expected_single_hostname:
+          type: string
+          minLength: 1
+          maxLength: 254
+          description: 指定后，站点必须只绑定这个域名。切换时域名不符或有其他别名会返回 409。
     StaticSiteActivePublication:
       type: object
       required: [ site_id, version_id, hostname, url, revision ]

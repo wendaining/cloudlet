@@ -123,15 +123,16 @@ func TestCodexWatchQueue(t *testing.T) {
 	b.queue(t, short, 1)
 	b.queue(t, write, 1)
 	build := boardCommand(t, b)
-	command := func(once bool) *exec.Cmd {
+	command := func(host string, once bool) *exec.Cmd {
 		args := []string{"agent", "watch", "--workspace", dir, "--name", "lab", "--sandbox", "workspace-write", "--timeout", "3m", "--turns", "1",
-			"--preview-dir", "public", "--preview-site", "revision", "--preview-contains", strings.TrimSpace(string(revision))}
+			"--preview-dir", "public", "--preview-site", "revision", "--preview-host", host, "--preview-contains", strings.TrimSpace(string(revision))}
 		if once {
 			args = append(args, "--once")
 		}
 		return build(append(args, "--", "cmp", expected, "VERSION")...)
 	}
-	watch := command(false)
+	const host = "review.localhost"
+	watch := command(host, false)
 	var output bytes.Buffer
 	watch.Stdout = &output
 	watch.Stderr = &output
@@ -202,7 +203,8 @@ func TestCodexWatchQueue(t *testing.T) {
 	if err != nil || !bytes.Equal(actual, revision) {
 		t.Fatalf("version=%q expected=%q: %v", actual, revision, err)
 	}
-	if done.Check == nil || !done.Check.Passed || done.Check.StatusCode != 200 || done.Check.ExpectedText != strings.TrimSpace(string(revision)) {
+	if done.Check == nil || !done.Check.Passed || done.Check.StatusCode != 200 || done.Check.Host != host ||
+		done.Check.SiteName != "revision" || done.Check.ExpectedText != strings.TrimSpace(string(revision)) {
 		t.Fatal("已通过本地验收的任务未完成站点核验")
 	}
 	t.Logf("同一执行端依次记录 %s、%s、%s，提交 %s", runs[0].Summary, runs[1].Summary, runs[2].State, bytes.TrimSpace(revision))
@@ -212,7 +214,7 @@ func TestCodexWatchQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.queue(t, b.detail(t, blocked.Id).Task, 1)
-	once := command(true)
+	once := command(host, true)
 	outputOnce, err := once.CombinedOutput()
 	if err == nil || !bytes.Contains(outputOnce, []byte("检查项")) {
 		t.Fatalf("single attempt should report checklist failure: %s (%v)", outputOnce, err)
@@ -221,15 +223,31 @@ func TestCodexWatchQueue(t *testing.T) {
 	if len(result.Runs) != 1 || result.Runs[0].State != "failed" || len(result.Checklist) != 1 || result.Checklist[0].Id != item.Id || result.Checklist[0].CompletedAt != nil {
 		t.Fatal("checklist did not block the run with a recorded failure")
 	}
+	conflict := create("核对验收域名", "核对已经发布的版本报告。")
+	saved, err := api.CheckWorkSite(ctx, b.project.String(), conflict.Id.String(), apigen.CheckWorkSiteRequest{
+		SiteName: done.Check.SiteName, ExpectedText: done.Check.ExpectedText, ExpectedVersion: conflict.Version,
+	})
+	if err != nil || !saved.Passed || saved.Host != host {
+		t.Fatal("保存站点验收条件失败", err)
+	}
+	b.queue(t, b.detail(t, conflict.Id).Task, 1)
+	outputConflict, err := command("other.localhost", true).CombinedOutput()
+	if err == nil || !bytes.Contains(outputConflict, []byte("saved acceptance criteria")) {
+		t.Fatalf("未拒绝与验收记录冲突的预览域名: %s (%v)", outputConflict, err)
+	}
+	unchanged := b.detail(t, conflict.Id)
+	if len(unchanged.Runs) != 1 || unchanged.Runs[0].State != "failed" || unchanged.Check == nil || unchanged.Check.Id != saved.Id {
+		t.Fatal("预览域名冲突后没有保留原验收记录")
+	}
 	observed, err := api.SitePublication(ctx, b.project.String(), "revision")
-	if err != nil || observed == nil || observed.VersionId != done.Check.VersionId {
-		t.Fatal("未勾选的检查项没有阻止站点切换", err)
+	if err != nil || observed == nil || observed.VersionId != done.Check.VersionId || observed.Hostname != done.Check.Host {
+		t.Fatal("执行前检查未通过的任务切换了站点", err)
 	}
 	versions, err := b.store.ListStaticSiteVersions(ctx, b.project.String(), "revision", nil, 2)
 	if err != nil || len(versions) != 1 || versions[0].ID != done.Check.VersionId {
 		t.Fatal("只有验收通过的页面可以上传", err)
 	}
-	for _, id := range []uuid.UUID{failed.Task.Id, rejected.Task.Id, blocked.Id} {
+	for _, id := range []uuid.UUID{failed.Task.Id, rejected.Task.Id, blocked.Id, conflict.Id} {
 		list, err := api.ListWorkResources(ctx, b.project.String(), &apigen.ListWorkResourcesParams{TaskId: &id})
 		if err != nil || len(list.Resources) != 0 {
 			t.Fatal("验收未通过的任务上传了交付文件", err)

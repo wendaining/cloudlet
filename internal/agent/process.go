@@ -43,9 +43,6 @@ type programs struct {
 }
 
 func resolve(cfg Config) (programs, error) {
-	if err := cfg.Preview.validate(); err != nil {
-		return programs{}, err
-	}
 	if cfg.Directory == "" || !filepath.IsAbs(cfg.Directory) {
 		return programs{}, errors.New("workspace must be an absolute path")
 	}

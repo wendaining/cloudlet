@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
@@ -288,22 +290,77 @@ func TestWorkAcceptance(t *testing.T) {
 			t.Fatal("接受了过期发布修订值")
 		}
 		active, err := cli.SitePublication(ctx, project.ID, name)
-		if err != nil || active.VersionId != second.Id {
+		if err != nil || active == nil || active.VersionId != second.Id {
 			t.Fatal("活动版本被覆盖")
 		}
+		t.Run("reject aliases added after preflight", func(t *testing.T) {
+			added, err := api.AddStaticSiteDomainWithResponse(ctx, project.ID, name, apigen.StaticSitePublicationRequest{Hostname: "shared.example.org"})
+			if err != nil || added.JSON200 == nil {
+				t.Fatal("绑定额外域名失败", err)
+			}
+			if _, err := cli.ActivatePreview(ctx, project.ID, name, first, active); err == nil {
+				t.Fatal("预览覆盖了额外域名的页面")
+			}
+			if _, err := cli.PreviewPublication(ctx, project.ID, name, active.Hostname); err == nil {
+				t.Fatal("执行前允许站点绑定额外域名")
+			}
+			current, err := cli.SitePublication(ctx, project.ID, name)
+			if err != nil || current == nil || current.VersionId != second.Id || !current.Revision.Equal(active.Revision) {
+				t.Fatal("拒绝预览后已发布版本或修订值发生变化", err)
+			}
+		})
 		conflicting := create("different", "其他站点")
-		if _, err := cli.PublishStaticSiteVersion(ctx, project.ID, "different", conflicting.Id, active.Hostname); err == nil {
+		if _, err := cli.ActivatePreviewAt(ctx, project.ID, "different", active.Hostname, conflicting, nil); err == nil {
 			t.Fatal("已使用域名没有被拒绝")
 		}
-		if _, err := cli.PublishStaticSiteVersion(ctx, project.ID, "different", conflicting.Id, "separate.localhost"); err != nil {
+		if _, err := cli.ActivatePreviewAt(ctx, project.ID, "different", "review.example.org", conflicting, nil); err == nil {
+			t.Fatal("允许在外网域名发布预览")
+		}
+		if current, err := cli.SitePublication(ctx, project.ID, "different"); err != nil || current != nil {
+			t.Fatal("拒绝预览后站点已经发布", err)
+		}
+		const host = "separate.localhost"
+		_, port, err := net.SplitHostPort(cfg.GatewayAddress)
+		if err != nil {
 			t.Fatal(err)
 		}
-		other, err := cli.SitePublication(ctx, project.ID, "different")
-		if err != nil || other == nil {
-			t.Fatal(err)
+		wantURL := "http://" + net.JoinHostPort(host, port) + "/"
+		link, err := cli.ActivatePreviewAt(ctx, project.ID, "different", "SEPARATE.localhost.", conflicting, nil)
+		if err != nil || link != wantURL {
+			t.Fatal("预览域名未生效", link, err)
 		}
-		if _, err := cli.ActivatePreview(ctx, project.ID, "different", create("different", "变更"), other); err == nil {
+		if _, err := cli.PreviewPublication(ctx, project.ID, "different", "different.localhost"); err == nil {
+			t.Fatal("执行前没有检测到站点当前域名冲突")
+		}
+		other, err := cli.PreviewPublication(ctx, project.ID, "different", host)
+		if err != nil || other == nil || other.Hostname != host || other.VersionId != conflicting.Id {
+			t.Fatal("读取预览失败", other, err)
+		}
+		next := create("different", "变更")
+		if _, err := cli.ActivatePreview(ctx, project.ID, "different", next, other); err == nil {
 			t.Fatal("不允许更改其他域名的站点")
+		}
+		mismatch, err := api.ActivateStaticSiteVersionWithResponse(ctx, project.ID, "different", next.Id.String(), apigen.StaticSiteActivationRequest{
+			ExpectedRevision: other.Revision, ExpectedSingleHostname: new("different.localhost"),
+		})
+		if err != nil || mismatch.StatusCode() != http.StatusConflict {
+			t.Fatal("切换版本时没有拒绝域名冲突", err)
+		}
+		link, err = cli.ActivatePreviewAt(ctx, project.ID, "different", host, next, other)
+		if err != nil || link != wantURL {
+			t.Fatal("切换预览版本失败", link, err)
+		}
+		if _, err := cli.ActivatePreviewAt(ctx, project.ID, "different", host, conflicting, other); err == nil {
+			t.Fatal("使用过期修订值覆盖了新版本")
+		}
+		review, err := cli.CreateWorkTask(ctx, project.ID, apigen.CreateWorkTaskRequest{Title: "核对预览域名"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		verified := check(review.Id, "different", "变更")
+		if !verified.Passed || verified.Host != host || verified.SiteId != next.SiteId || verified.VersionId != next.Id ||
+			verified.StatusCode != http.StatusOK || verified.ArtifactDigest != next.ArtifactDigest {
+			t.Fatalf("站点验收结果不符 %+v", verified)
 		}
 	})
 }
