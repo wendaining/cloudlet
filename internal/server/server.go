@@ -22,6 +22,7 @@ import (
 	"github.com/wendaining/cloudlet/internal/routes"
 	"github.com/wendaining/cloudlet/internal/staticdeploy"
 	"github.com/wendaining/cloudlet/internal/webhook"
+	"github.com/wendaining/cloudlet/internal/workboard"
 	"github.com/wendaining/cloudlet/internal/workerpublish"
 )
 
@@ -168,7 +169,21 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr er
 	}
 	api := newServer(management)
 	front := newServer(proxy)
-	results := make(chan error, 2)
+	results := make(chan error, 3)
+	services := 2
+	schedulerCtx, cancelScheduler := context.WithCancel(ctx)
+	defer cancelScheduler()
+	if store != nil {
+		board, err := workboard.NewStore(store.DB)
+		if err != nil {
+			return err
+		}
+		if err := board.Reconcile(ctx); err != nil {
+			return fmt.Errorf("恢复任务队列: %w", err)
+		}
+		services++
+		go func() { results <- board.RunScheduler(schedulerCtx) }()
+	}
 	go func() { results <- api.Serve(apiListener) }()
 	go func() { results <- front.Serve(gatewayListener) }()
 	logger.Info("cloudlet started", "pid", os.Getpid(), "api_address", apiListener.Addr().String(), "gateway_address", gatewayListener.Addr().String(), "routes", len(cfg.Routes))
@@ -179,6 +194,7 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr er
 	case serveError = <-results:
 		consumed = 1
 	}
+	cancelScheduler()
 	if errors.Is(serveError, http.ErrServerClosed) {
 		serveError = nil
 	}
@@ -188,7 +204,7 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr er
 	if shutdownError != nil {
 		shutdownError = errors.Join(shutdownError, api.Close(), front.Close())
 	}
-	for consumed < 2 {
+	for consumed < services {
 		if err := <-results; !errors.Is(err, http.ErrServerClosed) {
 			serveError = errors.Join(serveError, err)
 		}
