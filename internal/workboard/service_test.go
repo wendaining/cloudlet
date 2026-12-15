@@ -36,7 +36,7 @@ func TestAvailableActions(t *testing.T) {
 	}
 }
 func TestTaskInputs(t *testing.T) {
-	if _, err := NewStore(nil); err == nil {
+	if _, err := NewStore(nil, "integration"); err == nil {
 		t.Fatal("缺失数据库")
 	}
 	for _, v := range []string{" ", strings.Repeat("验", 201), "x\x00"} {

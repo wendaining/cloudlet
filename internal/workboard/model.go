@@ -176,6 +176,7 @@ type TaskRequest struct {
 func (TaskRequest) TableName() string { return "work_requests" }
 
 type TaskDetail struct {
+	Check        *Check          `json:"check,omitempty"`
 	Runs         []Run           `json:"runs"`
 	Task         Task            `json:"task"`
 	Checklist    []ChecklistItem `json:"checklist"`

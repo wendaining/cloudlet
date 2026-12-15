@@ -691,7 +691,7 @@ func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.Wor
 	}
 	return apigen.WorkTaskDetail{
 		Task: workTaskResponse(detail.Task), Checklist: checklist, Dependencies: dependencies,
-		Requests: requests, Activity: activity, AvailableActions: available, Runs: runResponses(detail.Runs),
+		Requests: requests, Activity: activity, AvailableActions: available, Runs: runResponses(detail.Runs), Check: checkResponse(detail.Check),
 	}
 }
 

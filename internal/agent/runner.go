@@ -260,6 +260,21 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 				return empty, err
 			}
 			if *proof.ExitCode == 0 {
+				if detail.Check != nil {
+					current, err := r.api.GetWorkTask(ctx, r.cfg.ProjectID, c.Run.TaskId.String())
+					if err != nil {
+						return empty, err
+					}
+					check, err := r.api.CheckWorkSite(ctx, r.cfg.ProjectID, c.Run.TaskId.String(), apigen.CheckWorkSiteRequest{
+						ExpectedVersion: current.Task.Version, SiteName: detail.Check.SiteName, ExpectedText: detail.Check.ExpectedText,
+					})
+					if err != nil {
+						return empty, err
+					}
+					if !check.Passed {
+						return apigen.ReportWorkRunRequest{Kind: "fail", Summary: "本地程序通过，已发布页面未满足验收条件"}, nil
+					}
+				}
 				return apigen.ReportWorkRunRequest{Kind: "complete", Summary: res.Summary, Verification: &proof}, nil
 			}
 			summary := fmt.Sprintf("验收未通过，退出码 %d", *proof.ExitCode)

@@ -174,7 +174,7 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr er
 	schedulerCtx, cancelScheduler := context.WithCancel(ctx)
 	defer cancelScheduler()
 	if store != nil {
-		board, err := workboard.NewStore(store.DB)
+		board, err := workboard.NewStore(store.DB, cfg.Instance)
 		if err != nil {
 			return err
 		}

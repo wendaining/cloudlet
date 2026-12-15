@@ -3819,6 +3819,99 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/checks:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listWorkChecks
+      description: 列出每项任务的最新验收，指定任务时返回该任务的验收历史。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: task_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: before
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: 列出每项任务的最新验收，指定任务时返回该任务的验收历史。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkChecks"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/tasks/{taskID}/checks:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: taskID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: checkWorkSite
+      description: 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckWorkSiteRequest"
+      responses:
+        "201":
+          description: 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkCheck"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   parameters:
     BrowserProjectID:
@@ -5882,6 +5975,8 @@ components:
         - available_actions
         - runs
       properties:
+        check:
+          $ref: '#/components/schemas/WorkCheck'
         task:
           $ref: '#/components/schemas/WorkTask'
         checklist:
@@ -6710,6 +6805,113 @@ components:
           type: string
           minLength: 1
           maxLength: 2000
+    CheckWorkSiteRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expected_version
+        - site_name
+        - expected_text
+      properties:
+        expected_version:
+          type: integer
+        site_name:
+          type: string
+          minLength: 1
+          maxLength: 63
+        expected_text:
+          type: string
+          minLength: 1
+          maxLength: 500
+    WorkCheck:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - project_id
+        - task_id
+        - actor_id
+        - site_id
+        - site_name
+        - version_id
+        - artifact_digest
+        - host
+        - revision
+        - instance
+        - schema_version
+        - verifier
+        - requirement_digest
+        - expected_text
+        - status_code
+        - response_digest
+        - passed
+        - changes
+        - checked_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        actor_id:
+          type: string
+          format: uuid
+        site_id:
+          type: string
+          format: uuid
+        site_name:
+          type: string
+        version_id:
+          type: string
+          format: uuid
+        artifact_digest:
+          type: string
+        host:
+          type: string
+        revision:
+          type: string
+          format: date-time
+        instance:
+          type: string
+        schema_version:
+          type: integer
+          format: int64
+        verifier:
+          type: string
+        requirement_digest:
+          type: string
+        expected_text:
+          type: string
+        status_code:
+          type: integer
+        response_digest:
+          type: string
+        passed:
+          type: boolean
+        changes:
+          type: array
+          items:
+            type: string
+        checked_at:
+          type: string
+          format: date-time
+    WorkChecks:
+      type: object
+      additionalProperties: false
+      required:
+        - checks
+      properties:
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkCheck"
+        next_before:
+          type: string
+          format: uuid
   responses:
     StaticSiteVersion:
       description: 不可变静态站点版本

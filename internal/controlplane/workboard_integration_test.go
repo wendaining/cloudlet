@@ -134,7 +134,7 @@ func TestWorkboard(t *testing.T) {
 		}
 	})
 	t.Run("concurrent numbers", func(t *testing.T) {
-		board, err := workboard.NewStore(b.store.DB)
+		board, err := workboard.NewStore(b.store.DB, "integration")
 		if err != nil {
 			t.Fatal(err)
 		}

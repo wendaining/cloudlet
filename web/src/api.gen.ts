@@ -1602,6 +1602,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 列出每项任务的最新验收，指定任务时返回该任务的验收历史。 */
+        get: operations["listWorkChecks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。 */
+        post: operations["checkWorkSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2616,6 +2655,7 @@ export interface components {
             updated_at: string;
         };
         WorkTaskDetail: {
+            check?: components["schemas"]["WorkCheck"];
             task: components["schemas"]["WorkTask"];
             checklist: components["schemas"]["WorkChecklistItem"][];
             dependencies: components["schemas"]["WorkDependency"][];
@@ -2918,6 +2958,47 @@ export interface components {
         };
         CancelWorkRunRequest: {
             reason: string;
+        };
+        CheckWorkSiteRequest: {
+            expected_version: number;
+            site_name: string;
+            expected_text: string;
+        };
+        WorkCheck: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            task_id: string;
+            /** Format: uuid */
+            actor_id: string;
+            /** Format: uuid */
+            site_id: string;
+            site_name: string;
+            /** Format: uuid */
+            version_id: string;
+            artifact_digest: string;
+            host: string;
+            /** Format: date-time */
+            revision: string;
+            instance: string;
+            /** Format: int64 */
+            schema_version: number;
+            verifier: string;
+            requirement_digest: string;
+            expected_text: string;
+            status_code: number;
+            response_digest: string;
+            passed: boolean;
+            changes: string[];
+            /** Format: date-time */
+            checked_at: string;
+        };
+        WorkChecks: {
+            checks: components["schemas"]["WorkCheck"][];
+            /** Format: uuid */
+            next_before?: string;
         };
     };
     responses: {
@@ -6569,6 +6650,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkRun"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkChecks: {
+        parameters: {
+            query?: {
+                task_id?: string;
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 列出每项任务的最新验收，指定任务时返回该任务的验收历史。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkChecks"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    checkWorkSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckWorkSiteRequest"];
+            };
+        };
+        responses: {
+            /** @description 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkCheck"];
                 };
             };
             400: components["responses"]["Error"];

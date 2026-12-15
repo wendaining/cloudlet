@@ -473,3 +473,7 @@ go test -v -count=1 -tags=integration,codex -run '^TestCodexExecution$' ./intern
 ```
 
 测试创建独立的 Git 仓库与 PostgreSQL 项目。第一次执行请求用户选择版本文件名，检查答复前工作目录干净。提交答复后，第二个 CLI 进程接手任务。本地 cmp 核实文件内容与 git rev-parse HEAD 的完整输出一致。
+
+## 站点验收依据
+
+执行 `go test -race -count=1 -tags=integration -run '^TestWorkAcceptance$' ./internal/database`。使用两个真实静态站点、PostgreSQL、Gateway 和管理 API，验证切换其中一个版本只影响对应任务，HTTP 200 但内容不符时拒绝完成，正确版本通过后仍可以读取历史记录。

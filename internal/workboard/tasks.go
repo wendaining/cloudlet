@@ -205,6 +205,10 @@ func (s *Store) GetTask(ctx context.Context, projectID, taskID uuid.UUID) (TaskD
 		return TaskDetail{}, err
 	}
 	detail := TaskDetail{Task: task}
+	detail.Check, err = s.latestCheck(s.db.WithContext(ctx), task, false)
+	if err != nil {
+		return TaskDetail{}, err
+	}
 	detail.Runs, _, err = s.ListRuns(ctx, projectID, &taskID, nil, 20)
 	if err != nil {
 		return TaskDetail{}, err
@@ -545,6 +549,13 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 		case "complete":
 			if task.Status != TaskStatusInProgress {
 				return allowedTransitionError(task.Status, input.Action)
+			}
+			check, err := s.latestCheck(tx, task, true)
+			if err != nil {
+				return err
+			}
+			if check != nil && (!check.Passed || len(check.Changes) > 0) {
+				return transitionError("请先通过当前版本的站点验收")
 			}
 			var pending int64
 			if err := tx.Model(&ChecklistItem{}).Where("task_id = ? AND completed_at IS NULL", taskID).Count(&pending).Error; err != nil {
@@ -1263,7 +1274,7 @@ func AvailableActions(detail TaskDetail, role string) []string {
 		actions = []string{"start", "wait", "park", "close"}
 	case TaskStatusInProgress:
 		actions = []string{"progress", "wait", "submit_review", "park", "close"}
-		if !slices.ContainsFunc(detail.Checklist, func(item ChecklistItem) bool { return item.CompletedAt == nil }) {
+		if (detail.Check == nil || detail.Check.Passed && len(detail.Check.Changes) == 0) && !slices.ContainsFunc(detail.Checklist, func(item ChecklistItem) bool { return item.CompletedAt == nil }) {
 			actions = append(actions, "complete")
 		}
 	case TaskStatusWaiting:
