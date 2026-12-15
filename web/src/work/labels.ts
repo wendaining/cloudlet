@@ -156,3 +156,29 @@ export function groupActivity<T extends Pick<Activity, 'kind' | 'run_id'>>(
   }
   return groups;
 }
+
+export function reviewResult(
+  status: Task['status'],
+  run?: Pick<Run, 'state' | 'summary'>,
+  pending?: Pick<Schema['WorkRequest'], 'kind' | 'title'>,
+) {
+  if (status === 'human_review' && pending) {
+    return {
+      state: 'waiting',
+      label: pending.kind === 'decision' ? '等待决策' : statusText[status],
+      reason: pending.title,
+    };
+  }
+  if (
+    status === 'ready' &&
+    run &&
+    ['failed', 'interrupted', 'cancelled', 'queued'].includes(run.state)
+  ) {
+    return {
+      state: run.state,
+      label: run.state === 'failed' ? '复查失败' : runText[run.state],
+      reason: run.state === 'queued' ? undefined : run.summary,
+    };
+  }
+  return { label: statusText[status] };
+}

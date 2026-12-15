@@ -484,7 +484,7 @@ go test -v -count=1 -tags=integration,codex -run '^TestCodexExecution$' ./intern
 
 ## 定期复查
 
-TestWorkReviewPlan 在真实 PostgreSQL 和 HTTP 上并发调度、重新创建调度器、等待决策并完成一轮任务。核对未解决请求期间无重复任务、过期目标版本返回 409、到期轮次保持唯一以及暂停后的计划状态。工作台浏览器测试在桌面与手机验证负责人启用、查看来源任务和停用计划。
+TestWorkReviewPlan 在真实 PostgreSQL 和 HTTP 上并发调度、重新创建调度器、等待决策并完成一轮任务。核对未解决请求期间无重复任务、过期目标版本返回 409、到期轮次保持唯一以及暂停后的计划状态。TestWorkReviewFailureAndAchievement 验证复查失败后不会重复分派，目标达成后停止计划并保留来源任务。工作台浏览器测试在桌面与手机上验证启用计划、答复决策、查看实际 HTTP 404 的失败原因、打开来源任务和停用计划。
 
 ## 任务资源
 

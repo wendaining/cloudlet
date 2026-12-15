@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { zipSync, strToU8 } from "fflate";
 import { expect, test } from "@playwright/test";
 import { loadConfig } from "../../scripts/development/config.mjs";
@@ -363,4 +364,79 @@ test("从历史纠正建立对照评测，取消后仍能找到来源和输入",
     path: info.outputPath("evaluation.png"),
     fullPage: true,
   });
+});
+
+test("复查卡片展示待答复的决策和实际失败原因", async ({ page }, info) => {
+  test.setTimeout(60000);
+  const project = await workspace(page);
+  const root = `/api/v1/projects/${project}`;
+  const post = async (path, data) => {
+    const response = await page.request.post(root + path, { data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  };
+  const goal = await post("/goals", {
+    title: "复查预览站点",
+    outcome: "项目中存在可发布的版本",
+  });
+  const agent = "reviewer";
+  const plan = await page.request.patch(root + "/goals/" + goal.id, {
+    data: {
+      expected_version: goal.version,
+      review_plan: { agent, minutes: 30 },
+    },
+  });
+  expect(plan.ok(), await plan.text()).toBeTruthy();
+  const url = `/projects/${project}/goals/${goal.id}`;
+  await page.goto(url);
+  const card = page.getByRole("region", { name: "定期复查" });
+  const source = card.getByRole("link", { name: /第 1 次复查/ });
+  await expect(source).toBeVisible({ timeout: 12000 });
+  await expect(card.getByText("排队中")).toBeVisible();
+  const claim = await post("/runs/claim", { agent });
+  const report = (claim, event) =>
+    post("/runs/" + claim.run.id + "/events", {
+      lease_token: claim.lease_token,
+      replay_key: randomUUID(),
+      ...event,
+    });
+  await report(claim, {
+    kind: "decision",
+    summary: "确认发布渠道",
+    detail: "检查哪个站点？",
+    recipient_id: claim.run.requested_by,
+  });
+  await expect(card.getByText("等待决策")).toBeVisible({ timeout: 10000 });
+  await expect(card).toContainText("确认发布渠道");
+  await expect(card.getByText("排队中")).toHaveCount(0);
+  await source.click();
+  await expect(page).toHaveURL(new RegExp(claim.run.task_id + "$"));
+  await page.getByLabel("答复内容").fill("检查预览站点");
+  await page.getByRole("button", { name: "提交答复" }).click();
+  await expect(page.getByLabel("答复内容")).toHaveCount(0);
+  await page.goto(url);
+  await expect(card.getByText("排队中")).toBeVisible();
+  const resumed = await post("/runs/claim", { agent });
+  expect(resumed.run.task_id).toBe(claim.run.task_id);
+  const check = await page.request.get(root + "/sites/preview/versions");
+  expect(check.status()).toBe(404);
+  const reason = "预览站点的版本查询返回 HTTP " + check.status();
+  await report(resumed, { kind: "fail", summary: reason });
+  await expect(card.getByText("复查失败")).toBeVisible({ timeout: 10000 });
+  await expect(card).toContainText(reason);
+  await expect(card.getByText("等待决策")).toHaveCount(0);
+  await expect(card.getByText("待处理")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: info.outputPath("review-failure.png"),
+    animations: "disabled",
+    fullPage: true,
+  });
+  await source.click();
+  await expect(page).toHaveURL(new RegExp(claim.run.task_id + "$"));
+  await expect(page.getByRole("tabpanel")).toContainText(reason);
 });

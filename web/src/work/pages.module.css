@@ -342,8 +342,19 @@
   margin: 0 0 8px;
 }
 .schedule p {
+  overflow-wrap: anywhere;
   font-size: 13px;
   margin-bottom: 10px;
+}
+.reviewResult {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-bottom: 8px;
+}
+.reviewResult .reference {
+  margin-bottom: 0;
 }
 .schedule .buttons {
   margin-top: 4px;

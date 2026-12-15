@@ -3,6 +3,7 @@ import {
   agentLabel,
   checkText,
   groupActivity,
+  reviewResult,
   timeSpan,
   trace,
 } from './labels';
@@ -57,4 +58,25 @@ it('验收状态区分原始结论与当前有效性', () => {
   );
   expect(checkText({ changes: [], passed: true })).toBe('验收通过');
   expect(checkText({ changes: [], passed: false })).toBe('验收未通过');
+});
+
+it('复查优先显示待答复的决策，结束后不沿用旧执行状态', () => {
+  const queued = { state: 'queued' as const, summary: '收到答复后继续' };
+  const decision = { kind: 'decision' as const, title: '确认发布渠道' };
+  expect(reviewResult('human_review', queued, decision)).toEqual({
+    state: 'waiting',
+    label: '等待决策',
+    reason: decision.title,
+  });
+  expect(reviewResult('ready', queued).label).toBe('排队中');
+  const failed = { state: 'failed' as const, summary: '预览站点不存在' };
+  expect(reviewResult('ready', failed)).toEqual({
+    state: 'failed',
+    label: '复查失败',
+    reason: failed.summary,
+  });
+  expect(reviewResult('done', failed)).toEqual({ label: '已完成' });
+  expect(
+    reviewResult('ready', { state: 'succeeded', summary: '此前已通过' }),
+  ).toEqual({ label: '待处理' });
 });
