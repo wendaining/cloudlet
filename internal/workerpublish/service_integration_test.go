@@ -295,6 +295,9 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 	request(owner, http.MethodPost, path, "", valid, http.StatusBadRequest)
 	request(owner, http.MethodPost, path, "unknown-fields", map[string]any{"module": module, "compatibility_date": "2026-10-12", "hostname": "worker.localhost", "bindings": []string{"secret"}}, http.StatusBadRequest)
 	initial := decode(request(owner, http.MethodPost, path, "first-publication", valid, http.StatusCreated))
+	request(viewer, http.MethodPost, metadataPath(project.ID, initial.Id)+"/stop", "", nil, http.StatusForbidden)
+	request(outsider, http.MethodPost, metadataPath(project.ID, initial.Id)+"/stop", "", nil, http.StatusNotFound)
+	request(owner, http.MethodPost, metadataPath(project.ID, uuid.New())+"/stop", "", nil, http.StatusNotFound)
 	if initial.State != "active" || initial.OperationOutcome != "succeeded" || initial.RuntimeVersion != workers.RuntimeVersion || initial.ArtifactDigest != fmt.Sprintf("%x", sha256.Sum256([]byte(module))) || initial.ContainerId == "" {
 		t.Fatalf("publication result: %+v", initial)
 	}
@@ -1580,7 +1583,16 @@ export default {
 			}
 			call(viewerMCP, "get_operation", input, true)
 		}
-		t.Logf("MCP published Worker %s, deployed at %s, same terminal operation %s in the management API", published.WorkerID, hostname, published.OperationID)
+		input := map[string]any{"project_id": otherProject.ID, "deployment_id": published.DeploymentID.String()}
+		call(anonymousMCP, "stop_worker_deployment", input, true)
+		call(viewerMCP, "stop_worker_deployment", input, true)
+		var stop, stopReplay apigen.Operation
+		decode(call(ownerMCP, "stop_worker_deployment", input, false), &stop)
+		decode(call(ownerMCP, "stop_worker_deployment", input, false), &stopReplay)
+		if stop.Action != "worker.stop" || stop.Outcome != "succeeded" || stop.Id != stopReplay.Id {
+			t.Fatalf("unexpected stop via MCP: %+v %+v", stop, stopReplay)
+		}
+		t.Logf("MCP published Worker %s at %s and stopped it with operation %s", published.WorkerID, hostname, stop.Id)
 	})
 	if err := os.Chmod(configuration.Directory, 0o500); err != nil {
 		t.Fatal(err)
@@ -1609,6 +1621,35 @@ export default {
 	metadata = decode(request(owner, http.MethodGet, metadataPath(project.ID, initial.Id), "", nil, http.StatusOK))
 	if metadata.ContainerId != initial.ContainerId || metadata.OperationOutcome != "succeeded" {
 		t.Fatalf("restart lost deployment: %+v", metadata)
+	}
+	reconnected, err := sharedclient.New(api.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reconnected.Login(ctx, "worker-viewer@cloudlet.local", password); err != nil {
+		t.Fatal(err)
+	}
+	view, err := reconnected.GetProjectResources(ctx, project.ID)
+	if err != nil || view.ProjectId.String() != project.ID || view.ObservedAt.IsZero() {
+		t.Fatalf("project state after restart: %v %v", view.ProjectId, err)
+	}
+	var restored bool
+	for _, item := range view.Workers {
+		if item.Id != initial.WorkerId {
+			continue
+		}
+		restored = true
+		if item.ActiveDeploymentId == nil || *item.ActiveDeploymentId != initial.Id || item.DesiredState != "active" ||
+			item.DesiredReplicas != 1 || item.RunningReplicas != 1 || item.ActualState != "running" || len(item.Replicas) != 1 ||
+			item.Replicas[0].ExecutionId != initial.ExecutionId || item.Replicas[0].ActualState != "running" {
+			t.Fatalf("different Worker resource after restart: %+v", item)
+		}
+	}
+	if !restored {
+		t.Fatal("original Worker missing from restored project")
+	}
+	if _, err := reconnected.GetProjectResources(ctx, otherProject.ID); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("resource query outside the project: %v", err)
 	}
 	t.Run("record a real Worker execution exit", func(t *testing.T) {
 		path := metadataPath(project.ID, thirdDeployment.Id)

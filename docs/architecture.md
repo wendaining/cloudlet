@@ -1,6 +1,6 @@
 # 架构
 
-本文概述目标架构与当前实现。详细规则见 [平台资源与部署设计](platform-design.md) 和 [执行环境设计](runtime-design.md)。
+Cloudlet 把任务的要求、执行、决定与交付物保存在同一项目。浏览器、CLI 和 MCP 通过管理 API 读取这份记录。执行端在负责人选择的 Git 目录中工作，管理服务负责分派、恢复和复验。实际交付环境见[平台资源与部署设计](platform-design.md)和[执行环境设计](runtime-design.md)。
 
 Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员电脑上运行 Go 与前端开发服务器，通过本机 Docker 启动 PostgreSQL 和执行环境。环境边界见 [本地开发与服务器部署](development.md)。
 
@@ -12,6 +12,9 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 
 | 范围 | 约定 |
 | --- | --- |
+| 交接 | Task 保存负责人、当前要求和下一步。每次领取创建独立的执行凭据，Run 保留时限和结果 |
+| 决策 | 阻塞请求进入接收人的收件箱。全部答复后重新检查依赖，符合条件才能接手 |
+| 验收 | 本地程序验证工作目录。站点验收核对真实 Gateway 响应。对照评测读取归档中的实际文件 |
 | 业务归属 | Project 管理成员、资源与配额，CLOUDLET_INSTANCE 标识开发或部署环境 |
 | 资源身份 | Worker、Container 和命名空间使用稳定标识，Deployment 与 Execution 分别记录版本和实际执行 |
 | 发布 | 代码和绑定形成不可变部署，验证就绪后激活，并更新内存路由快照 |
@@ -29,9 +32,13 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | cmd/server | 配置加载、信号处理和服务启动 |
 | cmd/cloudlet | 基于共享客户端的命令行入口 |
 | internal/config | 严格读取 JSON 配置并验证字段 |
+| web/src/work | 项目任务、跨项目收件箱、执行轨迹、验收、目标与知识库，使用管理 API 和会话权限 |
 | internal/controlplane | 管理 HTTP 接口 |
 | internal/database | PostgreSQL 连接、迁移版本、账号与项目数据 |
-| internal/workboard | 项目任务、执行队列、失联恢复、活动、收件箱、决策、目标评审与知识库，接口见[任务协作](workboard.md) |
+| internal/workboard | 项目任务、执行队列、失联恢复、定期复查、资源归属与回收、站点验收、对照评测、活动、收件箱、决策、目标评审与知识库，接口见[任务协作](workboard.md) |
+| internal/agent | 本地 Codex 进程、租约续期、运行记录、独立验收、单页交付与对照执行，见[本地执行端](agent-runner.md) |
+| internal/siteartifact | 站点归档校验与提取。本地执行端和管理服务使用相同的单页读取规则 |
+| internal/evolution | [功能演化](evolution.md)的 Git 镜像、独立检出、只读容器验证与阶段记录 |
 | internal/operations | 操作记录的幂等登记、按项目查询与阶段推进 |
 | internal/capacity | 主机与项目容量的事务预留、容器绑定、确认释放、占用查询与项目额度调整 |
 | internal/executions | 容量准入后的容器启动、绑定校验、失败清理与确认释放 |
@@ -50,15 +57,33 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | internal/containerpublish | 容器创建、配置更新、停止、再次启动与删除，数据卷声明与持久化、容量准入、真实启动、HTTP 就绪、项目域名路由激活、取消尚未就绪的启动、容器日志查询与跟随日志流 |
 | internal/browser | 复用容器管理的 Playwright 会话 |
 | pkg/client | CLI 与其他客户端共享的 API 客户端 |
-| internal/mcpserver | MCP 项目与操作查询、Worker 发布与扩缩容、站点发布、容器部署及 Browser Run 操作，复用管理 API 会话权限 |
+| internal/mcpserver | MCP 任务协作、分派、验收、资源管理与项目操作，复用管理 API 会话权限 |
 
-PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭据、项目路由、容量预留、静态站点版本、浏览器会话、容器与执行记录以及 Worker 部署与执行记录。首个无状态 Worker 可以通过管理 API 发布并访问。具有 Durable Object 绑定的 Worker 可以通过同一管理 API 首次发布，PostgreSQL 记录命名空间、持久化数据卷和唯一执行所有者。
+PostgreSQL 保存账号、成员、任务、执行权、活动、决策、目标、知识、验收依据和资源归属。文件归档存放在实例的产物目录，数据库记录版本和内容摘要。任务通过资源标识引用已有执行环境。任务完成后，仍需作为验收依据的文件继续保留。
 
 项目拥有稳定的 project_id。创建项目在事务内写入项目和创建者的 owner 成员记录。项目列表和单项目读取同时校验当前会话账号的项目成员关系。项目成员列表对所有成员开放；所有者可以按邮箱把已有账号添加为 developer 或 viewer，或更新已有成员的角色，创建者的 owner 身份保持不变。非成员访问返回 404，成员越权修改返回 403。
 
 项目凭据按名称保存版本序列。所有者可以追加新版本并读取指定版本的值，项目成员可以查询名称与版本元数据。凭据值使用平台密钥通过 AES-256-GCM 加密后写入 PostgreSQL，关联数据绑定规范项目 UUID、凭据名称、凭据标识、版本标识和版本号。数据库记录平台密钥的 SHA-256 标识及每个版本使用的密钥标识，密钥不匹配时拒绝启动和写入。元数据接口和日志不返回明文。解密读取只在项目范围内执行，跨项目版本按不存在处理。凭据值按 UTF-8 编码限制为 1 至 65536 字节，请求体允许 JSON 转义所需的空间，不存在的凭据名称返回 404。Worker 部署可以在准备阶段按项目解密指定版本并作为 `env` 文本绑定注入，部署记录只保存名称与版本引用；跨项目或未知版本返回 404，后续轮换不影响既有部署。
 
 ## 当前接口
+
+### 工作台
+
+以下接口使用 `/api/v1/projects/{projectID}` 前缀。个人收件箱使用独立的 `GET /api/v1/inbox`。字段和错误响应见 [OpenAPI](../api/openapi.yaml)，操作条件见[任务协作](workboard.md)。
+
+| 资源 | 职责 |
+| --- | --- |
+| tasks、transitions、activity | 建立任务、变更状态、记录活动与跨任务分页追溯 |
+| tasks/{taskID}/watch | 为当前成员保存关注起点和已读位置。个人更新从原始任务事件计算，[收件箱](workboard.md#关注任务和回顾决策)按当前成员权限汇总 |
+| executors | 按当前账号和项目汇总最近 24 小时的执行端联系、排队和有效执行数 |
+| checklist、dependencies、requests | 检查项、前置任务、答复和撤回 |
+| runs、claim、heartbeat、events、cancel | 分派、领取、续约、提交证据与停止执行 |
+| goals、reviews、knowledge | 目标关联与复查计划、人工评审和知识归档 |
+| tasks/{taskID}/knowledge | 核对任务版本与知识版本，保存或移除同一项目内的知识引用。普通任务领取时读取保存的正文 |
+| checks、task-resources、evaluations | 站点验收、借用与回收、对照评测 |
+| evolutions、actions、graph | 创建和读取演化分析，检出历史提交，保存验证证据与阶段映射 |
+
+### 项目与执行环境
 
 | 地址 | 方法 | 行为 |
 | --- | --- | --- |
@@ -71,7 +96,7 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/environment | GET | 返回当前实例与数据库版本，需要登录 |
 | /api/v1/projects | GET、POST | 列出当前用户可见项目，创建项目并授予创建者 owner 角色 |
 | /api/v1/projects/{projectID} | GET | 读取当前用户可访问的项目 |
-| /api/v1/projects/{projectID}/resources | GET | 项目成员读取获授权的 Worker 与容器资源状态，包含活动版本、目标状态、实际状态与最近操作 |
+| /api/v1/projects/{projectID}/resources | GET | 项目成员读取[资源状态](containers.md#项目资源状态)，包括活动版本、目标状态、各副本实际状态与最近操作 |
 | /api/v1/projects/{projectID}/capacity | GET、PATCH | 项目成员读取项目额度、活动预留占用与剩余量；所有者调整项目额度 |
 | /api/v1/projects/{projectID}/containers | POST | 所有者或开发者从不可变镜像摘要和可写数据卷声明创建容器，就绪后激活项目域名 |
 | /api/v1/projects/{projectID}/containers/{containerID} | GET、PUT、DELETE | 项目成员查询容器；所有者或开发者更新环境变量或启动参数，或删除容器并释放资源 |
@@ -107,6 +132,7 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/projects/{projectID}/workers/{name}/scale | POST | 所有者或开发者设置活动无状态 Worker 的期望副本数，按 Idempotency-Key 复用操作 |
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID} | GET | 项目成员查询版本、产物摘要、执行与 Operation 结果 |
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/activate | POST | 所有者或开发者切换到就绪版本，同一版本重复提交返回原激活 Operation |
+| /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/stop | POST | 所有者或开发者停止指定活动或候选版本，撤回相应路由并保留持久数据 |
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore | POST | 所有者或开发者校验历史版本的产物与绑定，创建新版本并通过激活流程恢复域名路由 |
 | /mcp | MCP Streamable HTTP | 使用当前会话查询项目与操作、发布 Worker 和站点、部署容器及操作 Browser Run |
 
@@ -153,6 +179,8 @@ Gateway 使用配置中的 `host` 匹配请求域名，匹配时忽略大小写�
 项目成员可通过发布查询读取活动版本、主域名和修订值。所有者切换版本时提交 `expected_revision`。目标属于同一站点且入口文件就绪才可切换。切换保留域名、路由标识和历史版本，并在同一事务中更新活动引用、修订值与路由快照。对已生效版本的重复请求不推进修订值。若当前版本已经变更，使用旧修订值切换到其他版本会返回 409，客户端应先重新查询。
 
 首次发布的域名为主域名。所有者可为同一站点添加其他域名，所有域名在同一事务中跟随活动版本更新。域名登记沿用项目路由冲突检查。每个站点最多绑定 16 个域名，包含主域名。移除主域名时，按域名排序选择剩余域名中的第一个作为新主域名，并推进发布修订值。移除最后一个域名返回 409。重试相同的添加或移除请求不会重复推进快照。
+
+切换版本时可以提交 `expected_single_hostname`，要求站点只绑定指定域名。服务在路由快照锁内核对主域名和额外绑定，域名不符或存在别名时返回 409，保留当前版本。[执行端预览](agent-runner.md#自动发布单页预览)使用该条件，确保切换期间不会将新页面同时发布到其他域名。
 
 停止发布在一个事务中删除站点的公开路由及其活动版本引用。网关同步后，原域名不再由该站点响应。历史版本仍可查询和重新发布。对已停止发布的站点重复调用返回 204，且不推进快照。
 

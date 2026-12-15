@@ -243,6 +243,37 @@ export default {
 	if len(seen) != 2 {
 		t.Fatalf("Gateway did not distribute requests across both replicas: %v", seen)
 	}
+	resource := func() apigen.WorkerResourceStatus {
+		t.Helper()
+		var list apigen.ProjectResources
+		data := call(http.MethodGet, "/api/v1/projects/"+project.ID+"/resources", "", nil, http.StatusOK)
+		if err := json.Unmarshal(data, &list); err != nil || len(list.Workers) != 1 || list.ProjectId != projectID || list.ObservedAt.IsZero() {
+			t.Fatalf("read project resources: %s %v", data, err)
+		}
+		return list.Workers[0]
+	}
+	if r := resource(); r.ActualState != "running" || r.OperationId != scaled.OperationId || r.RunningReplicas != 2 || r.DesiredReplicas != 2 {
+		t.Fatalf("healthy replicas or latest scale missing from resource: %+v", r)
+	}
+	paused := scaled.Replicas[1].ContainerId
+	if _, err := docker.ContainerPause(ctx, paused, client.ContainerPauseOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	partial := resource()
+	if _, err := docker.ContainerUnpause(ctx, paused, client.ContainerUnpauseOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if partial.ActualState != "mixed" || partial.DesiredState != "active" || partial.ActiveDeploymentId == nil || *partial.ActiveDeploymentId != initial.Id {
+		t.Fatalf("one paused replica must remain visible without changing the desired deployment: %+v", partial)
+	}
+	if partial.RunningReplicas != 1 || partial.DesiredReplicas != 2 || len(partial.Replicas) != 2 ||
+		partial.Replicas[0].ActualState != "running" || partial.Replicas[1].ActualState != "paused" ||
+		partial.Replicas[1].ExecutionId != scaled.Replicas[1].ExecutionId {
+		t.Fatalf("incomplete observations: %+v", partial)
+	}
+	if r := resource(); r.ActualState != "running" {
+		t.Fatalf("resumed replicas: %+v", r)
+	}
 	stored := decodeWorkerMetadata(t, call(http.MethodGet, metadataPath(initial.Id), "", nil, http.StatusOK))
 	if stored.DesiredReplicas != 2 || len(stored.Replicas) != 2 {
 		t.Fatalf("deployment replica metadata: %+v", stored)
@@ -358,6 +389,9 @@ export default {
 	if existing != 1 {
 		t.Fatalf("running replica containers after scale down = %d, want 1", existing)
 	}
+	if r := resource(); r.DesiredReplicas != 1 || r.RunningReplicas != 1 || len(r.Replicas) != 1 || r.OperationId != downResult.OperationId {
+		t.Fatalf("removed replica still counted: %+v", r)
+	}
 	remaining := make(map[string]bool)
 	for range 6 {
 		remaining[publicBody("/")] = true
@@ -456,4 +490,76 @@ export default {
 		t.Fatalf("capacity usage after readiness failure: %+v %v", usage, err)
 	}
 	t.Logf("active Worker %s served with %d replicas, scaled down to 1, and rejected capacity and readiness failures", initial.Id, len(containers))
+
+	// Stop one immutable version, then replay its operation after a new publication.
+	{
+		const stop = "/stop"
+		call(http.MethodPost, metadataPath(initial.Id)+stop, "", nil, http.StatusConflict)
+		if got := publicBody("/"); got != "B" {
+			t.Fatalf("stale stop disturbed the active version: %s", got)
+		}
+		ready := decodeWorkerMetadata(t, call(http.MethodPost, deployPath("replica"), "discard-ready", workerpublish.Request{
+			Module: module, CompatibilityDate: "2026-10-12", Hostname: hostname, Stage: true,
+		}, http.StatusCreated))
+		call(http.MethodPost, metadataPath(candidate.Id)+stop, "", nil, http.StatusConflict)
+		call(http.MethodPost, metadataPath(ready.Id)+stop, "", nil, http.StatusOK)
+		if got := publicBody("/"); got != "B" {
+			t.Fatalf("discarding the staged version disturbed the active version: %s", got)
+		}
+		last := decodeReplicaSet(call(http.MethodPost, scalePath("replica"), "scale-for-stop", map[string]any{"replicas": 2}, http.StatusOK))
+		if last.ReadyReplicas != 2 {
+			t.Fatal(last)
+		}
+		endpoint := metadataPath(candidate.Id) + stop
+		var stopped apigen.Operation
+		if err := json.Unmarshal(call(http.MethodPost, endpoint, "", nil, http.StatusOK), &stopped); err != nil || stopped.Outcome != "succeeded" || stopped.Action != "worker.stop" {
+			t.Fatal(stopped, err)
+		}
+		for _, replica := range last.Replicas {
+			if _, err := docker.ContainerInspect(ctx, replica.ContainerId, client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
+				t.Fatalf("replica %s still present: %v", replica.ContainerId, err)
+			}
+		}
+		missing, err := publicRequest("/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		missing.Body.Close()
+		if missing.StatusCode != http.StatusNotFound {
+			t.Fatalf("removed route returned %d", missing.StatusCode)
+		}
+		used, err := reservations.Usage(ctx, configuration.HostID, projectID)
+		if err != nil || used.ProjectUsed.Instances != 1 {
+			t.Fatalf("stop affected unrelated service or retained capacity: %+v, %v", used, err)
+		}
+		resources, err := publication.List(ctx, projectID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found bool
+		for _, r := range resources {
+			if r.Worker.ID == candidate.WorkerId {
+				found = true
+				if r.Worker.ActiveDeploymentID != nil || r.ActualState != "absent" || r.Operation.ID != stopped.Id || r.Deployment.State != "retired" {
+					t.Fatalf("unexpected stopped resource: %+v", r)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing stopped Worker")
+		}
+		next := decodeWorkerMetadata(t, call(http.MethodPost, deployPath("replica"), "after-stop", workerpublish.Request{
+			Module: module, CompatibilityDate: "2026-10-12", Hostname: hostname, Environment: map[string]string{"MODE": "returned"},
+		}, http.StatusCreated))
+		if next.WorkerId != candidate.WorkerId || next.Id == candidate.Id {
+			t.Fatal(next)
+		}
+		var replay apigen.Operation
+		if err := json.Unmarshal(call(http.MethodPost, endpoint, "", nil, http.StatusOK), &replay); err != nil || replay.Id != stopped.Id {
+			t.Fatal(replay, err)
+		}
+		if got := publicBody("/"); !strings.HasSuffix(got, ":returned") {
+			t.Fatalf("old request stopped newer deployment: %q", got)
+		}
+	}
 }

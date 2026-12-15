@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -22,6 +23,7 @@ import (
 	"github.com/wendaining/cloudlet/internal/config"
 	"github.com/wendaining/cloudlet/internal/containerpublish"
 	"github.com/wendaining/cloudlet/internal/database"
+	"github.com/wendaining/cloudlet/internal/evolution"
 	"github.com/wendaining/cloudlet/internal/mcpserver"
 	"github.com/wendaining/cloudlet/internal/routes"
 	"github.com/wendaining/cloudlet/internal/staticdeploy"
@@ -42,11 +44,12 @@ type handler struct {
 	logger     *slog.Logger
 	workers    *workerpublish.Service
 	containers *containerpublish.Service
+	evolutions *evolution.Service
 	workboard  *workboard.Store
 }
 
 func NewHandler(store *database.Store, cfg config.Config, logger *slog.Logger) (http.Handler, func()) {
-	return newHandler(store, nil, nil, cfg, logger, nil, nil, nil, nil)
+	return mustHandler(newHandler(store, nil, nil, cfg, logger, nil, nil, nil, nil))
 }
 
 // NewHandlerWithMCP mounts the MCP endpoint on the management API.
@@ -66,30 +69,42 @@ func NewHandlerWithMCPWorkersAndContainers(store *database.Store, sites *staticd
 	if err != nil {
 		return nil, nil, err
 	}
-	handler, cleanup := newHandler(store, sites, browserService, cfg, logger, mcpHandler, publication, siteRoutes, containers)
-	return handler, cleanup, nil
+	return newHandler(store, sites, browserService, cfg, logger, mcpHandler, publication, siteRoutes, containers)
 }
 
 // NewHandlerWithWorkers mounts the shared Worker publication API. The caller
 // owns publication and must close it after the HTTP handler stops.
 func NewHandlerWithWorkers(store *database.Store, cfg config.Config, logger *slog.Logger, publication *workerpublish.Service) (http.Handler, func()) {
-	return newHandler(store, nil, nil, cfg, logger, nil, publication, nil, nil)
+	return mustHandler(newHandler(store, nil, nil, cfg, logger, nil, publication, nil, nil))
 }
 
 // NewHandlerWithContainers mounts the container creation API. The caller owns
 // containers and must close it after the HTTP handler stops.
 func NewHandlerWithContainers(store *database.Store, cfg config.Config, logger *slog.Logger, containers *containerpublish.Service) (http.Handler, func()) {
-	return newHandler(store, nil, nil, cfg, logger, nil, nil, nil, containers)
+	return mustHandler(newHandler(store, nil, nil, cfg, logger, nil, nil, nil, containers))
 }
 
-func newHandler(store *database.Store, sites *staticdeploy.Service, browserService *browser.Service, cfg config.Config, logger *slog.Logger, mcpHandler http.Handler, publication *workerpublish.Service, siteRoutes *routes.Publisher, containers *containerpublish.Service) (http.Handler, func()) {
+func mustHandler(handler http.Handler, cleanup func(), err error) (http.Handler, func()) {
+	if err != nil {
+		panic(err)
+	}
+	return handler, cleanup
+}
+
+func newHandler(store *database.Store, sites *staticdeploy.Service, browserService *browser.Service, cfg config.Config, logger *slog.Logger, mcpHandler http.Handler, publication *workerpublish.Service, siteRoutes *routes.Publisher, containers *containerpublish.Service) (http.Handler, func(), error) {
 	h := &handler{store: store, sites: sites, siteRoutes: siteRoutes, browser: browserService, config: cfg, logger: logger, workers: publication, containers: containers}
 	if store != nil {
-		board, err := workboard.NewStore(store.DB)
+		board, err := workboard.NewStore(store.DB, cfg.Instance)
 		if err != nil {
-			panic(err)
+			return nil, nil, err
 		}
-		h.workboard = board
+		h.workboard = board.WithRuntime(workboard.Runtime{Containers: containers, Browser: browserService, Sites: sites})
+		if cfg.SiteStorageDirectory != "" {
+			h.evolutions, err = evolution.NewService(store, filepath.Join(cfg.SiteStorageDirectory, "evolutions"), cfg.Environment == "development", cfg.EvolutionGitHosts)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
 	}
 	router := gin.New()
 	router.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
@@ -125,7 +140,7 @@ func newHandler(store *database.Store, sites *staticdeploy.Service, browserServi
 	})
 	apigen.RegisterHandlers(router, h)
 	if store == nil {
-		return router, func() {}
+		return router, func() {}, nil
 	}
 	if mcpHandler != nil {
 		router.Any("/mcp", gin.WrapH(mcpHandler))
@@ -145,7 +160,7 @@ func newHandler(store *database.Store, sites *staticdeploy.Service, browserServi
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(apigen.Error{Message: "会话存储失败"})
 	}
-	return http.NewCrossOriginProtection().Handler(h.sessions.LoadAndSave(router)), sessionStore.StopCleanup
+	return http.NewCrossOriginProtection().Handler(h.sessions.LoadAndSave(router)), sessionStore.StopCleanup, nil
 }
 
 func (h *handler) GetVersion(c *gin.Context) { c.JSON(http.StatusOK, version.Current()) }

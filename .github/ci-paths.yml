@@ -43,11 +43,13 @@ tooling:
   - '!**/*.md'
 
 database:
+  - 'internal/agent/**'
   - 'internal/workboard/**'
   - 'internal/mcpserver/**'
-  - 'pkg/client/workboard.go'
+  - 'pkg/client/**'
   - 'cmd/cloudlet/**'
   - 'internal/database/**'
+  - 'internal/evolution/**'
   - 'internal/browser/**'
   - 'runtimes/browser/**'
   - 'internal/operations/**'
@@ -188,6 +190,7 @@ e2e:
   - 'api/**'
   - 'internal/controlplane/**'
   - 'internal/database/**'
+  - 'internal/evolution/**'
   - 'internal/apigen/**'
   - 'migrations/**'
   - 'scripts/dev.mjs'

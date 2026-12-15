@@ -146,6 +146,12 @@ Idempotency-Key: config-b
 
 更新与其他生命周期操作一样使用幂等键：相同请求返回同一结果，相同键更换请求内容返回 409。未登录返回 401，查看者返回 403，非项目成员或其他项目的容器返回 404，非法环境变量或命令返回 400。
 
+## 核对端口与路由
+
+创建时的 port 指定容器内的服务端口。Docker 为每个执行分配独立的宿主回环端口。可以同时运行多个使用 8080 的容器。请求域名中带有端口时返回 400。重复占用同一域名和路径时返回 409，原执行和路由保留。停止或删除执行后，Docker 释放对应的宿主端口。
+
+运行 `go test -race -count=1 -tags=integration -run '^TestContainerPublicationHTTP$' -v ./internal/containerpublish`，检查三个实际端点、冲突响应、停止和重启后的数据、删除及启动失败后的配额。`TestAdapterLifecycle` 和 `TestAdapterPrepareImage` 在 internal/containers 包中验证端口释放和镜像摘要错误。
+
 ## 查看最近日志
 
 项目成员（包括 viewer）可以通过管理 API 读取容器最近的标准输出与错误输出：
@@ -154,7 +160,9 @@ Idempotency-Key: config-b
 GET /api/v1/projects/{projectID}/containers/{containerID}/logs?since=<RFC3339>&until=<RFC3339>&tail=200
 ```
 
-`since` 省略时取 `until` 之前 15 分钟，`until` 省略时使用当前时间；两者组成的时间范围最多 1 小时，`until` 不能晚于当前时间。`tail` 省略时为 200，允许 1 至 1000。服务先按项目读取容器和活动执行，再通过 Docker 归属标签核对执行，之后才读取日志。
+`since` 省略时取 `until` 之前 15 分钟，`until` 省略时使用 Docker Engine 当前时间。两者组成的时间范围最多 1 小时，`until` 不能晚于 Docker Engine 当前时间。`tail` 省略时为 200，允许 1 至 1000。服务先按项目读取容器和活动执行，再通过 Docker 归属标签核对执行，之后才读取日志。
+
+Docker Engine 为日志写入时间戳。快照和流式回放使用同一台引擎的时钟并换算为 UTC。管理服务与 Docker 位于不同机器或虚拟机时，读取最新记录可以省略 `until`。无法读取或解析引擎时间时，接口返回 500。
 
 响应按 Docker 写入顺序返回 `stdout` 与 `stderr` 条目，每个条目包含 `stream` 和 `message`。返回的日志内容最多 64 KiB 或 2000 条记录；达到任一上限时 `truncated` 为 `true`，`bytes` 为实际返回日志文本的字节数。响应同时返回规范化的 `since`、`until` 和实际 `tail`，并设置 `Cache-Control: no-store`。
 
@@ -168,7 +176,7 @@ GET /api/v1/projects/{projectID}/containers/{containerID}/logs?since=<RFC3339>&u
 GET /api/v1/projects/{projectID}/containers/{containerID}/logs/stream?since=<RFC3339>&tail=200
 ```
 
-服务先按项目读取容器与活动执行，再通过 Docker 归属标签核对执行，之后才向 Docker Engine 请求跟随日志流。`since` 省略时取当前时间之前 15 分钟，`tail` 省略时为 200、允许 1 至 1000。`tail` 限定先回放多少条末尾记录，因此 `since` 可以早于快照日志的 1 小时窗口；`since` 不能晚于当前时间。跟随端点不接受 `until`，流本身没有总字节或条数上限。
+服务先按项目读取容器与活动执行，再通过 Docker 归属标签核对执行，之后才向 Docker Engine 请求跟随日志流。`since` 省略时取 Docker Engine 当前时间之前 15 分钟，不能晚于引擎当前时间。`tail` 省略时为 200，允许 1 至 1000。`tail` 限定先回放多少条末尾记录，因此 `since` 可以早于快照日志的 1 小时窗口。跟随端点不接受 `until`，流本身没有总字节或条数上限。
 
 回放完成后流保持打开，按 Docker 写入顺序推送新记录。响应设置 `Cache-Control: no-store`，并每 15 秒发送一次 `: keep-alive` 注释，避免代理按空闲时间断开。每个事件以空行结束，`data` 行是 JSON：
 
@@ -289,3 +297,23 @@ curl --no-buffer -H 'Cookie: <会话 Cookie>' \
 - 控制器接管前检查项目网络。仍使用默认网桥的旧执行会被停止并移除，路由撤销，容量释放，数据卷保留。通过管理接口重新启动这类应用即可创建隔离执行。自动分配的项目网桥在清理最后一个执行时回收。
 - 修改镜像尚未接入。环境变量与启动参数可以通过更新接口产生新执行，就绪后切换活动版本并停止旧执行；旧执行记录保留供审计。可写数据卷容器的在线配置更新尚未接入，因为平台要求同一可写卷只有一个运行中的执行。再次启动复用最近保存的配置。
 - 日志接口同时提供有大小与时间范围上限的快照和流式跟随；跨版本日志保留由后续任务接入。
+
+## 项目资源状态
+
+项目成员调用 `GET /api/v1/projects/{projectID}/resources` 读取本项目的 Worker 和容器。请求无需正文。响应的 observed_at 表示管理服务结束查询的时间。每项资源包含稳定标识、域名、活动版本或执行、最近操作编号、阶段和结果。查询只读，不触发恢复。管理服务重新启动后，客户端继续使用原项目和资源编号。
+
+| 字段 | 含义 |
+| --- | --- |
+| desired_state | 当前活动版本或最近一次部署的记录状态。容器使用其生命周期状态 |
+| execution_state | 存储的执行状态。Worker 对应版本的首次执行，各次执行单独列在 replicas 中 |
+| actual_state | 查询当时由 Docker 返回的状态。执行不存在时为 absent。Worker 各副本状态不一致时为 mixed |
+| desired_replicas、running_replicas | 活动版本期望的 Worker 副本数和实际处于 running 的数量。停止并释放的历史副本不参与统计 |
+| operation_id | 用于查询操作详情。同一资源的部署、切换、副本变更和停止都有独立记录 |
+
+未登录返回 401，非成员或未知项目返回 404。容器归属与项目记录不符返回 409。无法读取执行环境时返回 503。排查时先核对项目和活动版本，再查看实际状态与最近操作。一次查询会依次观测各执行，期间可能发生状态变化。
+
+## 在工作台检查容器
+
+打开项目工具中的运行资源，选择容器。列表显示镜像名称、域名和路径、活动执行、目标状态、实时状态与最近操作。展开容器可以核对完整镜像摘要、执行序号和 Gateway 服务端点。已停止的容器保留最近执行编号。查询结果不包含命令行和环境变量。
+
+如容器在平台外退出，目标仍可能要求提供服务。点击刷新状态，核对 Docker 实际观测和平台记录的两种状态。容器恢复后可以根据执行序号区分原执行和新启动的执行。

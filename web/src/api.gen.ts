@@ -1097,6 +1097,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/worker-deployments/{deploymentID}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                deploymentID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 所有者或开发者停止指定活动或就绪版本。保留历史及持久卷，重复请求返回同一操作。 */
+        post: operations["stopWorkerDeployment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore": {
         parameters: {
             query?: never;
@@ -1193,6 +1213,47 @@ export interface paths {
         /** @description 追加评论、证据或进展说明，不改变任务当前状态。 */
         post: operations["addWorkTaskActivity"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/knowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 引用本项目知识条目的指定版本。普通任务最多五条，标题和正文共计最多 16000 个字符。 */
+        post: operations["pinWorkKnowledge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/knowledge/{referenceID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                referenceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description 按引用编号移除任务使用的知识，不影响源条目。 */
+        delete: operations["unpinWorkKnowledge"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1329,6 +1390,97 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["withdrawWorkRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 按登记顺序倒序读取当前项目的任务活动。 */
+        get: operations["listWorkProjectActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 跨项目查看当前账号关注后的新活动，不包含逐条工具日志。 */
+        get: operations["listWorkUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 按处理时间倒序读取发给自己或由自己处理的已答复和已撤回请求。 */
+        get: operations["listWorkInboxHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/watches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 按关注时间倒序列出当前账号关注的任务和未读更新数。 */
+        get: operations["listWorkWatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 读取当前账号对指定任务的关注状态。 */
+        get: operations["getWorkWatch"];
+        put?: never;
+        /** @description 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。 */
+        post: operations["changeWorkWatch"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1513,8 +1665,27 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description 按时间倒序查看执行历史。 */
+        /** @description 按时间倒序查看执行历史和本页来源任务，可按分派人和未结束的执行筛选。 */
         get: operations["listWorkRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/executors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 查询本人在本项目的执行端最近联系和当前队列。不会返回其他成员的执行端。 */
+        get: operations["listWorkExecutors"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1596,6 +1767,215 @@ export interface paths {
         put?: never;
         /** @description 取消排队或执行中的任务并撤销本次执行权。 */
         post: operations["cancelWorkRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 列出每项任务的最新验收，指定任务时返回该任务的验收历史。 */
+        get: operations["listWorkChecks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。 */
+        post: operations["checkWorkSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。 */
+        post: operations["attachWorkResource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/task-resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 读取任务资源、借用关系和回收结果。 */
+        get: operations["listWorkResources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/task-resources/{resourceID}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                resourceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 项目所有者借用、归还、移交、保留、核对或解除资源关联。 */
+        post: operations["manageWorkResource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 查询来源任务的对照评测历史。 */
+        get: operations["listWorkEvaluations"];
+        put?: never;
+        /** @description 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。 */
+        post: operations["createWorkEvaluation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/evaluations/{evaluationID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                evaluationID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 查询两次执行的输入、实际交付物和验收结果。 */
+        get: operations["getWorkEvaluation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/evolutions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 列出项目的功能演化拆解任务。 */
+        get: operations["listEvolutionRuns"];
+        put?: never;
+        /** @description 创建功能演化拆解任务并克隆受控 Git 镜像。 */
+        post: operations["createEvolutionRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/evolutions/{runID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 查询功能演化拆解任务的双轨图与验证证据详情。 */
+        get: operations["getEvolutionRun"];
+        put?: never;
+        post?: never;
+        /** @description 删除功能演化拆解任务并清理镜像与临时工作区。 */
+        delete: operations["deleteEvolutionRun"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/evolutions/{runID}/graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description 保存抽象阶段工作线、提交线及 1 对 N 映射关系。 */
+        put: operations["saveEvolutionGraph"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/evolutions/{runID}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 执行演化探查与隔离操作（history、checkout、inspect、verify、cleanup）。 */
+        post: operations["runEvolutionAction"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1892,6 +2272,8 @@ export interface components {
              * @description 最近一次从发布查询或切换响应取得的修订值。
              */
             expected_revision: string;
+            /** @description 指定后，站点必须只绑定这个域名。切换时域名不符或有其他别名会返回 409。 */
+            expected_single_hostname?: string;
         };
         StaticSiteActivePublication: {
             /** Format: uuid */
@@ -2403,10 +2785,23 @@ export interface components {
             detail?: string;
         };
         ProjectResources: {
+            /**
+             * Format: date-time
+             * @description 本次资源查询完成时间，来自管理服务。
+             */
+            observed_at: string;
             /** Format: uuid */
             project_id: string;
             workers: components["schemas"]["WorkerResourceStatus"][];
             containers: components["schemas"]["ContainerResourceStatus"][];
+        };
+        WorkerReplicaStatus: {
+            /** Format: uuid */
+            execution_id: string;
+            /** Format: int64 */
+            generation: number;
+            execution_state: string;
+            actual_state: string;
         };
         WorkerResourceStatus: {
             /** Format: uuid */
@@ -2425,16 +2820,33 @@ export interface components {
              * @description 最近一次部署版本标识。
              */
             latest_deployment_id: string;
-            /** @description Worker 目标状态，取值为 pending、ready、active 或 failed。 */
+            /**
+             * Format: uri
+             * @description 活动版本的 Gateway 地址。未配置监听端口时省略。
+             */
+            gateway_url?: string;
+            /**
+             * Format: int64
+             * @description 当前应提供服务的副本数。没有活动版本时为零。
+             */
+            desired_replicas: number;
+            /**
+             * Format: int64
+             * @description 当前版本实际处于 running 的 Docker 执行数。
+             */
+            running_replicas: number;
+            /** @description 当前版本中仍持有资源或有待启动的各次执行，按执行序号排列。 */
+            replicas: components["schemas"]["WorkerReplicaStatus"][];
+            /** @description 当前活动版本或最近部署的状态，取值为 pending、ready、active、retired 或 failed。 */
             desired_state: string;
-            /** @description 平台记录的执行状态，取值为 pending、running 或 stopped。 */
+            /** @description 平台记录的首次执行状态。各副本执行状态见 replicas。 */
             execution_state: string;
-            /** @description 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。 */
+            /** @description 多个副本实际状态不同时为 mixed。其他情况返回观测到的 Docker 状态，没有执行时为 absent。 */
             actual_state: string;
             failure: string;
             /**
              * Format: uuid
-             * @description 最近一次操作标识，取部署或激活中最新的一项。
+             * @description 最近一次部署、激活、副本变更或停止操作的标识。
              */
             operation_id: string;
             operation_action: string;
@@ -2459,6 +2871,11 @@ export interface components {
              * @description 当前活动执行标识；容器已停止或失败时省略。
              */
             active_execution_id?: string;
+            /**
+             * Format: uri
+             * @description 当前活动执行对外提供的 Gateway 路径。
+             */
+            gateway_url?: string;
             /**
              * Format: uuid
              * @description 当前活动或最近一次执行标识。
@@ -2616,6 +3033,15 @@ export interface components {
             updated_at: string;
         };
         WorkTaskDetail: {
+            /** @description 当前任务明确引用的知识版本。评测任务始终为空。 */
+            knowledge: components["schemas"]["WorkKnowledgeReference"][];
+            last_checkpoint?: components["schemas"]["WorkTaskEvent"];
+            /**
+             * Format: uuid
+             * @description 对照评测的来源任务。
+             */
+            evaluation_source_id?: string;
+            check?: components["schemas"]["WorkCheck"];
             task: components["schemas"]["WorkTask"];
             checklist: components["schemas"]["WorkChecklistItem"][];
             dependencies: components["schemas"]["WorkDependency"][];
@@ -2712,7 +3138,65 @@ export interface components {
         WithdrawWorkRequestRequest: {
             reason: string;
         };
+        WorkTaskWatch: {
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            /** Format: uuid */
+            task_id: string;
+            /** Format: int64 */
+            task_number: number;
+            task_title: string;
+            watching: boolean;
+            /** Format: date-time */
+            subscribed_at?: string;
+            /** Format: int64 */
+            unread_count: number;
+            /**
+             * Format: int64
+             * @description 关注后最新一条更新的编号。尚无更新时省略。
+             */
+            latest_event_id?: number;
+        };
+        ChangeWorkWatchRequest: {
+            /** @enum {string} */
+            action: "watch" | "unwatch" | "read";
+            /**
+             * Format: int64
+             * @description 仅 read 操作需要，必须是当前关注的任务产生的有效更新。
+             */
+            through_event_id?: number;
+        };
+        WorkWatchPage: {
+            watches: components["schemas"]["WorkTaskWatch"][];
+            /** Format: uuid */
+            next_before?: string;
+        };
+        WorkRequestHistory: {
+            requests: components["schemas"]["WorkInboxRequest"][];
+            /** Format: uuid */
+            next_before?: string;
+        };
+        WorkActivityFeed: {
+            items: components["schemas"]["WorkFeedItem"][];
+            /** Format: int64 */
+            next_before?: number;
+        };
+        WorkFeedItem: {
+            event: components["schemas"]["WorkTaskEvent"];
+            project_name: string;
+            /** Format: int64 */
+            task_number: number;
+            task_title: string;
+            /** @description 在个人更新列表中表示尚未读过的活动。项目活动不包含个人已读状态。 */
+            unread: boolean;
+        };
         WorkInbox: {
+            /**
+             * Format: int64
+             * @description 当前账号关注后的未读活动总数。
+             */
+            unread_updates: number;
             tasks: components["schemas"]["WorkTask"][];
             requests: components["schemas"]["WorkInboxRequest"][];
             goals: components["schemas"]["WorkGoal"][];
@@ -2726,7 +3210,20 @@ export interface components {
             task_status: components["schemas"]["WorkTaskStatus"];
             requester_email: string;
         };
+        ReviewPlan: {
+            agent: string;
+            minutes: number;
+            /**
+             * Format: date-time
+             * @description 首次执行时间。省略时立即开始，此后按原计划计算下一次时间。
+             */
+            next_at?: string;
+        };
         WorkGoal: {
+            review_plan?: components["schemas"]["ReviewPlan"];
+            review_count: number;
+            /** Format: uuid */
+            review_last_task_id?: string;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -2766,6 +3263,8 @@ export interface components {
             created_at: string;
         };
         WorkGoalDetail: {
+            /** @description 按复查轮次排列的任务编号。每一轮与目标的关联都需要保留。 */
+            review_task_ids: string[];
             goal: components["schemas"]["WorkGoal"];
             tasks: components["schemas"]["WorkTask"][];
             reviews: components["schemas"]["WorkGoalReview"][];
@@ -2781,6 +3280,8 @@ export interface components {
             tags?: string[];
         };
         UpdateWorkGoalRequest: {
+            review_plan?: components["schemas"]["ReviewPlan"];
+            stop_reviews?: boolean;
             expected_version: number;
             title?: string;
             description?: string;
@@ -2801,6 +3302,32 @@ export interface components {
             assessment: components["schemas"]["WorkGoalAssessment"];
             summary: string;
             next_action?: string;
+        };
+        PinWorkKnowledgeRequest: {
+            /** Format: uuid */
+            entry_id: string;
+            /** @description 已查看并确认的知识版本。 */
+            entry_version: number;
+            /** @description 当前任务版本。 */
+            expected_version: number;
+        };
+        WorkKnowledgeReference: {
+            /**
+             * Format: uuid
+             * @description 本次引用的唯一编号。
+             */
+            id: string;
+            /** Format: uuid */
+            entry_id: string;
+            entry_version: number;
+            title: string;
+            body: string;
+            /** Format: uuid */
+            source_task_id?: string;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
         };
         WorkKnowledgeEntry: {
             /** Format: uuid */
@@ -2874,7 +3401,29 @@ export interface components {
             /** Format: date-time */
             lease_until?: string;
         };
+        WorkExecutors: {
+            executors: components["schemas"]["WorkExecutor"][];
+        };
+        WorkExecutor: {
+            agent: string;
+            /** @description 是否在最近一个租约周期内轮询或续约过。 */
+            recent: boolean;
+            queued: number;
+            running: number;
+            /** Format: date-time */
+            last_seen_at?: string;
+        };
+        WorkTaskSource: {
+            /** Format: int64 */
+            number: number;
+            title: string;
+        };
+        /** @description 按任务 UUID 索引本页涉及的来源任务，包含当前标题和项目内编号。 */
+        WorkTaskSources: {
+            [key: string]: components["schemas"]["WorkTaskSource"];
+        };
         WorkRuns: {
+            sources: components["schemas"]["WorkTaskSources"];
             runs: components["schemas"]["WorkRun"][];
             /** Format: uuid */
             next_before?: string;
@@ -2899,6 +3448,13 @@ export interface components {
         /** @enum {string} */
         WorkRunEventKind: "checkpoint" | "tool" | "artifact" | "decision" | "complete" | "fail";
         WorkVerification: {
+            /** @description 对照执行起始页面的 SHA-256。 */
+            initial_digest?: string;
+            /**
+             * Format: uuid
+             * @description 对照任务登记的独立交付文件。
+             */
+            output_resource_id?: string;
             name: string;
             exit_code: number;
             sha256: string;
@@ -2918,6 +3474,340 @@ export interface components {
         };
         CancelWorkRunRequest: {
             reason: string;
+        };
+        CheckWorkSiteRequest: {
+            /**
+             * Format: uuid
+             * @description 运行中由执行端提供，与 lease_token 同时提交。
+             */
+            run_id?: string;
+            /** @description 仅供本轮执行端复验使用，不保存到验收记录。 */
+            lease_token?: string;
+            expected_version: number;
+            site_name: string;
+            expected_text: string;
+        };
+        WorkCheck: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            task_id: string;
+            /** Format: uuid */
+            actor_id: string;
+            /** Format: uuid */
+            site_id: string;
+            site_name: string;
+            /** Format: uuid */
+            version_id: string;
+            artifact_digest: string;
+            host: string;
+            /** Format: date-time */
+            revision: string;
+            instance: string;
+            /** Format: int64 */
+            schema_version: number;
+            verifier: string;
+            requirement_digest: string;
+            expected_text: string;
+            status_code: number;
+            response_digest: string;
+            passed: boolean;
+            changes: string[];
+            /** Format: date-time */
+            checked_at: string;
+        };
+        WorkChecks: {
+            sources: components["schemas"]["WorkTaskSources"];
+            checks: components["schemas"]["WorkCheck"][];
+            /** Format: uuid */
+            next_before?: string;
+        };
+        /** @enum {string} */
+        WorkResourceKind: "container" | "browser" | "postgres" | "file";
+        /** @enum {string} */
+        WorkResourceAction: "borrow" | "return" | "transfer" | "retain" | "release" | "inspect";
+        WorkResourceLoan: {
+            /** Format: uuid */
+            task_id: string;
+            reason: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        WorkResource: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            source_task_id: string;
+            /** Format: uuid */
+            owner_task_id: string;
+            /** Format: uuid */
+            actor_id: string;
+            kind: components["schemas"]["WorkResourceKind"];
+            reference: string;
+            identity: string;
+            label: string;
+            reason: string;
+            temporary: boolean;
+            state: string;
+            observed: string;
+            loans: components["schemas"]["WorkResourceLoan"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            version: number;
+        };
+        WorkResources: {
+            resources: components["schemas"]["WorkResource"][];
+        };
+        AttachWorkResourceRequest: {
+            kind: components["schemas"]["WorkResourceKind"];
+            reference: string;
+            reason: string;
+            temporary?: boolean;
+        };
+        ManageWorkResourceRequest: {
+            action: components["schemas"]["WorkResourceAction"];
+            /** Format: uuid */
+            task_id?: string;
+            reason: string;
+            expected_version: number;
+        };
+        CreateWorkEvaluationRequest: {
+            /** Format: int64 */
+            correction_event_id: number;
+            /** Format: uuid */
+            resource_id: string;
+            instruction: string;
+            expected_text: string;
+        };
+        WorkEvaluation: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            task_id: string;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            correction_event_id: number;
+            /** Format: uuid */
+            resource_id: string;
+            instruction: string;
+            expected_text: string;
+            correction: string;
+            site_name: string;
+            /** Format: uuid */
+            version_id: string;
+            initial_digest: string;
+            archive_digest: string;
+            trials: components["schemas"]["WorkTrial"][];
+        };
+        WorkTrial: {
+            /** Format: uuid */
+            task_id: string;
+            variant: string;
+            agent: string;
+            /** Format: uuid */
+            run_id?: string;
+            /** Format: uuid */
+            output_resource_id?: string;
+            /** Format: uuid */
+            output_version_id?: string;
+            output_site?: string;
+            output_digest?: string;
+            passed?: boolean;
+            /** Format: date-time */
+            evaluated_at?: string;
+            state: string;
+        };
+        WorkEvaluations: {
+            evaluations: components["schemas"]["WorkEvaluation"][];
+        };
+        EvolutionDiffFile: {
+            path: string;
+            insertions: number;
+            deletions: number;
+        };
+        EvolutionRunSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            title: string;
+            repo_url: string;
+            feature_query: string;
+            default_verify_command: string[];
+            /** @description web | mcp | api */
+            source: string;
+            /** @description pending | in_progress | ready | failed */
+            status: string;
+            summary: string;
+            mirror_ready: boolean;
+            stage_count: number;
+            commit_count: number;
+            active_checkout_count: number;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        EvolutionStage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            run_id: string;
+            stage_key: string;
+            ordinal: number;
+            title: string;
+            summary: string;
+            goal: string;
+        };
+        EvolutionVerification: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            run_id: string;
+            commit_sha: string;
+            command: string[];
+            /** @description passed | failed | timed_out */
+            status: string;
+            exit_code: number;
+            /** Format: int64 */
+            duration_ms: number;
+            output: string;
+            truncated: boolean;
+            /** Format: date-time */
+            created_at: string;
+        };
+        EvolutionCommit: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            run_id: string;
+            ordinal: number;
+            commit_sha: string;
+            short_sha: string;
+            stage_key: string;
+            /** @description minimal_intro | evolution | current */
+            role: string;
+            subject: string;
+            author: string;
+            /** Format: date-time */
+            committed_at?: string;
+            change_summary: string;
+            files_changed: number;
+            insertions: number;
+            deletions: number;
+            diff_files: components["schemas"]["EvolutionDiffFile"][];
+            latest_verification?: components["schemas"]["EvolutionVerification"];
+        };
+        EvolutionCheckout: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            run_id: string;
+            commit_sha: string;
+            short_sha: string;
+            /** @description active | cleaned */
+            state: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            cleaned_at?: string;
+        };
+        EvolutionRunDetail: {
+            run: components["schemas"]["EvolutionRunSummary"];
+            stages: components["schemas"]["EvolutionStage"][];
+            commits: components["schemas"]["EvolutionCommit"][];
+            checkouts: components["schemas"]["EvolutionCheckout"][];
+            verifications: components["schemas"]["EvolutionVerification"][];
+        };
+        EvolutionHistoryEntry: {
+            commit_sha: string;
+            short_sha: string;
+            subject: string;
+            author: string;
+            /** Format: date-time */
+            committed_at: string;
+            files_changed: number;
+            insertions: number;
+            deletions: number;
+        };
+        EvolutionInspectResult: {
+            commit_sha: string;
+            /** @description tree | file | diff */
+            mode: string;
+            path?: string;
+            base_sha?: string;
+            files?: string[];
+            content?: string;
+            truncated: boolean;
+        };
+        CreateEvolutionRunRequest: {
+            title: string;
+            repo_url: string;
+            feature_query?: string;
+            default_verify_command?: string[];
+            /** @description web | mcp | api */
+            source?: string;
+        };
+        EvolutionStageInput: {
+            stage_key: string;
+            title: string;
+            summary?: string;
+            goal?: string;
+        };
+        EvolutionCommitInput: {
+            commit_ref: string;
+            stage_key: string;
+            /** @description minimal_intro | evolution | current */
+            role: string;
+            change_summary?: string;
+        };
+        SaveEvolutionGraphRequest: {
+            summary?: string;
+            /** @description in_progress | ready | failed */
+            status?: string;
+            stages: components["schemas"]["EvolutionStageInput"][];
+            commits: components["schemas"]["EvolutionCommitInput"][];
+        };
+        EvolutionActionRequest: {
+            /** @description history | checkout | inspect | verify | cleanup */
+            action: string;
+            query?: string;
+            path_filter?: string;
+            max_count?: number;
+            commit_ref?: string;
+            path?: string;
+            base_ref?: string;
+            command?: string[];
+            timeout_seconds?: number;
+        };
+        EvolutionActionResult: {
+            action: string;
+            history?: components["schemas"]["EvolutionHistoryEntry"][];
+            checkout?: components["schemas"]["EvolutionCheckout"];
+            inspect?: components["schemas"]["EvolutionInspectResult"];
+            verification?: components["schemas"]["EvolutionVerification"];
+            cleaned_count?: number;
         };
     };
     responses: {
@@ -5106,7 +5996,7 @@ export interface operations {
             query?: {
                 /** @description 日志起始时间，省略时取截止时间之前 15 分钟。与截止时间的范围最多 1 小时。 */
                 since?: string;
-                /** @description 日志截止时间，省略时使用当前时间。不能晚于当前时间或早于起始时间。 */
+                /** @description 日志截止时间，省略时使用 Docker Engine 当前时间。不能晚于该时间或早于起始时间。 */
                 until?: string;
                 /** @description 最多读取的末尾日志行数。 */
                 tail?: number;
@@ -5165,7 +6055,7 @@ export interface operations {
     followContainerLogs: {
         parameters: {
             query?: {
-                /** @description 回放起始时间，省略时取当前时间之前 15 分钟。不能晚于当前时间；回放条数由 tail 限定，因此可以早于快照日志的 1 小时窗口。 */
+                /** @description 回放起始时间，省略时取 Docker Engine 当前时间之前 15 分钟。不能晚于该时间。回放条数由 tail 限定，可以早于快照日志的 1 小时窗口。 */
                 since?: string;
                 /** @description 跟随前最多回放的末尾日志条数。 */
                 tail?: number;
@@ -5469,6 +6359,35 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    stopWorkerDeployment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                deploymentID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已停止所有相关执行并确认容量释放 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Operation"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
     restoreWorkerDeployment: {
         parameters: {
             query?: never;
@@ -5564,6 +6483,8 @@ export interface operations {
                 priority?: components["schemas"]["WorkTaskPriority"];
                 owner_id?: string;
                 mine?: boolean;
+                /** @description true 只列出对照评测任务，false 只列出普通任务。省略时包含两类任务。 */
+                trial?: boolean;
                 unassigned?: boolean;
                 tag?: string;
                 q?: string;
@@ -5771,6 +6692,69 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkTaskEvent"];
                 };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    pinWorkKnowledge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinWorkKnowledgeRequest"];
+            };
+        };
+        responses: {
+            /** @description 已保存选定版本及其来源。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkKnowledgeReference"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    unpinWorkKnowledge: {
+        parameters: {
+            query: {
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                referenceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已移除引用。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
@@ -6029,6 +7013,179 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkProjectActivity: {
+        parameters: {
+            query?: {
+                /** @description 上一页的 next_before。 */
+                before?: number;
+                limit?: number;
+                /** @description 只查看请求、评审和决策相关的活动。 */
+                decisions_only?: boolean;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按登记顺序倒序读取当前项目的任务活动。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkActivityFeed"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkUpdates: {
+        parameters: {
+            query?: {
+                /** @description 上一页的 next_before。 */
+                before?: number;
+                limit?: number;
+                /** @description 只查看尚未标记已读的更新。 */
+                unread_only?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 跨项目查看当前账号关注后的新活动，不包含逐条工具日志。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkActivityFeed"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkInboxHistory: {
+        parameters: {
+            query?: {
+                /** @description 上一页的 next_before。 */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按处理时间倒序读取发给自己或由自己处理的已答复和已撤回请求。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkRequestHistory"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkWatches: {
+        parameters: {
+            query?: {
+                /** @description 上一页的 next_before。 */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按关注时间倒序列出当前账号关注的任务和未读更新数。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkWatchPage"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 读取当前账号对指定任务的关注状态。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkTaskWatch"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    changeWorkWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeWorkWatchRequest"];
+            };
+        };
+        responses: {
+            /** @description 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkTaskWatch"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
@@ -6420,6 +7577,10 @@ export interface operations {
         parameters: {
             query?: {
                 task_id?: string;
+                /** @description 只返回指定账号分派的记录。 */
+                requested_by?: string;
+                /** @description 只返回排队和执行中的记录。 */
+                active_only?: boolean;
                 limit?: number;
                 before?: string;
             };
@@ -6445,6 +7606,32 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkExecutors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 最近联系过或有未结束工作的执行端 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkExecutors"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
@@ -6576,6 +7763,410 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkChecks: {
+        parameters: {
+            query?: {
+                task_id?: string;
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 列出每项任务的最新验收，指定任务时返回该任务的验收历史。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkChecks"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    checkWorkSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckWorkSiteRequest"];
+            };
+        };
+        responses: {
+            /** @description 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkCheck"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    attachWorkResource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttachWorkResourceRequest"];
+            };
+        };
+        responses: {
+            /** @description 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkResource"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkResources: {
+        parameters: {
+            query?: {
+                task_id?: string;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 读取任务资源、借用关系和回收结果。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkResources"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    manageWorkResource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                resourceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManageWorkResourceRequest"];
+            };
+        };
+        responses: {
+            /** @description 项目所有者借用、归还、移交、保留、核对或解除资源关联。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkResource"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkEvaluations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询来源任务的对照评测历史。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkEvaluations"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorkEvaluation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkEvaluationRequest"];
+            };
+        };
+        responses: {
+            /** @description 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkEvaluation"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkEvaluation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                evaluationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询两次执行的输入、实际交付物和验收结果。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkEvaluation"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listEvolutionRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 功能演化任务列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvolutionRunSummary"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createEvolutionRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateEvolutionRunRequest"];
+            };
+        };
+        responses: {
+            /** @description 演化任务已创建 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvolutionRunSummary"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getEvolutionRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 演化任务详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvolutionRunDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteEvolutionRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 演化任务已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveEvolutionGraph: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveEvolutionGraphRequest"];
+            };
+        };
+        responses: {
+            /** @description 双轨演化图已保存 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvolutionRunDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    runEvolutionAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvolutionActionRequest"];
+            };
+        };
+        responses: {
+            /** @description 操作执行结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvolutionActionResult"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

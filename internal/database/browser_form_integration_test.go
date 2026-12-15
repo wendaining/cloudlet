@@ -5,7 +5,6 @@ package database_test
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"testing"
@@ -21,10 +20,7 @@ func verifyBrowserForm(t *testing.T, ctx context.Context, owner, other *apigen.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort(original.Hostname(), "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener, baseURL := listenBrowserFixture(t, original.Hostname())
 	submitted := make(chan url.Values, 1)
 	server := &http.Server{
 		ReadHeaderTimeout: time.Second,
@@ -50,7 +46,7 @@ func verifyBrowserForm(t *testing.T, ctx context.Context, owner, other *apigen.C
 	}
 	go server.Serve(listener)
 	t.Cleanup(func() { server.Close() })
-	target := "http://" + listener.Addr().String() + "/"
+	target := baseURL + "/"
 	page, err := owner.NavigateBrowserSessionWithResponse(ctx, project, id, apigen.NavigateBrowserSessionJSONRequestBody{Url: target})
 	if err != nil || page.StatusCode() != http.StatusOK || page.JSON200 == nil || page.JSON200.Title != "Form fixture" {
 		t.Fatalf("navigate form: %v (%v)", page, err)

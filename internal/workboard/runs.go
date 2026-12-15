@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,27 +61,42 @@ type QueueInput struct {
 
 var agentName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
 
-func (s *Store) ListRuns(ctx context.Context, projectID uuid.UUID, taskID, before *uuid.UUID, limit int) ([]Run, *uuid.UUID, error) {
-	size, err := normalizePageLimit(limit)
+type RunFilter struct {
+	TaskID, Before, RequestedBy *uuid.UUID
+	ActiveOnly                  bool
+	Limit                       int
+}
+
+func (s *Store) ListRuns(ctx context.Context, projectID uuid.UUID, filter RunFilter) ([]Run, *uuid.UUID, error) {
+	size, err := normalizePageLimit(filter.Limit)
 	if err != nil {
 		return nil, nil, err
 	}
 	db := s.db.WithContext(ctx)
 	q := db.Model(&Run{}).Omit("lease_hash").Where("project_id = ?", projectID)
-	if taskID != nil {
-		q = q.Where("task_id = ?", *taskID)
+	if filter.TaskID != nil {
+		q = q.Where("task_id = ?", *filter.TaskID)
 	}
-	if before != nil {
+	if filter.RequestedBy != nil {
+		q = q.Where("requested_by = ?", *filter.RequestedBy)
+	}
+	if filter.ActiveOnly {
+		q = q.Where("state IN ('queued','running')")
+	}
+	if filter.Before != nil {
 		var cursor Run
-		read := db.Select("task_id", "created_at", "id").Where("id = ? AND project_id = ?", *before, projectID).Take(&cursor)
+		read := db.Select("task_id", "requested_by", "created_at", "id").Where("id = ? AND project_id = ?", *filter.Before, projectID).Take(&cursor)
 		if errors.Is(read.Error, gorm.ErrRecordNotFound) {
 			return nil, nil, invalid("执行记录游标无效")
 		}
 		if read.Error != nil {
 			return nil, nil, fmt.Errorf("读取执行记录游标: %w", read.Error)
 		}
-		if taskID != nil && cursor.TaskID != *taskID {
+		if filter.TaskID != nil && cursor.TaskID != *filter.TaskID {
 			return nil, nil, invalid("游标与任务不符")
+		}
+		if filter.RequestedBy != nil && cursor.RequestedBy != *filter.RequestedBy {
+			return nil, nil, invalid("游标与分派人不符")
 		}
 		q = q.Where("(created_at,id) < (?,?)", cursor.CreatedAt, cursor.ID)
 	}
@@ -108,12 +124,12 @@ func ensureManual(tx *gorm.DB, task Task) error {
 }
 
 func (s *Store) Queue(ctx context.Context, projectID, taskID, actorID uuid.UUID, input QueueInput) (Run, error) {
-	if !agentName.MatchString(input.Agent) || input.Retries < 0 || input.Retries > 5 || input.ExpectedVersion <= 0 {
+	if !agentName.MatchString(input.Agent) || strings.HasPrefix(input.Agent, "evaluation-") || input.Retries < 0 || input.Retries > 5 || input.ExpectedVersion <= 0 {
 		return Run{}, invalid("请检查执行端名称、任务版本和恢复次数")
 	}
 	var run Run
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -180,6 +196,9 @@ func (s *Store) Claim(ctx context.Context, projectID, actorID uuid.UUID, agent s
 	}
 	var result Claim
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockExecutorMember(tx, projectID, actorID); err != nil {
+			return err
+		}
 		var run Run
 		// Lock the task and its one pending attempt together. SKIP LOCKED lets
 		// concurrent workers claim different tasks without waiting on one another.
@@ -195,6 +214,9 @@ func (s *Store) Claim(ctx context.Context, projectID, actorID uuid.UUID, agent s
     LIMIT 1 FOR UPDATE OF t,r SKIP LOCKED`, projectID, actorID, agent).Scan(&run).Error
 		if err != nil {
 			return fmt.Errorf("领取项目 %s 任务: %w", projectID, err)
+		}
+		if err := recordContact(tx, projectID, actorID, agent); err != nil {
+			return err
 		}
 		if run.ID == uuid.Nil {
 			return nil
@@ -227,7 +249,7 @@ func (s *Store) Claim(ctx context.Context, projectID, actorID uuid.UUID, agent s
 		if err := runActivity(tx, run, &actorID, "run_started", run.Summary, "", statusPointer(TaskStatusReady), statusPointer(TaskStatusInProgress)); err != nil {
 			return err
 		}
-		detail, err := (&Store{db: tx}).GetTask(ctx, projectID, run.TaskID)
+		detail, err := s.withDB(tx).GetTask(ctx, projectID, run.TaskID)
 		if err != nil {
 			return err
 		}
@@ -278,6 +300,9 @@ func (r Run) active(now time.Time) error {
 func (s *Store) Renew(ctx context.Context, projectID, runID, actorID uuid.UUID, token string) (Run, error) {
 	var result Run
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockExecutorMember(tx, projectID, actorID); err != nil {
+			return err
+		}
 		r, err := lockRun(tx, projectID, runID)
 		if err != nil {
 			return err
@@ -295,6 +320,9 @@ func (s *Store) Renew(ctx context.Context, projectID, runID, actorID uuid.UUID, 
 		until := now.Add(LeaseDuration)
 		if err := tx.Model(&r).Update("lease_until", until).Error; err != nil {
 			return fmt.Errorf("续约执行 %s: %w", r.ID, err)
+		}
+		if err := recordContact(tx, projectID, actorID, r.Agent); err != nil {
+			return err
 		}
 		result = r
 		return nil

@@ -1,0 +1,72 @@
+.note,
+.contact,
+.list,
+.notice {
+  color: var(--subtle);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.list {
+  margin: 16px 0;
+}
+.rows {
+  margin-top: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.rows button {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 4px 14px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  padding: 10px;
+  text-align: left;
+  background: white;
+}
+.rows button[aria-pressed='true'] {
+  background: var(--blue-light);
+}
+.rows button:hover {
+  background: var(--wash);
+}
+.rows strong,
+.option strong {
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.note {
+  margin-top: 6px;
+}
+.contact,
+.notice {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.contact span[data-recent='true'] {
+  color: var(--green);
+}
+.contact span[data-recent='false'] {
+  color: var(--amber);
+}
+.notice {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.notice button {
+  background: none;
+  padding: 3px 0;
+  color: var(--blue-dark);
+  border: none;
+}
+.notice button:hover {
+  text-decoration: underline;
+}

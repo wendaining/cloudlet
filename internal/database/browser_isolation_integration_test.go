@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -209,10 +208,7 @@ func browserIsolationPage(t *testing.T, fixture, content string) (string, *atomi
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort(gateway.Hostname(), "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener, baseURL := listenBrowserFixture(t, gateway.Hostname())
 	var rejectedDownloads atomic.Int64
 	server := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie("cloudlet_fixture_login")
@@ -243,5 +239,5 @@ func browserIsolationPage(t *testing.T, fixture, content string) (string, *atomi
 	})}
 	go server.Serve(listener)
 	t.Cleanup(func() { server.Close() })
-	return "http://" + listener.Addr().String(), &rejectedDownloads
+	return baseURL, &rejectedDownloads
 }

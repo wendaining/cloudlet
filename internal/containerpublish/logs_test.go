@@ -83,6 +83,8 @@ func TestNormalizeLogRequestRejectsInvalidRanges(t *testing.T) {
 		request LogRequest
 	}{
 		{"until in future", LogRequest{Until: timePointer(now.Add(time.Second))}},
+		{"nanosecond in future", LogRequest{Until: timePointer(now.Add(time.Nanosecond))}},
+		{"zero end", LogRequest{Until: timePointer(time.Time{})}},
 		{"since after until", LogRequest{Since: timePointer(now), Until: timePointer(now.Add(-time.Minute))}},
 		{"window too wide", LogRequest{Since: timePointer(now.Add(-containers.MaxLogWindow - time.Second)), Until: timePointer(now)}},
 		{"zero tail", LogRequest{Tail: intPointer(0)}},
@@ -171,6 +173,8 @@ func TestNormalizeFollowLogRequestRejectsInvalidRanges(t *testing.T) {
 		request FollowLogRequest
 	}{
 		{"since in future", FollowLogRequest{Since: timePointer(now.Add(time.Second))}},
+		{"nanosecond in future", FollowLogRequest{Since: timePointer(now.Add(time.Nanosecond))}},
+		{"zero start", FollowLogRequest{Since: timePointer(time.Time{})}},
 		{"zero tail", FollowLogRequest{Tail: intPointer(0)}},
 		{"negative tail", FollowLogRequest{Tail: intPointer(-1)}},
 		{"tail too large", FollowLogRequest{Tail: intPointer(containers.MaxLogTail + 1)}},

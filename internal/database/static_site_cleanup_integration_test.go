@@ -128,7 +128,7 @@ func TestStaticSiteVersionCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.SwitchStaticSiteVersion(ctx, owner.ID, active.SiteID, interrupted.ID, publication.Revision); !errors.Is(err, gorm.ErrRecordNotFound) {
+	if _, _, err := store.SwitchStaticSiteVersion(ctx, owner.ID, active.SiteID, interrupted.ID, database.StaticSiteSwitch{ExpectedRevision: publication.Revision}); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("pending version can still be activated: %v", err)
 	}
 	if err := os.RemoveAll(filepath.Join(storage, "versions", interrupted.Directory)); err != nil {

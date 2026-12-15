@@ -22,14 +22,22 @@ const (
 )
 
 type Store struct {
-	db *gorm.DB
+	db       *gorm.DB
+	instance string
+	runtime  Runtime
 }
 
-func NewStore(db *gorm.DB) (*Store, error) {
+func NewStore(db *gorm.DB, instance string) (*Store, error) {
 	if db == nil {
 		return nil, errors.New("任务板存储需要 PostgreSQL 连接")
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, instance: instance}, nil
+}
+
+func (s *Store) withDB(db *gorm.DB) *Store {
+	copy := *s
+	copy.db = db
+	return &copy
 }
 
 func (s *Store) writeTransaction(ctx context.Context, fn func(*gorm.DB) error) error {

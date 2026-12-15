@@ -11,8 +11,43 @@ import (
 	"testing"
 	"time"
 
+	"github.com/moby/moby/client"
 	"github.com/wendaining/cloudlet/internal/containers"
 )
+
+// The daemon timestamps log frames. On macOS it runs in a separate VM, so
+// the client wall clock cannot bound the last frame read from a stream.
+func engineLogTime(t *testing.T, ctx context.Context, docker *client.Client) time.Time {
+	t.Helper()
+	result, err := docker.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		t.Fatalf("read Docker clock: %v", err)
+	}
+	now, err := time.Parse(time.RFC3339Nano, result.Info.SystemTime)
+	if err != nil {
+		t.Fatalf("Docker system time %q: %v", result.Info.SystemTime, err)
+	}
+	return now.UTC()
+}
+
+func TestAdapterEngineTime(t *testing.T) {
+	ctx := t.Context()
+	docker, adapter := readinessAdapter(t, ctx)
+	before := engineLogTime(t, ctx, docker)
+	observed, err := adapter.EngineTime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := engineLogTime(t, ctx, docker)
+	if observed.Before(before) || observed.After(after) || observed.Location() != time.UTC {
+		t.Fatalf("Docker clock = %v, want UTC between %v and %v", observed, before, after)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if got, err := adapter.EngineTime(canceled); !errors.Is(err, context.Canceled) || !got.IsZero() {
+		t.Fatalf("canceled Docker clock request = %v %v", got, err)
+	}
+}
 
 func TestAdapterLogs(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -33,9 +68,10 @@ func TestAdapterLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	now := engineLogTime(t, ctx, docker)
 	options := containers.LogOptions{
-		Since:    time.Now().Add(-time.Minute),
-		Until:    time.Now().Add(time.Minute),
+		Since:    now.Add(-time.Minute),
+		Until:    now.Add(time.Minute),
 		Tail:     100,
 		MaxBytes: containers.MaxLogBytes,
 	}
@@ -71,8 +107,8 @@ func TestAdapterLogs(t *testing.T) {
 	}
 
 	future := options
-	future.Since = time.Now().Add(time.Minute)
-	future.Until = time.Now().Add(2 * time.Minute)
+	future.Since = now.Add(time.Minute)
+	future.Until = now.Add(2 * time.Minute)
 	futureResult, err := adapter.Logs(ctx, ownership, created.ID, future)
 	if err != nil {
 		t.Fatal(err)
@@ -110,9 +146,10 @@ func TestAdapterLogsByteLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	now := engineLogTime(t, ctx, docker)
 	options := containers.LogOptions{
-		Since:    time.Now().Add(-time.Minute),
-		Until:    time.Now().Add(time.Minute),
+		Since:    now.Add(-time.Minute),
+		Until:    now.Add(time.Minute),
 		Tail:     100,
 		MaxBytes: 1024,
 	}
@@ -177,7 +214,7 @@ func TestAdapterFollowLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	since := time.Now().Add(-time.Minute)
+	since := engineLogTime(t, ctx, docker).Add(-time.Minute)
 	options := containers.FollowLogOptions{Since: since, Tail: 100}
 	other := ownership
 	other.Project = "project-other"
@@ -230,7 +267,7 @@ func TestAdapterFollowLogs(t *testing.T) {
 	// The replayed part of a followed stream must match the bounded snapshot
 	// of the same window, so both entry points keep Docker write order.
 	snapshot, err := adapter.Logs(ctx, ownership, created.ID, containers.LogOptions{
-		Since: since, Until: time.Now().UTC(), Tail: 100, MaxBytes: containers.MaxLogBytes,
+		Since: since, Until: engineLogTime(t, ctx, docker), Tail: 100, MaxBytes: containers.MaxLogBytes,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -240,8 +277,8 @@ func TestAdapterFollowLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer replay.Close()
-	if len(snapshot.Entries) == 0 {
-		t.Fatal("snapshot of the followed window is empty")
+	if len(snapshot.Entries) != len(markers) || snapshot.Truncated {
+		t.Fatalf("snapshot should contain all %d emitted records: %+v", len(markers), snapshot)
 	}
 	for index, want := range snapshot.Entries {
 		record, err := nextLogRecord(t, replay, 15*time.Second)

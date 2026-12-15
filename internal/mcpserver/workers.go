@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	openapitypes "github.com/oapi-codegen/runtime/types"
+	"github.com/wendaining/cloudlet/internal/apigen"
 	"github.com/wendaining/cloudlet/pkg/client"
 )
 
@@ -48,6 +49,13 @@ type workerScaleOutput struct {
 }
 
 func registerWorkerTools(server *mcp.Server, endpoint string) {
+	boardTool(server, endpoint, "stop_worker_deployment", "Stop this exact active or staged Worker deployment. Removes serving routes for an active version and preserves durable data.",
+		func(ctx context.Context, api *client.Client, in struct {
+			ProjectID    uuid.UUID `json:"project_id"`
+			DeploymentID uuid.UUID `json:"deployment_id"`
+		}) (apigen.Operation, error) {
+			return api.StopWorkerDeployment(ctx, in.ProjectID.String(), in.DeploymentID.String())
+		})
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "publish_worker", Description: "Publish a project's first Worker version using the caller's management session. Reuse the idempotency key to retry the same request.",
 	}, func(ctx context.Context, request *mcp.CallToolRequest, input workerPublicationInput) (*mcp.CallToolResult, workerPublicationOutput, error) {

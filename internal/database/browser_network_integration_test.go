@@ -100,6 +100,7 @@ func TestBrowserRunManagementNetworkIsolation(t *testing.T) {
 
 	for _, destination := range []struct{ name, address string }{
 		{"management bridge", managementAddress}, {"host loopback", hostOnlyAddress},
+		{"Docker host alias", "http://" + net.JoinHostPort("host.docker.internal", hostURL.Port()) + "/"},
 	} {
 		t.Run(destination.name, func(t *testing.T) {
 			created, err := api.CreateBrowserSessionWithResponse(ctx, owner.ID)

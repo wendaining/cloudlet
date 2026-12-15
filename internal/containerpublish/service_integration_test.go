@@ -42,6 +42,19 @@ import (
 	"github.com/wendaining/cloudlet/internal/staticdeploy"
 )
 
+func dockerClock(t *testing.T, ctx context.Context, docker *client.Client) time.Time {
+	t.Helper()
+	info, err := docker.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := time.Parse(time.RFC3339Nano, info.Info.SystemTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return now.UTC()
+}
+
 func TestContainerPublicationHTTP(t *testing.T) {
 	testContainerPublicationHTTP(t, "")
 }
@@ -696,6 +709,20 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	plainRequest.DataVolume = nil
 	_, plainData := request(owner, http.MethodPost, path, "plain-key", plainRequest, http.StatusCreated)
 	plain := decode(plainData)
+	if plain.Target == "" || plain.Target == created.Target || plain.Target == reader.Target || created.Target == reader.Target {
+		t.Fatalf("three services on port 8080 need distinct published endpoints: %q %q %q", created.Target, reader.Target, plain.Target)
+	}
+	collision := plainRequest
+	collision.Name = "duplicate-endpoint"
+	_, occupied := request(owner, http.MethodPost, path, "duplicate-endpoint", collision, http.StatusConflict)
+	if !strings.Contains(string(occupied), database.ErrRouteConflict.Error()) {
+		t.Fatalf("expected an explicit route conflict for %s: %s", collision.Hostname, occupied)
+	}
+	_, retained := request(viewer, http.MethodGet, itemPath(project.ID, plain.Id), "", nil, http.StatusOK)
+	if saved := decode(retained); saved.Target != plain.Target || saved.ActualState == nil || *saved.ActualState != "running" {
+		t.Fatalf("endpoint conflict disturbed the running service: %+v", saved)
+	}
+	t.Logf("distinct endpoints %s, %s, %s; duplicate hostname rejected with HTTP 409", created.Target, reader.Target, plain.Target)
 	noVolumeSource := valid
 	noVolumeSource.Name, noVolumeSource.Hostname = "no-volume-reader", "no-volume-reader.localhost"
 	noVolumeSource.DataVolume = &containerpublish.DataVolumeRequest{
@@ -879,13 +906,19 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	getPublicPath("/?tail=one")
 	getPublicPath("/?tail=two")
 
+	beforeSnapshot := dockerClock(t, ctx, docker)
 	_, defaultLogsBody := request(viewer, http.MethodGet, itemPath(project.ID, created.Id)+"/logs", "", nil, http.StatusOK)
+	afterSnapshot := dockerClock(t, ctx, docker)
 	var defaultLogs apigen.ContainerLogs
 	if err := json.Unmarshal(defaultLogsBody, &defaultLogs); err != nil {
 		t.Fatal(err)
 	}
 	if defaultLogs.Tail != 200 {
 		t.Fatalf("default logs tail = %d, want 200", defaultLogs.Tail)
+	}
+	if defaultLogs.Until.Before(beforeSnapshot) || defaultLogs.Until.After(afterSnapshot) ||
+		defaultLogs.Until.Sub(defaultLogs.Since) != containers.DefaultLogWindow {
+		t.Fatalf("snapshot window %s to %s, expected last %s ending between Docker times %s and %s", defaultLogs.Since, defaultLogs.Until, containers.DefaultLogWindow, beforeSnapshot, afterSnapshot)
 	}
 	logQuery := func(values url.Values) string {
 		return itemPath(project.ID, created.Id) + "/logs?" + values.Encode()
@@ -937,8 +970,7 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatalf("tail=2 returned older logs: %q", tailText)
 	}
 
-	time.Sleep(time.Second)
-	sinceWindow := time.Now().UTC()
+	sinceWindow := dockerClock(t, ctx, docker)
 	getPublicPath("/?since-marker")
 	sinceText := waitForAPILogs(logQuery(url.Values{
 		"since": {sinceWindow.Format(time.RFC3339Nano)},
@@ -948,8 +980,7 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatalf("since filter returned older logs: %q", sinceText)
 	}
 
-	untilWindow := time.Now().UTC()
-	time.Sleep(time.Second)
+	untilWindow := dockerClock(t, ctx, docker)
 	getPublicPath("/?until-marker")
 	waitForAPILogs(logQuery(url.Values{
 		"since": {untilWindow.Add(-time.Minute).Format(time.RFC3339Nano)},
@@ -961,8 +992,8 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		"tail":  {"100"},
 	}), "", nil, http.StatusOK)
 	untilText := logText(decodeLogs(untilBody))
-	if strings.Contains(untilText, "/?until-marker") {
-		t.Fatalf("until filter returned logs written after the cutoff: %q", untilText)
+	if !strings.Contains(untilText, "/?since-marker") || strings.Contains(untilText, "/?until-marker") {
+		t.Fatalf("until filter must keep the preceding request only: %q", untilText)
 	}
 
 	request(developer, http.MethodGet, logsPath, "", nil, http.StatusOK)
@@ -975,8 +1006,10 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatal(err)
 	}
 	request(outsider, http.MethodGet, itemPath(foreignLogsProject.ID, created.Id)+"/logs", "", nil, http.StatusNotFound)
-	logNow := time.Now().UTC()
+	logNow := dockerClock(t, ctx, docker)
 	invalidLogQueries := map[string]url.Values{
+		"zero end":          {"until": {time.Time{}.Format(time.RFC3339)}},
+		"zero start":        {"since": {time.Time{}.Format(time.RFC3339)}},
 		"zero tail":         {"tail": {"0"}},
 		"tail too large":    {"tail": {"1001"}},
 		"window too wide":   {"since": {logNow.Add(-2 * time.Hour).Format(time.RFC3339)}, "until": {logNow.Format(time.RFC3339)}},

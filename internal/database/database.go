@@ -256,17 +256,22 @@ func (s *Store) UpsertProjectMember(ctx context.Context, projectID, userID, role
 	if role != "developer" && role != "viewer" {
 		return fmt.Errorf("项目成员角色 %q 无效", role)
 	}
-	var existing ProjectMember
-	err := s.DB.WithContext(ctx).Where("project_id = ? AND user_id = ?", projectID, userID).First(&existing).Error
-	if err == nil && existing.Role == "owner" {
-		return fmt.Errorf("不能修改项目所有者")
-	}
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
-	}
-	member := ProjectMember{ProjectID: projectID, UserID: userID, Role: role}
-	return s.DB.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "project_id"}, {Name: "user_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"role"}),
-	}).Create(&member).Error
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		member := ProjectMember{ProjectID: projectID, UserID: userID, Role: role}
+		written := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "project_id"}, {Name: "user_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"role"}),
+			Where:     clause.Where{Exprs: []clause.Expression{clause.Neq{Column: clause.Column{Table: "project_members", Name: "role"}, Value: "owner"}}},
+		}).Create(&member)
+		if written.Error != nil {
+			return written.Error
+		}
+		if written.RowsAffected != 1 {
+			return ErrProjectOwner
+		}
+		if role == "viewer" {
+			return disableMemberReviews(tx, projectID, userID)
+		}
+		return nil
+	})
 }

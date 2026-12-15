@@ -2056,7 +2056,7 @@ paths:
           schema:
             type: string
             format: date-time
-          description: 日志截止时间，省略时使用当前时间。不能晚于当前时间或早于起始时间。
+          description: 日志截止时间，省略时使用 Docker Engine 当前时间。不能晚于该时间或早于起始时间。
         - name: tail
           in: query
           required: false
@@ -2123,7 +2123,7 @@ paths:
           schema:
             type: string
             format: date-time
-          description: 回放起始时间，省略时取当前时间之前 15 分钟。不能晚于当前时间；回放条数由 tail 限定，因此可以早于快照日志的 1 小时窗口。
+          description: 回放起始时间，省略时取 Docker Engine 当前时间之前 15 分钟。不能晚于该时间。回放条数由 tail 限定，可以早于快照日志的 1 小时窗口。
         - name: tail
           in: query
           required: false
@@ -2452,6 +2452,42 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/stop:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: deploymentID
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: stopWorkerDeployment
+      description: 所有者或开发者停止指定活动或就绪版本。保留历史及持久卷，重复请求返回同一操作。
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 已停止所有相关执行并确认容量释放
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Operation"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore:
     parameters:
       - name: projectID
@@ -2585,6 +2621,11 @@ paths:
             format: uuid
         - name: mine
           in: query
+          schema:
+            type: boolean
+        - name: trial
+          in: query
+          description: true 只列出对照评测任务，false 只列出普通任务。省略时包含两类任务。
           schema:
             type: boolean
         - name: unassigned
@@ -2829,6 +2870,85 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkTaskEvent'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/tasks/{taskID}/knowledge:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: taskID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: pinWorkKnowledge
+      description: 引用本项目知识条目的指定版本。普通任务最多五条，标题和正文共计最多 16000 个字符。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PinWorkKnowledgeRequest'
+      responses:
+        '201':
+          description: 已保存选定版本及其来源。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkKnowledgeReference'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/tasks/{taskID}/knowledge/{referenceID}:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: taskID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: referenceID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      operationId: unpinWorkKnowledge
+      description: 按引用编号移除任务使用的知识，不影响源条目。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: expected_version
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '204':
+          description: 已移除引用。
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -3156,6 +3276,185 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/activity:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: listWorkProjectActivity
+      description: 按登记顺序倒序读取当前项目的任务活动。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: before
+          in: query
+          description: 上一页的 next_before。
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: decisions_only
+          in: query
+          description: 只查看请求、评审和决策相关的活动。
+          schema: {type: boolean}
+      responses:
+        '200':
+          description: 按登记顺序倒序读取当前项目的任务活动。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkActivityFeed'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/inbox/updates:
+    get:
+      operationId: listWorkUpdates
+      description: 跨项目查看当前账号关注后的新活动，不包含逐条工具日志。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: before
+          in: query
+          description: 上一页的 next_before。
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: unread_only
+          in: query
+          description: 只查看尚未标记已读的更新。
+          schema: {type: boolean}
+      responses:
+        '200':
+          description: 跨项目查看当前账号关注后的新活动，不包含逐条工具日志。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkActivityFeed'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/inbox/history:
+    get:
+      operationId: listWorkInboxHistory
+      description: 按处理时间倒序读取发给自己或由自己处理的已答复和已撤回请求。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: before
+          in: query
+          description: 上一页的 next_before。
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: 按处理时间倒序读取发给自己或由自己处理的已答复和已撤回请求。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkRequestHistory'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/inbox/watches:
+    get:
+      operationId: listWorkWatches
+      description: 按关注时间倒序列出当前账号关注的任务和未读更新数。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: before
+          in: query
+          description: 上一页的 next_before。
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: 按关注时间倒序列出当前账号关注的任务和未读更新数。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkWatchPage'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/tasks/{taskID}/watch:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: taskID
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getWorkWatch
+      description: 读取当前账号对指定任务的关注状态。
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: 读取当前账号对指定任务的关注状态。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkTaskWatch'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: changeWorkWatch
+      description: 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeWorkWatchRequest'
+      responses:
+        '200':
+          description: 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkTaskWatch'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
@@ -3610,7 +3909,7 @@ paths:
           format: uuid
     get:
       operationId: listWorkRuns
-      description: 按时间倒序查看执行历史。
+      description: 按时间倒序查看执行历史和本页来源任务，可按分派人和未结束的执行筛选。
       security:
         - SessionCookie: []
       parameters:
@@ -3619,6 +3918,17 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: requested_by
+          in: query
+          description: 只返回指定账号分派的记录。
+          schema:
+            type: string
+            format: uuid
+        - name: active_only
+          in: query
+          description: 只返回排队和执行中的记录。
+          schema:
+            type: boolean
         - name: limit
           in: query
           schema:
@@ -3646,6 +3956,34 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
         "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/executors:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listWorkExecutors
+      description: 查询本人在本项目的执行端最近联系和当前队列。不会返回其他成员的执行端。
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 最近联系过或有未结束工作的执行端
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkExecutors"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
@@ -3819,6 +4157,491 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/checks:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listWorkChecks
+      description: 列出每项任务的最新验收，指定任务时返回该任务的验收历史。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: task_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: before
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: 列出每项任务的最新验收，指定任务时返回该任务的验收历史。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkChecks"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/tasks/{taskID}/checks:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: taskID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: checkWorkSite
+      description: 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckWorkSiteRequest"
+      responses:
+        "201":
+          description: 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkCheck"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/tasks/{taskID}/resources:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: taskID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: attachWorkResource
+      description: 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttachWorkResourceRequest"
+      responses:
+        "201":
+          description: 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkResource"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/task-resources:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listWorkResources
+      description: 读取任务资源、借用关系和回收结果。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: task_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 读取任务资源、借用关系和回收结果。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkResources"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/task-resources/{resourceID}/actions:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: resourceID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: manageWorkResource
+      description: 项目所有者借用、归还、移交、保留、核对或解除资源关联。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManageWorkResourceRequest"
+      responses:
+        "200":
+          description: 项目所有者借用、归还、移交、保留、核对或解除资源关联。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkResource"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/tasks/{taskID}/evaluations:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: taskID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: createWorkEvaluation
+      description: 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkEvaluationRequest"
+      responses:
+        "201":
+          description: 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkEvaluation"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: listWorkEvaluations
+      description: 查询来源任务的对照评测历史。
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 查询来源任务的对照评测历史。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkEvaluations"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/evaluations/{evaluationID}:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: evaluationID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getWorkEvaluation
+      description: 查询两次执行的输入、实际交付物和验收结果。
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 查询两次执行的输入、实际交付物和验收结果。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkEvaluation"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/evolutions:
+    get:
+      operationId: listEvolutionRuns
+      description: 列出项目的功能演化拆解任务。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: projectID
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 功能演化任务列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvolutionRunSummary'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createEvolutionRun
+      description: 创建功能演化拆解任务并克隆受控 Git 镜像。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: projectID
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEvolutionRunRequest'
+      responses:
+        '201':
+          description: 演化任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvolutionRunSummary'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/evolutions/{runID}:
+    get:
+      operationId: getEvolutionRun
+      description: 查询功能演化拆解任务的双轨图与验证证据详情。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: projectID
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runID
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 演化任务详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvolutionRunDetail'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteEvolutionRun
+      description: 删除功能演化拆解任务并清理镜像与临时工作区。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: projectID
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runID
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 演化任务已删除
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/evolutions/{runID}/graph:
+    put:
+      operationId: saveEvolutionGraph
+      description: 保存抽象阶段工作线、提交线及 1 对 N 映射关系。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: projectID
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runID
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveEvolutionGraphRequest'
+      responses:
+        '200':
+          description: 双轨演化图已保存
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvolutionRunDetail'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/evolutions/{runID}/actions:
+    post:
+      operationId: runEvolutionAction
+      description: 执行演化探查与隔离操作（history、checkout、inspect、verify、cleanup）。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: projectID
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runID
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvolutionActionRequest'
+      responses:
+        '200':
+          description: 操作执行结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvolutionActionResult'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   parameters:
     BrowserProjectID:
@@ -4416,6 +5239,11 @@ components:
           type: string
           format: date-time
           description: 最近一次从发布查询或切换响应取得的修订值。
+        expected_single_hostname:
+          type: string
+          minLength: 1
+          maxLength: 254
+          description: 指定后，站点必须只绑定这个域名。切换时域名不符或有其他别名会返回 409。
     StaticSiteActivePublication:
       type: object
       required: [ site_id, version_id, hostname, url, revision ]
@@ -5420,8 +6248,12 @@ components:
           description: Docker 报告的错误或容器状态。
     ProjectResources:
       type: object
-      required: [ project_id, workers, containers ]
+      required: [ project_id, observed_at, workers, containers ]
       properties:
+        observed_at:
+          type: string
+          format: date-time
+          description: 本次资源查询完成时间，来自管理服务。
         project_id:
           type: string
           format: uuid
@@ -5433,6 +6265,20 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ContainerResourceStatus"
+    WorkerReplicaStatus:
+      type: object
+      required: [ execution_id, generation, execution_state, actual_state ]
+      properties:
+        execution_id:
+          type: string
+          format: uuid
+        generation:
+          type: integer
+          format: int64
+        execution_state:
+          type: string
+        actual_state:
+          type: string
     WorkerResourceStatus:
       type: object
       required:
@@ -5441,6 +6287,9 @@ components:
         - name
         - hostname
         - latest_deployment_id
+        - desired_replicas
+        - running_replicas
+        - replicas
         - desired_state
         - execution_state
         - actual_state
@@ -5469,21 +6318,38 @@ components:
           type: string
           format: uuid
           description: 最近一次部署版本标识。
+        gateway_url:
+          type: string
+          format: uri
+          description: 活动版本的 Gateway 地址。未配置监听端口时省略。
+        desired_replicas:
+          type: integer
+          format: int64
+          description: 当前应提供服务的副本数。没有活动版本时为零。
+        running_replicas:
+          type: integer
+          format: int64
+          description: 当前版本实际处于 running 的 Docker 执行数。
+        replicas:
+          type: array
+          description: 当前版本中仍持有资源或有待启动的各次执行，按执行序号排列。
+          items:
+            $ref: "#/components/schemas/WorkerReplicaStatus"
         desired_state:
           type: string
-          description: Worker 目标状态，取值为 pending、ready、active 或 failed。
+          description: 当前活动版本或最近部署的状态，取值为 pending、ready、active、retired 或 failed。
         execution_state:
           type: string
-          description: 平台记录的执行状态，取值为 pending、running 或 stopped。
+          description: 平台记录的首次执行状态。各副本执行状态见 replicas。
         actual_state:
           type: string
-          description: 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。
+          description: 多个副本实际状态不同时为 mixed。其他情况返回观测到的 Docker 状态，没有执行时为 absent。
         failure:
           type: string
         operation_id:
           type: string
           format: uuid
-          description: 最近一次操作标识，取部署或激活中最新的一项。
+          description: 最近一次部署、激活、副本变更或停止操作的标识。
         operation_action:
           type: string
         operation_phase:
@@ -5537,6 +6403,10 @@ components:
           type: string
           format: uuid
           description: 当前活动执行标识；容器已停止或失败时省略。
+        gateway_url:
+          type: string
+          format: uri
+          description: 当前活动执行对外提供的 Gateway 路径。
         execution_id:
           type: string
           format: uuid
@@ -5875,6 +6745,7 @@ components:
       type: object
       required:
         - task
+        - knowledge
         - checklist
         - dependencies
         - requests
@@ -5882,6 +6753,20 @@ components:
         - available_actions
         - runs
       properties:
+        knowledge:
+          type: array
+          description: 当前任务明确引用的知识版本。评测任务始终为空。
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/WorkKnowledgeReference'
+        last_checkpoint:
+          $ref: '#/components/schemas/WorkTaskEvent'
+        evaluation_source_id:
+          type: string
+          format: uuid
+          description: 对照评测的来源任务。
+        check:
+          $ref: '#/components/schemas/WorkCheck'
         task:
           $ref: '#/components/schemas/WorkTask'
         checklist:
@@ -6140,13 +7025,109 @@ components:
           type: string
           minLength: 1
           maxLength: 4000
+    WorkTaskWatch:
+      type: object
+      required: [project_id, project_name, task_id, task_number, task_title, watching, unread_count]
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        project_name:
+          type: string
+        task_id:
+          type: string
+          format: uuid
+        task_number:
+          type: integer
+          format: int64
+        task_title:
+          type: string
+        watching:
+          type: boolean
+        subscribed_at:
+          type: string
+          format: date-time
+        unread_count:
+          type: integer
+          format: int64
+        latest_event_id:
+          type: integer
+          format: int64
+          description: 关注后最新一条更新的编号。尚无更新时省略。
+    ChangeWorkWatchRequest:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [watch, unwatch, read]
+        through_event_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 仅 read 操作需要，必须是当前关注的任务产生的有效更新。
+    WorkWatchPage:
+      type: object
+      required: [watches]
+      properties:
+        watches:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkTaskWatch'
+        next_before:
+          type: string
+          format: uuid
+    WorkRequestHistory:
+      type: object
+      required: [requests]
+      properties:
+        requests:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkInboxRequest'
+        next_before:
+          type: string
+          format: uuid
+    WorkActivityFeed:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkFeedItem'
+        next_before:
+          type: integer
+          format: int64
+    WorkFeedItem:
+      type: object
+      required: [event, project_name, task_number, task_title, unread]
+      properties:
+        event:
+          $ref: '#/components/schemas/WorkTaskEvent'
+        project_name:
+          type: string
+        task_number:
+          type: integer
+          format: int64
+        task_title:
+          type: string
+        unread:
+          type: boolean
+          description: 在个人更新列表中表示尚未读过的活动。项目活动不包含个人已读状态。
     WorkInbox:
       type: object
       required:
+        - unread_updates
         - tasks
         - requests
         - goals
       properties:
+        unread_updates:
+          type: integer
+          format: int64
+          description: 当前账号关注后的未读活动总数。
         tasks:
           type: array
           items:
@@ -6182,6 +7163,22 @@ components:
           $ref: '#/components/schemas/WorkTaskStatus'
         requester_email:
           type: string
+    ReviewPlan:
+      type: object
+      additionalProperties: false
+      required: [agent, minutes]
+      properties:
+        agent:
+          type: string
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$'
+        minutes:
+          type: integer
+          minimum: 1
+          maximum: 525600
+        next_at:
+          type: string
+          format: date-time
+          description: 首次执行时间。省略时立即开始，此后按原计划计算下一次时间。
     WorkGoal:
       type: object
       required:
@@ -6198,7 +7195,15 @@ components:
         - updated_at
         - task_count
         - completed_task_count
+        - review_count
       properties:
+        review_plan:
+          $ref: '#/components/schemas/ReviewPlan'
+        review_count:
+          type: integer
+        review_last_task_id:
+          type: string
+          format: uuid
         id:
           type: string
           format: uuid
@@ -6277,7 +7282,14 @@ components:
         - goal
         - tasks
         - reviews
+        - review_task_ids
       properties:
+        review_task_ids:
+          type: array
+          description: 按复查轮次排列的任务编号。每一轮与目标的关联都需要保留。
+          items:
+            type: string
+            format: uuid
         goal:
           $ref: '#/components/schemas/WorkGoal'
         tasks:
@@ -6322,6 +7334,10 @@ components:
       required:
         - expected_version
       properties:
+        review_plan:
+          $ref: '#/components/schemas/ReviewPlan'
+        stop_reviews:
+          type: boolean
         expected_version:
           type: integer
           minimum: 1
@@ -6376,6 +7392,49 @@ components:
         next_action:
           type: string
           maxLength: 4000
+    PinWorkKnowledgeRequest:
+      type: object
+      additionalProperties: false
+      required: [ entry_id, entry_version, expected_version ]
+      properties:
+        entry_id:
+          type: string
+          format: uuid
+        entry_version:
+          type: integer
+          minimum: 1
+          description: 已查看并确认的知识版本。
+        expected_version:
+          type: integer
+          minimum: 1
+          description: 当前任务版本。
+    WorkKnowledgeReference:
+      type: object
+      required: [ id, entry_id, entry_version, title, body, created_by, created_at ]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 本次引用的唯一编号。
+        entry_id:
+          type: string
+          format: uuid
+        entry_version:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+        body:
+          type: string
+        source_task_id:
+          type: string
+          format: uuid
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
     WorkKnowledgeEntry:
       type: object
       required:
@@ -6562,12 +7621,54 @@ components:
         lease_until:
           type: string
           format: date-time
+    WorkExecutors:
+      type: object
+      required: [executors]
+      properties:
+        executors:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkExecutor"
+    WorkExecutor:
+      type: object
+      required: [agent, recent, queued, running]
+      properties:
+        agent:
+          type: string
+        recent:
+          type: boolean
+          description: 是否在最近一个租约周期内轮询或续约过。
+        queued:
+          type: integer
+        running:
+          type: integer
+        last_seen_at:
+          type: string
+          format: date-time
+    WorkTaskSource:
+      type: object
+      additionalProperties: false
+      required: [number, title]
+      properties:
+        number:
+          type: integer
+          format: int64
+        title:
+          type: string
+    WorkTaskSources:
+      type: object
+      description: 按任务 UUID 索引本页涉及的来源任务，包含当前标题和项目内编号。
+      additionalProperties:
+        $ref: "#/components/schemas/WorkTaskSource"
     WorkRuns:
       type: object
       additionalProperties: false
       required:
         - runs
+        - sources
       properties:
+        sources:
+          $ref: "#/components/schemas/WorkTaskSources"
         runs:
           type: array
           items:
@@ -6649,6 +7750,13 @@ components:
         - exit_code
         - sha256
       properties:
+        initial_digest:
+          type: string
+          description: 对照执行起始页面的 SHA-256。
+        output_resource_id:
+          type: string
+          format: uuid
+          description: 对照任务登记的独立交付文件。
         name:
           type: string
           minLength: 1
@@ -6710,6 +7818,592 @@ components:
           type: string
           minLength: 1
           maxLength: 2000
+    CheckWorkSiteRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expected_version
+        - site_name
+        - expected_text
+      properties:
+        run_id:
+          type: string
+          format: uuid
+          description: 运行中由执行端提供，与 lease_token 同时提交。
+        lease_token:
+          type: string
+          minLength: 32
+          maxLength: 128
+          writeOnly: true
+          description: 仅供本轮执行端复验使用，不保存到验收记录。
+        expected_version:
+          type: integer
+        site_name:
+          type: string
+          minLength: 1
+          maxLength: 63
+        expected_text:
+          type: string
+          minLength: 1
+          maxLength: 500
+    WorkCheck:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - project_id
+        - task_id
+        - actor_id
+        - site_id
+        - site_name
+        - version_id
+        - artifact_digest
+        - host
+        - revision
+        - instance
+        - schema_version
+        - verifier
+        - requirement_digest
+        - expected_text
+        - status_code
+        - response_digest
+        - passed
+        - changes
+        - checked_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        actor_id:
+          type: string
+          format: uuid
+        site_id:
+          type: string
+          format: uuid
+        site_name:
+          type: string
+        version_id:
+          type: string
+          format: uuid
+        artifact_digest:
+          type: string
+        host:
+          type: string
+        revision:
+          type: string
+          format: date-time
+        instance:
+          type: string
+        schema_version:
+          type: integer
+          format: int64
+        verifier:
+          type: string
+        requirement_digest:
+          type: string
+        expected_text:
+          type: string
+        status_code:
+          type: integer
+        response_digest:
+          type: string
+        passed:
+          type: boolean
+        changes:
+          type: array
+          items:
+            type: string
+        checked_at:
+          type: string
+          format: date-time
+    WorkChecks:
+      type: object
+      additionalProperties: false
+      required:
+        - checks
+        - sources
+      properties:
+        sources:
+          $ref: "#/components/schemas/WorkTaskSources"
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkCheck"
+        next_before:
+          type: string
+          format: uuid
+    WorkResourceKind:
+      type: string
+      enum:
+        - container
+        - browser
+        - postgres
+        - file
+      x-enum-varnames:
+        - ResourceKindContainer
+        - ResourceKindBrowser
+        - ResourceKindPostgres
+        - ResourceKindFile
+    WorkResourceAction:
+      type: string
+      enum:
+        - borrow
+        - return
+        - transfer
+        - retain
+        - release
+        - inspect
+      x-enum-varnames:
+        - ResourceActionBorrow
+        - ResourceActionReturn
+        - ResourceActionTransfer
+        - ResourceActionRetain
+        - ResourceActionRelease
+        - ResourceActionInspect
+    WorkResourceLoan:
+      type: object
+      additionalProperties: false
+      required:
+        - task_id
+        - reason
+        - created_at
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    WorkResource:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - project_id
+        - source_task_id
+        - owner_task_id
+        - actor_id
+        - kind
+        - reference
+        - identity
+        - label
+        - reason
+        - temporary
+        - state
+        - observed
+        - loans
+        - created_at
+        - updated_at
+        - version
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        source_task_id:
+          type: string
+          format: uuid
+        owner_task_id:
+          type: string
+          format: uuid
+        actor_id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/WorkResourceKind"
+        reference:
+          type: string
+        identity:
+          type: string
+        label:
+          type: string
+        reason:
+          type: string
+        temporary:
+          type: boolean
+        state:
+          type: string
+        observed:
+          type: string
+        loans:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkResourceLoan"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+    WorkResources:
+      type: object
+      additionalProperties: false
+      required:
+        - resources
+      properties:
+        resources:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkResource"
+    AttachWorkResourceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - reference
+        - reason
+      properties:
+        kind:
+          $ref: "#/components/schemas/WorkResourceKind"
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 200
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        temporary:
+          type: boolean
+    ManageWorkResourceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - action
+        - reason
+        - expected_version
+      properties:
+        action:
+          $ref: "#/components/schemas/WorkResourceAction"
+        task_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        expected_version:
+          type: integer
+    CreateWorkEvaluationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - correction_event_id
+        - resource_id
+        - instruction
+        - expected_text
+      properties:
+        correction_event_id:
+          type: integer
+          format: int64
+        resource_id:
+          type: string
+          format: uuid
+        instruction:
+          type: string
+          minLength: 1
+          maxLength: 8000
+        expected_text:
+          type: string
+          minLength: 1
+          maxLength: 500
+    WorkEvaluation:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - project_id
+        - task_id
+        - created_by
+        - created_at
+        - correction_event_id
+        - resource_id
+        - instruction
+        - expected_text
+        - correction
+        - site_name
+        - version_id
+        - initial_digest
+        - archive_digest
+        - trials
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        correction_event_id:
+          type: integer
+          format: int64
+        resource_id:
+          type: string
+          format: uuid
+        instruction:
+          type: string
+          minLength: 1
+          maxLength: 8000
+        expected_text:
+          type: string
+          minLength: 1
+          maxLength: 500
+        correction:
+          type: string
+        site_name:
+          type: string
+        version_id:
+          type: string
+          format: uuid
+        initial_digest:
+          type: string
+        archive_digest:
+          type: string
+        trials:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkTrial"
+    WorkTrial:
+      type: object
+      additionalProperties: false
+      required:
+        - task_id
+        - variant
+        - agent
+        - state
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        variant:
+          type: string
+        agent:
+          type: string
+        run_id:
+          type: string
+          format: uuid
+        output_resource_id:
+          type: string
+          format: uuid
+        output_version_id:
+          type: string
+          format: uuid
+        output_site:
+          type: string
+        output_digest:
+          type: string
+        passed:
+          type: boolean
+        evaluated_at:
+          type: string
+          format: date-time
+        state:
+          type: string
+    WorkEvaluations:
+      type: object
+      additionalProperties: false
+      required:
+        - evaluations
+      properties:
+        evaluations:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkEvaluation"
+    EvolutionDiffFile:
+      type: object
+      required: [ path, insertions, deletions ]
+      properties:
+        path: { type: string }
+        insertions: { type: integer }
+        deletions: { type: integer }
+    EvolutionRunSummary:
+      type: object
+      required: [ id, project_id, title, repo_url, feature_query, default_verify_command, source, status, summary, mirror_ready, stage_count, commit_count, active_checkout_count, created_by, created_at, updated_at ]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        title: { type: string }
+        repo_url: { type: string }
+        feature_query: { type: string }
+        default_verify_command: { type: array, items: { type: string } }
+        source: { type: string, description: "web | mcp | api" }
+        status: { type: string, description: "pending | in_progress | ready | failed" }
+        summary: { type: string }
+        mirror_ready: { type: boolean }
+        stage_count: { type: integer }
+        commit_count: { type: integer }
+        active_checkout_count: { type: integer }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    EvolutionStage:
+      type: object
+      required: [ id, project_id, run_id, stage_key, ordinal, title, summary, goal ]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        run_id: { type: string, format: uuid }
+        stage_key: { type: string }
+        ordinal: { type: integer }
+        title: { type: string }
+        summary: { type: string }
+        goal: { type: string }
+    EvolutionVerification:
+      type: object
+      required: [ id, project_id, run_id, commit_sha, command, status, exit_code, duration_ms, output, truncated, created_at ]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        run_id: { type: string, format: uuid }
+        commit_sha: { type: string }
+        command: { type: array, items: { type: string } }
+        status: { type: string, description: "passed | failed | timed_out" }
+        exit_code: { type: integer }
+        duration_ms: { type: integer, format: int64 }
+        output: { type: string }
+        truncated: { type: boolean }
+        created_at: { type: string, format: date-time }
+    EvolutionCommit:
+      type: object
+      required: [ id, project_id, run_id, ordinal, commit_sha, short_sha, stage_key, role, subject, author, change_summary, files_changed, insertions, deletions, diff_files ]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        run_id: { type: string, format: uuid }
+        ordinal: { type: integer }
+        commit_sha: { type: string }
+        short_sha: { type: string }
+        stage_key: { type: string }
+        role: { type: string, description: "minimal_intro | evolution | current" }
+        subject: { type: string }
+        author: { type: string }
+        committed_at: { type: string, format: date-time }
+        change_summary: { type: string }
+        files_changed: { type: integer }
+        insertions: { type: integer }
+        deletions: { type: integer }
+        diff_files: { type: array, items: { $ref: '#/components/schemas/EvolutionDiffFile' } }
+        latest_verification: { $ref: '#/components/schemas/EvolutionVerification' }
+    EvolutionCheckout:
+      type: object
+      required: [ id, project_id, run_id, commit_sha, short_sha, state, created_at ]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        run_id: { type: string, format: uuid }
+        commit_sha: { type: string }
+        short_sha: { type: string }
+        state: { type: string, description: "active | cleaned" }
+        created_at: { type: string, format: date-time }
+        cleaned_at: { type: string, format: date-time }
+    EvolutionRunDetail:
+      type: object
+      required: [ run, stages, commits, checkouts, verifications ]
+      properties:
+        run: { $ref: '#/components/schemas/EvolutionRunSummary' }
+        stages: { type: array, items: { $ref: '#/components/schemas/EvolutionStage' } }
+        commits: { type: array, items: { $ref: '#/components/schemas/EvolutionCommit' } }
+        checkouts: { type: array, items: { $ref: '#/components/schemas/EvolutionCheckout' } }
+        verifications: { type: array, items: { $ref: '#/components/schemas/EvolutionVerification' } }
+    EvolutionHistoryEntry:
+      type: object
+      required: [ commit_sha, short_sha, subject, author, committed_at, files_changed, insertions, deletions ]
+      properties:
+        commit_sha: { type: string }
+        short_sha: { type: string }
+        subject: { type: string }
+        author: { type: string }
+        committed_at: { type: string, format: date-time }
+        files_changed: { type: integer }
+        insertions: { type: integer }
+        deletions: { type: integer }
+    EvolutionInspectResult:
+      type: object
+      required: [ commit_sha, mode, truncated ]
+      properties:
+        commit_sha: { type: string }
+        mode: { type: string, description: "tree | file | diff" }
+        path: { type: string }
+        base_sha: { type: string }
+        files: { type: array, items: { type: string } }
+        content: { type: string }
+        truncated: { type: boolean }
+    CreateEvolutionRunRequest:
+      type: object
+      required: [ title, repo_url ]
+      properties:
+        title: { type: string }
+        repo_url: { type: string }
+        feature_query: { type: string }
+        default_verify_command: { type: array, items: { type: string } }
+        source: { type: string, description: "web | mcp | api" }
+    EvolutionStageInput:
+      type: object
+      required: [ stage_key, title ]
+      properties:
+        stage_key: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        goal: { type: string }
+    EvolutionCommitInput:
+      type: object
+      required: [ commit_ref, stage_key, role ]
+      properties:
+        commit_ref: { type: string }
+        stage_key: { type: string }
+        role: { type: string, description: "minimal_intro | evolution | current" }
+        change_summary: { type: string }
+    SaveEvolutionGraphRequest:
+      type: object
+      required: [ stages, commits ]
+      properties:
+        summary: { type: string }
+        status: { type: string, description: "in_progress | ready | failed" }
+        stages: { type: array, items: { $ref: '#/components/schemas/EvolutionStageInput' } }
+        commits: { type: array, items: { $ref: '#/components/schemas/EvolutionCommitInput' } }
+    EvolutionActionRequest:
+      type: object
+      required: [ action ]
+      properties:
+        action: { type: string, description: "history | checkout | inspect | verify | cleanup" }
+        query: { type: string }
+        path_filter: { type: string }
+        max_count: { type: integer }
+        commit_ref: { type: string }
+        path: { type: string }
+        base_ref: { type: string }
+        command: { type: array, items: { type: string } }
+        timeout_seconds: { type: integer }
+    EvolutionActionResult:
+      type: object
+      required: [ action ]
+      properties:
+        action: { type: string }
+        history: { type: array, items: { $ref: '#/components/schemas/EvolutionHistoryEntry' } }
+        checkout: { $ref: '#/components/schemas/EvolutionCheckout' }
+        inspect: { $ref: '#/components/schemas/EvolutionInspectResult' }
+        verification: { $ref: '#/components/schemas/EvolutionVerification' }
+        cleaned_count: { type: integer }
   responses:
     StaticSiteVersion:
       description: 不可变静态站点版本

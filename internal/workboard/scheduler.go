@@ -13,7 +13,7 @@ import (
 // Reconcile uses PostgreSQL time and locks, so a restart or another controller
 // cannot wake a task twice. A batch limits time spent holding row locks.
 func (s *Store) Reconcile(ctx context.Context) error {
-	return s.writeTransaction(ctx, func(tx *gorm.DB) error {
+	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
 		now, err := databaseTime(tx)
 		if err != nil {
 			return err
@@ -35,10 +35,11 @@ func (s *Store) Reconcile(ctx context.Context) error {
 			if err := finishRun(tx, run, RunInterrupted, summary, now); err != nil {
 				return err
 			}
-			if err := returnTask(tx, run, now); err != nil {
+			status, err := returnTask(tx, run, now, summary)
+			if err != nil {
 				return err
 			}
-			if err := runActivity(tx, run, nil, "run_interrupted", summary, "", statusPointer(TaskStatusInProgress), statusPointer(TaskStatusReady)); err != nil {
+			if err := runActivity(tx, run, nil, "run_interrupted", summary, "", statusPointer(TaskStatusInProgress), statusPointer(status)); err != nil {
 				return err
 			}
 			if run.RetriesLeft > 0 {
@@ -67,8 +68,15 @@ func (s *Store) Reconcile(ctx context.Context) error {
 				return fmt.Errorf("记录到期任务 %s: %w", task.ID, err)
 			}
 		}
-		return nil
+		if err := tx.Exec("DELETE FROM work_agent_contacts WHERE last_seen_at <= ?", now.Add(-24*time.Hour)).Error; err != nil {
+			return fmt.Errorf("清理执行端联系记录: %w", err)
+		}
+		return s.issueReviews(ctx, tx, now)
 	})
+	if err != nil {
+		return err
+	}
+	return s.collectResources(ctx)
 }
 
 func (s *Store) RunScheduler(ctx context.Context) error {

@@ -24,6 +24,9 @@ func newTasksCommand() *cobra.Command {
 	_ = tasks.MarkPersistentFlagRequired("project")
 
 	tasks.AddCommand(
+		newTaskKnowledgeCommand(&endpoint, &cookie, &project),
+		newTaskResourcesCommand(&endpoint, &cookie, &project),
+		newSiteCheckCommand(&endpoint, &cookie, &project),
 		newTasksListCommand(&endpoint, &cookie, &output, &project),
 		newTasksGetCommand(&endpoint, &cookie, &output, &project),
 		newTasksCreateCommand(&endpoint, &cookie, &output, &project),
@@ -39,9 +42,41 @@ func newTasksCommand() *cobra.Command {
 	return tasks
 }
 
+func newSiteCheckCommand(endpoint, cookie, project *string) *cobra.Command {
+	var input apigen.CheckWorkSiteRequest
+	check := &cobra.Command{Use: "check-site <task-id>", Short: "Verify the published home page and save its version and response digest", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			api, err := projectClient(*endpoint, *cookie)
+			if err != nil {
+				return err
+			}
+			check, err := api.CheckWorkSite(cmd.Context(), *project, args[0], input)
+			if err != nil {
+				return err
+			}
+			if err := json.NewEncoder(cmd.OutOrStdout()).Encode(check); err != nil {
+				return err
+			}
+			if !check.Passed {
+				return fmt.Errorf("site %s did not meet its acceptance criteria (HTTP %d)", check.SiteName, check.StatusCode)
+			}
+			return nil
+		},
+	}
+	check.Flags().StringVar(&input.SiteName, "site", "", "published site name")
+	check.Flags().StringVar(&input.ExpectedText, "contains", "", "expected home page text")
+	check.Flags().IntVar(&input.ExpectedVersion, "expected-version", 0, "task version read by the caller")
+	for _, name := range []string{"site", "contains", "expected-version"} {
+		if err := check.MarkFlagRequired(name); err != nil {
+			panic(err)
+		}
+	}
+	return check
+}
+
 func newTasksListCommand(endpoint, cookie, output, project *string) *cobra.Command {
 	var status, priority, owner, tag, query string
-	var mine, unassigned bool
+	var mine, unassigned, trial bool
 	var before int64
 	var limit int
 	command := &cobra.Command{
@@ -54,6 +89,9 @@ func newTasksListCommand(endpoint, cookie, output, project *string) *cobra.Comma
 			params := &apigen.ListWorkTasksParams{
 				Tag: optionalString(tag), Q: optionalString(query), Mine: optionalBool(mine),
 				Unassigned: optionalBool(unassigned), Limit: optionalInt(limit),
+			}
+			if cmd.Flags().Changed("trial") {
+				params.Trial = &trial
 			}
 			if status != "" {
 				value := apigen.WorkTaskStatus(status)
@@ -90,6 +128,7 @@ func newTasksListCommand(endpoint, cookie, output, project *string) *cobra.Comma
 	command.Flags().StringVar(&priority, "priority", "", "priority: high, normal or low")
 	command.Flags().StringVar(&owner, "owner", "", "owner user ID")
 	command.Flags().BoolVar(&mine, "mine", false, "only tasks assigned to the current account")
+	command.Flags().BoolVar(&trial, "trial", false, "show only evaluation trials (use --trial=false for ordinary tasks)")
 	command.Flags().BoolVar(&unassigned, "unassigned", false, "only unassigned tasks")
 	command.Flags().StringVar(&tag, "tag", "", "required tag")
 	command.Flags().StringVar(&query, "query", "", "search title, description, next step and outcome")
@@ -594,6 +633,16 @@ func writeWorkTaskDetail(w io.Writer, detail apigen.WorkTaskDetail, format strin
 		}
 		if _, err := fmt.Fprintf(w, "ACTIONS\t%s\n", strings.Join(actions, ", ")); err != nil {
 			return err
+		}
+	}
+	if len(detail.Knowledge) > 0 {
+		if _, err := fmt.Fprintln(w, "\nKNOWLEDGE"); err != nil {
+			return err
+		}
+		for _, ref := range detail.Knowledge {
+			if _, err := fmt.Fprintf(w, "%s\tv%d\t%s\n", ref.Id, ref.EntryVersion, ref.Title); err != nil {
+				return err
+			}
 		}
 	}
 	if len(detail.Checklist) > 0 {

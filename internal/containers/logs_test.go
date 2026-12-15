@@ -13,6 +13,19 @@ import (
 	"unicode/utf8"
 )
 
+func TestParseEngineTime(t *testing.T) {
+	when, err := parseEngineTime("2026-12-15T20:30:10.987654321+08:00")
+	want := time.Date(2026, 12, 15, 12, 30, 10, 987654321, time.UTC)
+	if err != nil || !when.Equal(want) || when.Location() != time.UTC {
+		t.Fatalf("Docker clock = %v (%v), want %v UTC", when, err, want)
+	}
+	for _, value := range []string{"", "2026-12-15", "0001-01-01T00:00:00Z", "invalid"} {
+		if got, err := parseEngineTime(value); err == nil || !got.IsZero() {
+			t.Fatalf("invalid Docker clock %q accepted as %v", value, got)
+		}
+	}
+}
+
 func validLogOptions() LogOptions {
 	return LogOptions{
 		Since:    time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC),

@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -179,12 +180,21 @@ func (h *handler) GetWorkerDeployment(c *gin.Context, projectID, deploymentID st
 }
 
 func (h *handler) ActivateWorkerDeployment(c *gin.Context, projectID, deploymentID string) {
+	h.changeWorkerDeployment(c, projectID, deploymentID, "激活", (*workerpublish.Service).Activate)
+}
+
+func (h *handler) StopWorkerDeployment(c *gin.Context, projectID, deploymentID string) {
+	h.changeWorkerDeployment(c, projectID, deploymentID, "停止", (*workerpublish.Service).Stop)
+}
+
+func (h *handler) changeWorkerDeployment(c *gin.Context, projectID, deploymentID, action string,
+	change func(*workerpublish.Service, context.Context, uuid.UUID, uuid.UUID) (operations.Operation, error)) {
 	_, normalizedID, membership, ok := h.projectAccess(c, projectID)
 	if !ok {
 		return
 	}
 	if membership.Role != "owner" && membership.Role != "developer" {
-		c.JSON(http.StatusForbidden, apigen.Error{Message: "只有项目所有者和开发者可以激活 Worker 版本"})
+		c.JSON(http.StatusForbidden, apigen.Error{Message: "只有项目所有者和开发者可以" + action + " Worker 版本"})
 		return
 	}
 	if h.workers == nil {
@@ -196,11 +206,12 @@ func (h *handler) ActivateWorkerDeployment(c *gin.Context, projectID, deployment
 		c.JSON(http.StatusNotFound, apigen.Error{Message: "Worker 版本不存在"})
 		return
 	}
-	op, err := h.workers.Activate(c.Request.Context(), uuid.MustParse(normalizedID), id)
+	op, err := change(h.workers, c.Request.Context(), uuid.MustParse(normalizedID), id)
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		c.JSON(http.StatusNotFound, apigen.Error{Message: "Worker 版本不存在"})
-	case errors.Is(err, database.ErrWorkerDeploymentNotReady), errors.Is(err, database.ErrRouteConflict):
+	case errors.Is(err, database.ErrWorkerDeploymentNotReady), errors.Is(err, database.ErrRouteConflict),
+		errors.Is(err, database.ErrWorkerStopConflict), errors.Is(err, database.ErrWorkerInUse):
 		c.JSON(http.StatusConflict, apigen.Error{Message: err.Error()})
 	case errors.Is(err, workerpublish.ErrRuntimeNotReady):
 		c.JSON(http.StatusUnprocessableEntity, apigen.Error{Message: err.Error()})

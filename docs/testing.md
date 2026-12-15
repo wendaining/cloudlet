@@ -340,7 +340,7 @@ Node 测试验证不同调用目录的产物字节一致，配置外入口在写
 
 ## Browser Run 验证
 
-Docker Desktop 的网桥地址可能位于独立虚拟机内。在 WSL 运行数据库包的 Browser Run 测试时，可设置 `CLOUDLET_BROWSER_TEST_HOST=host.docker.internal`，让 Chromium 通过 Docker Desktop 的主机名访问本次启动的测试页面。
+Browser Run 测试使用容器可以访问的本机 IPv4 地址。Linux 默认选择 Docker 网桥地址，macOS 选择一个本机非回环 IPv4 地址。WSL 或具有多个网络接口的开发机可以通过 `CLOUDLET_BROWSER_TEST_HOST` 指定监听的本机 IPv4 地址。临时测试页只应在受信任的开发网络运行。测试同时检查公开页可达，管理网桥、宿主回环和 Docker 宿主别名不可达。
 
 在 Node.js 24 和本机 Linux Docker Engine 下执行：
 
@@ -352,6 +352,8 @@ npm --prefix runtimes/browser run test:integration
 ```
 
 集成测试自行构建镜像，启动非 root Chromium 容器，并使用测试进程提供的真实 HTTP 页面验证导航地址和标题。测试解码截图并检查 1280 × 720 的尺寸与页面像素，也覆盖无效凭据、没有可截图页面和超出 2 MiB 上限的结果。测试让 Chromium 等待未响应的页面或字体，分别验证导航和截图返回 504 并退出，并检查收到 SIGTERM 后正常退出。期限用例验证 RFC 3339 时间边界、纳秒格式下容器自行退出以及 Chromium 启动失败时保留实际错误。容器通过 `host-gateway` 访问测试页面，内部接口只发布至主机回环地址。Docker 主机需支持 Chromium sandbox 使用的用户命名空间。
+
+运行 `go test -race -count=1 -tags=integration -run '^TestBrowserSessionCleanupHTTP$' -v ./internal/database` 核对管理 API 的会话回收。测试先打开页面，再在测试容器内终止 Chromium 主进程。Playwright 断开连接后运行时以退出码 1 终止，Docker 自动移除容器。会话到期前，目标仍为 `ready`，实际状态为 `failed`，再次导航返回 HTTP 409。关闭会话后核对项目和宿主机配额均已释放。
 
 ## 容器执行适配器验收
 
@@ -458,8 +460,65 @@ go test -race -count=1 -tags=integration -run '^TestBrowserCookieAndDownloadIsol
 ```sh
 go test -race -count=1 ./internal/workboard ./cmd/cloudlet ./internal/mcpserver
 go test -race -count=1 -tags=integration -run '^TestWork(board|Review|Run)' ./internal/controlplane
+go test -race -count=1 -tags=integration -run '^Test(Executor|PersonalExecutorContact|ProjectRunSources|ReviewOwnerAccessChange)' ./internal/controlplane
+go test -race -count=1 -tags=integration -run '^Test(TaskKnowledge|WorkEvaluation)' ./internal/controlplane ./internal/database
 ```
 
 测试创建独立 PostgreSQL 数据库并执行迁移。通过实际管理服务验证并发编号、项目隔离、依赖环、检查项、评审送达、人工等待、标签、目标进度和归档。客户端测试编译 CLI 并连接真实 MCP 服务，跨两个账号核对同一任务的决策结果。
 
+TestTaskKnowledgeReferences 和 TestTaskKnowledgeClients 检查项目权限、陈旧版本、归档、执行期间的更改限制、移除后的领取结果和 CLI 与 MCP 的互通。TestTaskKnowledgeConcurrentWriters 验证所有者与开发者同时提交同一版本时只接受一次写入。TestWorkEvaluation 验证来源任务引用的知识不会进入任一评测组。
+
 TestWorkRunHandoff 使用真实的 45 秒租约，两个客户端竞争一项任务，两个调度器核对失联状态。检查接手次数、旧凭据、重复提交、人工答复和验收记录。TestWorkRunWakeCancel 检查到期恢复和取消执行。TestWorkRunEvidence 使用实际进程的退出码和输出摘要检查验收失败后的任务状态。
+
+TestPersonalExecutorContact 通过真实的领取与续约请求核对联系时间、排队数量与执行数量。停止联系并等待 45 秒后，服务保留最近联系的时间，标记为超时。TestExecutorClients 与 TestProjectRunSources 核对 CLI、MCP 和管理 API 的结果，检查分派人筛选、来源任务和不同账号之间的可见范围。
+
+## 本地 Codex 执行端
+
+用 `go test -race ./internal/agent ./pkg/client` 检查真实进程退出、摘要、超时、工作目录独占和连接地址。已登录 Codex 的本机可以运行下列测试，会调用真实模型。
+
+```sh
+go test -v -count=1 -tags=integration,codex -run '^TestCodexExecution$' ./internal/controlplane
+go test -race -v -count=1 -tags=integration,codex -run '^TestCodexWatchQueue$' ./internal/controlplane
+go test -race -v -count=1 -tags=integration,codex -run '^TestCodexPinnedKnowledge$' ./internal/controlplane
+```
+
+测试创建独立的 Git 仓库与 PostgreSQL 项目。第一次执行请求用户选择版本文件名，检查答复前工作目录干净。提交答复后，第二个 CLI 进程接手任务。本地 cmp 核实文件内容与 git rev-parse HEAD 的完整输出一致。
+
+TestCodexPinnedKnowledge 将随机文件名写入知识正文。任务引用该版本后，测试修改文件名并归档原条目。仅运行一轮 Codex，核对原文件名和提交编号，检查其他版本中的文件未生成。
+
+TestCodexWatchQueue 使用同一个常驻 CLI 处理三项工作。第一项只读核对说明，独立的 cmp 因缺少版本文件返回非零。第二项的版本文件通过 cmp，预览首页只写入短编号，缺少要求的完整编号。第三项生成完整报告并发布到 revision 站点。测试核对两次失败的记录与领取顺序，检查只有合格的报告上传，并通过指定域名 review.localhost 的 Gateway 验收。随后以单次模式分别领取检查项未完成和验收域名冲突的任务，核对退出状态、站点版本、验收记录和文件归属。TestClaimPreservesAcceptanceAndCheckpoint 使用 51 条真实工具记录验证接手信息，并核对执行期间保留的人工确认。
+
+## 站点验收依据
+
+执行 `go test -race -count=1 -tags=integration -run '^TestWorkAcceptance$' ./internal/database`。使用两个真实静态站点、PostgreSQL、Gateway 和管理 API，验证切换其中一个版本只影响对应任务，HTTP 200 但内容不符时拒绝完成，正确版本通过后仍可以读取历史记录。
+
+## 工作台界面
+
+使用构建后的 `web/dist` 测量首屏。打开浏览器网络面板并禁用缓存，分别用新会话访问未登录的首页、已登录的项目列表和任务详情链接。按脚本类型筛选请求，记录请求数、压缩响应大小和解压后的大小。登录前只查询会话，工作台脚本在登录成功后加载。打开连接执行端、验收和资源时检查各自的模块请求。
+
+运行 `make web-check` 验证执行时间、工具事件分组和验收有效性，以及接口类型与前端构建。运行 `make test-e2e` 在桌面和手机尺寸下验证任务创建、检查项、分派与取消、收件箱答复、目标评审、知识来源、状态筛选、站点切换、证据过期及重新验收。浏览器使用实际管理 API、PostgreSQL 和 Gateway。
+
+`go test -race -count=1 -tags=integration -run '^TestWork(ActivityFeed|WatchAcrossProjects|WatchedDecisions)$' ./internal/controlplane` 使用真实数据库、HTTP 和 MCP 验证跨任务活动、关注界限、翻页、事件重放、并发已读、答复和撤回，以及移除成员后的项目隔离。`tests/e2e/task-watch.spec.mjs` 用两个账号验证只读成员的关注、退订、待答复数量、未读提示和决策回顾。
+
+`tests/e2e/task-trace.spec.mjs` 在桌面和手机尺寸下核对 106 条连续活动，并在 23 次执行中定位第 2 次的决策。轮询更新和切换页签之后，已加载的活动仍按事件编号倒序排列。
+
+`tests/e2e/task-owner.spec.mjs` 验证按负责人和未分配筛选。`tests/e2e/executors.spec.mjs` 检查先分派再启动的连接说明与执行状态。`tests/e2e/task-session.spec.mjs` 检查在同一标签页重新登录、切换账号和撤销项目权限后的任务恢复。
+
+## 定期复查
+
+TestWorkReviewPlan 在真实 PostgreSQL 和 HTTP 上并发调度、重新创建调度器、等待决策并完成一轮任务。核对未解决请求期间无重复任务、过期目标版本返回 409、到期轮次保持唯一以及暂停后的计划状态。TestWorkReviewFailureAndAchievement 验证复查失败后不会重复分派，目标达成后停止计划并保留来源任务。工作台浏览器测试在桌面与手机上验证启用计划、答复决策、查看实际 HTTP 404 的失败原因、打开来源任务和停用计划。
+
+## 任务资源
+
+```sh
+go test -race -count=1 -tags=integration -run '^TestTaskResourceCleanup$' ./internal/containerpublish
+go test -race -count=1 -tags=integration -run '^Test(TaskResourceLedger|WorkAcceptance|StaticSiteVersionCleanup)$' ./internal/database
+```
+
+用真实容器验证临时执行释放、借用、移交、保留、失联超时、后续执行与重复回收。通过 Chromium 验证归还浏览器会话后的资源释放，通过独立 PostgreSQL 验证数据库绑定的保留，通过真实站点归档验证版本保留与清理。
+
+## 纠正与对照评测
+
+运行 `go test -race -count=1 -tags=integration -run '^TestWorkEvaluation$' ./internal/database`。实际写入两个独立文件，上传归档后再由管理服务读取。检查跨项目访问、来源追溯、错误起始摘要、其他任务的输出、缺少预期文本、重复报告、取消、未计分状态和历史文件保留。执行端提示词与单页文件限制由 `go test -race ./internal/agent ./internal/siteartifact` 验证。
+
+真实模型调用按[现场演示](demo.md#检验一条纠正是否有用)执行。评测可以出现两组都通过、两组都失败或结果不同。判断平台是否正确的依据是下载文件的实际内容和各自的得分是否一致。

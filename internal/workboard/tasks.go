@@ -30,6 +30,7 @@ type ListTasksFilter struct {
 	Priority   string
 	OwnerID    *uuid.UUID
 	Mine       bool
+	Trial      *bool
 	Unassigned bool
 	Tag        string
 	Query      string
@@ -55,6 +56,7 @@ type UpdateTaskInput struct {
 }
 
 type TransitionInput struct {
+	verifiedTrial   bool
 	Action          string
 	ExpectedVersion int
 	Note            string
@@ -141,6 +143,25 @@ func (s *Store) CreateTask(ctx context.Context, projectID, actorID uuid.UUID, in
 	return created, nil
 }
 
+type TaskSource struct {
+	ID     uuid.UUID
+	Number int64
+	Title  string
+}
+
+// An execution or check can refer to a task outside the board's current page.
+func (s *Store) TaskSources(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID) ([]TaskSource, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var refs []TaskSource
+	if err := s.db.WithContext(ctx).Model(&Task{}).Select("id", "number", "title").
+		Where("project_id = ? AND id IN ?", projectID, ids).Find(&refs).Error; err != nil {
+		return nil, fmt.Errorf("查询项目 %s 的来源任务: %w", projectID, err)
+	}
+	return refs, nil
+}
+
 func (s *Store) ListTasks(ctx context.Context, projectID, actorID uuid.UUID, filter ListTasksFilter) ([]Task, *int64, error) {
 	limit, err := normalizePageLimit(filter.Limit)
 	if err != nil {
@@ -159,6 +180,9 @@ func (s *Store) ListTasks(ctx context.Context, projectID, actorID uuid.UUID, fil
 		return nil, nil, invalid("任务分页编号必须为正数")
 	}
 	query := s.db.WithContext(ctx).Model(&Task{}).Where("project_id = ?", projectID)
+	if filter.Trial != nil {
+		query = query.Where("EXISTS (SELECT 1 FROM work_trials t WHERE t.task_id = work_tasks.id) = ?", *filter.Trial)
+	}
 	if filter.Status != "" {
 		query = query.Where("status = ?", filter.Status)
 	}
@@ -205,7 +229,21 @@ func (s *Store) GetTask(ctx context.Context, projectID, taskID uuid.UUID) (TaskD
 		return TaskDetail{}, err
 	}
 	detail := TaskDetail{Task: task}
-	detail.Runs, _, err = s.ListRuns(ctx, projectID, &taskID, nil, 20)
+	detail.EvaluationSourceID, err = trialSource(s.db.WithContext(ctx), taskID)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	if detail.EvaluationSourceID == nil {
+		detail.Knowledge, err = taskKnowledge(s.db.WithContext(ctx), projectID, taskID)
+		if err != nil {
+			return TaskDetail{}, err
+		}
+	}
+	detail.Check, err = s.latestCheck(s.db.WithContext(ctx), task, false)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	detail.Runs, _, err = s.ListRuns(ctx, projectID, RunFilter{TaskID: &taskID, Limit: 20})
 	if err != nil {
 		return TaskDetail{}, err
 	}
@@ -224,11 +262,32 @@ func (s *Store) GetTask(ctx context.Context, projectID, taskID uuid.UUID) (TaskD
 	if err := s.db.WithContext(ctx).Where("project_id = ? AND task_id = ?", projectID, taskID).Order("created_at DESC, id").Find(&detail.Requests).Error; err != nil {
 		return TaskDetail{}, fmt.Errorf("读取任务 %s 的请求: %w", taskID, err)
 	}
-	activity, err := s.taskActivity(s.db.WithContext(ctx), projectID, taskID, 0, 50)
+	const activityLimit = 50
+	activity, err := s.taskActivity(s.db.WithContext(ctx), projectID, taskID, 0, activityLimit)
 	if err != nil {
 		return TaskDetail{}, err
 	}
 	detail.Activity = activity
+	if len(detail.Runs) > 0 {
+		// Activity pages retain their cursor and size even after a long series
+		// of tools pushes the handoff checkpoint out of the current window.
+		for i := range activity {
+			if activity[i].Kind == "checkpoint" && activity[i].RunID != nil {
+				detail.LastCheckpoint = &activity[i]
+				break
+			}
+		}
+		if detail.LastCheckpoint == nil && len(activity) == activityLimit {
+			var checkpoint TaskEvent
+			err := s.db.WithContext(ctx).Where("project_id=? AND task_id=? AND kind='checkpoint' AND run_id IS NOT NULL AND id < ?", projectID, taskID, activity[len(activity)-1].ID).Order("id DESC").Take(&checkpoint).Error
+			switch {
+			case err == nil:
+				detail.LastCheckpoint = &checkpoint
+			case !errors.Is(err, gorm.ErrRecordNotFound):
+				return TaskDetail{}, fmt.Errorf("读取任务 %s 的上次检查点: %w", taskID, err)
+			}
+		}
+	}
 	if detail.Checklist == nil {
 		detail.Checklist = []ChecklistItem{}
 	}
@@ -346,7 +405,7 @@ func (s *Store) UpdateTask(ctx context.Context, projectID, taskID, actorID uuid.
 	now := time.Now().UTC()
 	var updated Task
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -406,6 +465,11 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 			return conflict("任务已更新到版本 %d", task.Version)
 		}
 		before := task
+		if !input.verifiedTrial {
+			if err := ordinaryTask(tx, taskID); err != nil {
+				return err
+			}
+		}
 		if err := ensureManual(tx, task); err != nil {
 			return err
 		}
@@ -545,6 +609,13 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 		case "complete":
 			if task.Status != TaskStatusInProgress {
 				return allowedTransitionError(task.Status, input.Action)
+			}
+			check, err := s.latestCheck(tx, task, true)
+			if err != nil {
+				return err
+			}
+			if check != nil && (!check.Passed || len(check.Changes) > 0) {
+				return transitionError("请先通过当前版本的站点验收")
 			}
 			var pending int64
 			if err := tx.Model(&ChecklistItem{}).Where("task_id = ? AND completed_at IS NULL", taskID).Count(&pending).Error; err != nil {
@@ -714,7 +785,7 @@ func (s *Store) AddTaskActivity(ctx context.Context, projectID, taskID, actorID 
 	now := time.Now().UTC()
 	var event TaskEvent
 	err = s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -798,12 +869,15 @@ func (s *Store) AddChecklistItem(ctx context.Context, projectID, taskID, actorID
 	now := time.Now().UTC()
 	item := ChecklistItem{ID: uuid.New(), ProjectID: projectID, TaskID: taskID, Title: title, CreatedBy: actorID, CreatedAt: now, UpdatedAt: now}
 	err = s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
 		if task.Status == TaskStatusDone || task.Status == TaskStatusClosed {
 			return transitionError("已完成或关闭的任务不能添加检查项")
+		}
+		if err := ensureAcceptanceEditable(tx, task.ID); err != nil {
+			return err
 		}
 		var maxPosition int
 		if err := tx.Model(&ChecklistItem{}).Where("task_id = ?", taskID).Select("COALESCE(MAX(position), 0)").Scan(&maxPosition).Error; err != nil {
@@ -836,13 +910,16 @@ func (s *Store) UpdateChecklistItem(ctx context.Context, projectID, taskID, item
 	now := time.Now().UTC()
 	var updated ChecklistItem
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
 		query := tx.Where("project_id = ? AND task_id = ? AND id = ?", projectID, taskID, itemID)
 		if task.Status == TaskStatusDone || task.Status == TaskStatusClosed {
 			return transitionError("已完成或关闭的任务不能修改检查项")
+		}
+		if err := ensureAcceptanceEditable(tx, task.ID); err != nil {
+			return err
 		}
 		if err := query.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&updated).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -894,12 +971,15 @@ func (s *Store) UpdateChecklistItem(ctx context.Context, projectID, taskID, item
 func (s *Store) DeleteChecklistItem(ctx context.Context, projectID, taskID, itemID, actorID uuid.UUID) error {
 	now := time.Now().UTC()
 	return s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
 		if task.Status == TaskStatusDone || task.Status == TaskStatusClosed {
 			return transitionError("已完成或关闭的任务不能删除检查项")
+		}
+		if err := ensureAcceptanceEditable(tx, task.ID); err != nil {
+			return err
 		}
 		var item ChecklistItem
 		if err := tx.Where("project_id = ? AND task_id = ? AND id = ?", projectID, taskID, itemID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&item).Error; err != nil {
@@ -952,7 +1032,7 @@ func (s *Store) AddTaskDependency(ctx context.Context, projectID, taskID, blocke
 		if err := lockDependencies(tx, projectID); err != nil {
 			return err
 		}
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -1009,7 +1089,7 @@ func (s *Store) RemoveTaskDependency(ctx context.Context, projectID, taskID, blo
 		if err := lockDependencies(tx, projectID); err != nil {
 			return err
 		}
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -1079,7 +1159,7 @@ func (s *Store) CreateTaskRequest(ctx context.Context, projectID, taskID, actorI
 		Status: RequestStatusOpen, CreatedAt: now, UpdatedAt: now,
 	}
 	err = s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -1257,13 +1337,16 @@ func AvailableActions(detail TaskDetail, role string) []string {
 	if role != "owner" && role != "developer" || slices.ContainsFunc(detail.Runs, func(r Run) bool { return r.State == RunQueued || r.State == RunRunning }) {
 		return []string{}
 	}
+	if detail.EvaluationSourceID != nil {
+		return []string{}
+	}
 	var actions []string
 	switch detail.Task.Status {
 	case TaskStatusReady:
 		actions = []string{"start", "wait", "park", "close"}
 	case TaskStatusInProgress:
 		actions = []string{"progress", "wait", "submit_review", "park", "close"}
-		if !slices.ContainsFunc(detail.Checklist, func(item ChecklistItem) bool { return item.CompletedAt == nil }) {
+		if (detail.Check == nil || detail.Check.Passed && len(detail.Check.Changes) == 0) && !slices.ContainsFunc(detail.Checklist, func(item ChecklistItem) bool { return item.CompletedAt == nil }) {
 			actions = append(actions, "complete")
 		}
 	case TaskStatusWaiting:

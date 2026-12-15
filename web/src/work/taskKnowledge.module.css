@@ -1,0 +1,102 @@
+.references,
+.references button,
+.sources {
+  display: flex;
+  align-items: center;
+}
+.references {
+  margin-top: 10px;
+  gap: 4px 18px;
+  flex-wrap: wrap;
+}
+.references button {
+  gap: 8px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--subtle);
+  background: none;
+  border: 0;
+}
+.references button:has(small),
+.sources a {
+  color: var(--blue-dark);
+}
+.references button:hover,
+.sources a:hover {
+  color: var(--blue);
+  text-decoration: underline;
+}
+.references small,
+.list small {
+  white-space: nowrap;
+  color: var(--subtle);
+  font-size: 12px;
+  font-weight: 500;
+}
+.references span,
+.list span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.title {
+  margin: 20px 0 6px;
+  color: var(--text);
+  font-size: 19px;
+  line-height: 1.45;
+}
+.sources {
+  gap: 14px;
+  font-size: 13px;
+  color: var(--subtle);
+  flex-wrap: wrap;
+}
+.body {
+  margin: 16px 0;
+  padding: 4px 14px;
+  border-left: 2px solid var(--blue);
+  max-height: 42dvh;
+  overflow: auto;
+  line-height: 1.85;
+  white-space: pre-wrap;
+}
+.list {
+  margin-top: 12px;
+  max-height: 48dvh;
+  overflow: auto;
+  padding: 4px;
+}
+.list > button:has(strong) {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 16px;
+  align-items: baseline;
+  padding: 12px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.list > button:enabled:hover,
+.list > button:focus-visible {
+  color: var(--blue-dark);
+  background: var(--wash);
+}
+.list > button:disabled {
+  color: var(--quiet);
+}
+.list span {
+  color: var(--subtle);
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+@media (max-width: 520px) {
+  .references button {
+    min-height: 36px;
+  }
+}

@@ -1,3 +1,4 @@
+import { navigate, openTool } from "./navigation.mjs";
 import { expect, test } from "@playwright/test";
 import { loadConfig } from "../../scripts/development/config.mjs";
 
@@ -15,11 +16,12 @@ test("在项目控制台创建真实浏览器会话并导航", async ({ page }) 
     .getByLabel("密码", { exact: true })
     .fill(config.env.CLOUDLET_DEV_PASSWORD);
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await page.getByRole("button", { name: "进入项目控制台" }).click();
+  await navigate(page, '全部项目');
   await page
     .getByRole("textbox", { name: "项目名称" })
     .fill("浏览器验收 " + test.info().project.name);
   await page.getByRole("button", { name: "创建项目", exact: true }).click();
+  await openTool(page, '浏览器');
 
   const sessionResponse = page.waitForResponse(
     (response) =>

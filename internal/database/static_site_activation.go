@@ -12,6 +12,12 @@ import (
 )
 
 var ErrStaticSiteRevisionConflict = errors.New("static site publication revision changed")
+var ErrStaticSiteDomainConflict = errors.New("site does not have exactly the expected domain")
+
+type StaticSiteSwitch struct {
+	ExpectedRevision       time.Time
+	ExpectedSingleHostname string
+}
 
 type StaticSitePublication struct {
 	SiteID    uuid.UUID
@@ -39,7 +45,7 @@ func (s *Store) StaticSitePublication(ctx context.Context, projectID, name strin
 }
 
 // SwitchStaticSiteVersion changes the active version on every domain of the site.
-func (s *Store) SwitchStaticSiteVersion(ctx context.Context, projectID string, siteID, versionID uuid.UUID, expectedRevision time.Time) (StaticSitePublication, int64, error) {
+func (s *Store) SwitchStaticSiteVersion(ctx context.Context, projectID string, siteID, versionID uuid.UUID, request StaticSiteSwitch) (StaticSitePublication, int64, error) {
 	var publication StaticSitePublication
 	var snapshot int64
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -51,10 +57,25 @@ func (s *Store) SwitchStaticSiteVersion(ctx context.Context, projectID string, s
 			return fmt.Errorf("find active static site route: %w", err)
 		}
 		publication = StaticSitePublication{SiteID: siteID, VersionID: *active.StaticSiteVersionID, Host: active.Host, Revision: active.UpdatedAt}
+		// Domain changes use the same route snapshot lock. Adding an alias
+		// does not change the primary route's revision.
+		if host := request.ExpectedSingleHostname; host != "" {
+			if active.Host != host {
+				return ErrStaticSiteDomainConflict
+			}
+			var aliases int64
+			if err := tx.Model(&ProjectRoute{}).Where("project_id = ? AND resource = ? AND static_site_version_id IS NOT NULL AND NOT static_site_primary",
+				projectID, siteID.String()).Count(&aliases).Error; err != nil {
+				return fmt.Errorf("check static site aliases: %w", err)
+			}
+			if aliases != 0 {
+				return ErrStaticSiteDomainConflict
+			}
+		}
 		if publication.VersionID == versionID {
 			return nil
 		}
-		if !publication.Revision.Equal(expectedRevision) {
+		if !publication.Revision.Equal(request.ExpectedRevision) {
 			return ErrStaticSiteRevisionConflict
 		}
 		// PostgreSQL stores microsecond precision. Every successful change

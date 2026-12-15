@@ -23,6 +23,26 @@ func runResponses(runs []workboard.Run) []apigen.WorkRun {
 	return result
 }
 
+func (h *handler) ListWorkExecutors(c *gin.Context, projectID uuid.UUID) {
+	user, _, member, ok := h.workProjectAccess(c, projectID)
+	if !ok || !h.workboardAvailable(c) || !requireWorkWriter(c, member) {
+		return
+	}
+	list, err := h.workboard.Executors(c.Request.Context(), projectID, uuid.MustParse(user.ID))
+	if err != nil {
+		h.workError(c, err)
+		return
+	}
+	res := apigen.WorkExecutors{Executors: make([]apigen.WorkExecutor, 0, len(list))}
+	for _, e := range list {
+		res.Executors = append(res.Executors, apigen.WorkExecutor{
+			Agent: e.Agent, LastSeenAt: e.LastSeenAt, Recent: e.Recent, Queued: e.Queued, Running: e.Running,
+		})
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, res)
+}
+
 func (h *handler) runWriter(c *gin.Context, projectID uuid.UUID, body any) (uuid.UUID, string, bool) {
 	user, _, member, ok := h.workProjectAccess(c, projectID)
 	if !ok || !h.workboardAvailable(c) || !requireWorkWriter(c, member) || !decodeWorkBody(c, body) {
@@ -43,12 +63,35 @@ func (h *handler) ListWorkRuns(c *gin.Context, projectID uuid.UUID, params apige
 			return
 		}
 	}
-	runs, before, err := h.workboard.ListRuns(c.Request.Context(), projectID, params.TaskId, params.Before, limit)
+	runs, before, err := h.workboard.ListRuns(c.Request.Context(), projectID, workboard.RunFilter{
+		TaskID: params.TaskId, Before: params.Before, RequestedBy: params.RequestedBy, ActiveOnly: boolValue(params.ActiveOnly), Limit: limit,
+	})
 	if err != nil {
 		h.workError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, apigen.WorkRuns{Runs: runResponses(runs), NextBefore: before})
+	ids := make([]uuid.UUID, len(runs))
+	for i := range runs {
+		ids[i] = runs[i].TaskID
+	}
+	sources, ok := h.taskSources(c, projectID, ids)
+	if !ok {
+		return
+	}
+	c.JSON(http.StatusOK, apigen.WorkRuns{Runs: runResponses(runs), NextBefore: before, Sources: sources})
+}
+
+func (h *handler) taskSources(c *gin.Context, projectID uuid.UUID, ids []uuid.UUID) (apigen.WorkTaskSources, bool) {
+	items, err := h.workboard.TaskSources(c.Request.Context(), projectID, ids)
+	if err != nil {
+		h.workError(c, err)
+		return nil, false
+	}
+	result := make(apigen.WorkTaskSources, len(items))
+	for _, item := range items {
+		result[item.ID.String()] = apigen.WorkTaskSource{Title: item.Title, Number: item.Number}
+	}
+	return result, true
 }
 
 func (h *handler) QueueWorkRun(c *gin.Context, projectID, taskID uuid.UUID) {
@@ -119,7 +162,7 @@ func (h *handler) ReportWorkRun(c *gin.Context, projectID, runID uuid.UUID) {
 			c.JSON(http.StatusBadRequest, apigen.Error{Message: "验收记录缺少退出码"})
 			return
 		}
-		in.Verification = &workboard.Verification{Name: v.Name, SHA256: v.Sha256, ExitCode: *v.ExitCode}
+		in.Verification = &workboard.Verification{Name: v.Name, SHA256: v.Sha256, ExitCode: *v.ExitCode, InitialDigest: stringValue(v.InitialDigest), OutputResourceID: v.OutputResourceId}
 	}
 	event, err := h.workboard.Report(c.Request.Context(), projectID, runID, user, stringValue(body.LeaseToken), in)
 	if err != nil {

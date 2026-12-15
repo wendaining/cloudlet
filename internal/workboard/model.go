@@ -176,12 +176,16 @@ type TaskRequest struct {
 func (TaskRequest) TableName() string { return "work_requests" }
 
 type TaskDetail struct {
-	Runs         []Run           `json:"runs"`
-	Task         Task            `json:"task"`
-	Checklist    []ChecklistItem `json:"checklist"`
-	Dependencies []Dependency    `json:"dependencies"`
-	Requests     []TaskRequest   `json:"requests"`
-	Activity     []TaskEvent     `json:"activity"`
+	Knowledge          []KnowledgeReference `json:"knowledge"`
+	LastCheckpoint     *TaskEvent           `json:"last_checkpoint,omitempty"`
+	EvaluationSourceID *uuid.UUID           `json:"evaluation_source_id,omitempty"`
+	Check              *Check               `json:"check,omitempty"`
+	Runs               []Run                `json:"runs"`
+	Task               Task                 `json:"task"`
+	Checklist          []ChecklistItem      `json:"checklist"`
+	Dependencies       []Dependency         `json:"dependencies"`
+	Requests           []TaskRequest        `json:"requests"`
+	Activity           []TaskEvent          `json:"activity"`
 }
 
 type TaskActivityPage struct {
@@ -190,6 +194,11 @@ type TaskActivityPage struct {
 }
 
 type Goal struct {
+	ReviewAgent        string
+	ReviewMinutes      int
+	ReviewNextAt       *time.Time
+	ReviewCount        int
+	ReviewLastTaskID   *uuid.UUID
 	ID                 uuid.UUID  `gorm:"column:id;primaryKey"`
 	ProjectID          uuid.UUID  `gorm:"column:project_id"`
 	Title              string     `gorm:"column:title"`
@@ -223,9 +232,10 @@ type GoalReview struct {
 func (GoalReview) TableName() string { return "work_goal_reviews" }
 
 type GoalDetail struct {
-	Goal    Goal         `json:"goal"`
-	Tasks   []Task       `json:"tasks"`
-	Reviews []GoalReview `json:"reviews"`
+	ReviewTaskIDs []uuid.UUID  `json:"review_task_ids"`
+	Goal          Goal         `json:"goal"`
+	Tasks         []Task       `json:"tasks"`
+	Reviews       []GoalReview `json:"reviews"`
 }
 
 type KnowledgeEntry struct {
@@ -261,7 +271,8 @@ type InboxRequest struct {
 }
 
 type Inbox struct {
-	Tasks    []Task         `json:"tasks"`
-	Requests []InboxRequest `json:"requests"`
-	Goals    []Goal         `json:"goals"`
+	UnreadUpdates int64          `json:"unread_updates"`
+	Tasks         []Task         `json:"tasks"`
+	Requests      []InboxRequest `json:"requests"`
+	Goals         []Goal         `json:"goals"`
 }

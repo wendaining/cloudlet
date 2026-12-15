@@ -77,6 +77,64 @@ type entryRef struct {
 }
 
 func registerWorkboardTools(server *mcp.Server, endpoint string) {
+	boardTool(server, endpoint, "list_work_executors", "List this account's project queues and the most recent polls or renewals. A recent poll does not guarantee a live process.",
+		func(ctx context.Context, api *client.Client, in projectInput) (apigen.WorkExecutors, error) {
+			return api.ListWorkExecutors(ctx, in.ProjectID)
+		})
+	boardTool(server, endpoint, "create_evaluation", "As project owner, create a pair of trials from a source task's file and correction event. Both start from the same page, only one gets the correction.",
+		func(ctx context.Context, api *client.Client, in struct {
+			taskRef
+			apigen.CreateWorkEvaluationRequest
+		}) (apigen.WorkEvaluation, error) {
+			return api.CreateWorkEvaluation(ctx, in.ProjectID, in.TaskID, in.CreateWorkEvaluationRequest)
+		})
+	boardTool(server, endpoint, "get_evaluation", "Inspect the original and corrected trial results, their output digests and trace task IDs.",
+		func(ctx context.Context, api *client.Client, in struct {
+			projectInput
+			EvaluationID string `json:"evaluation_id"`
+		}) (apigen.WorkEvaluation, error) {
+			return api.GetWorkEvaluation(ctx, in.ProjectID, in.EvaluationID)
+		})
+	boardTool(server, endpoint, "list_task_resources", "List project resource ownership, current borrowers and cleanup results.",
+		func(ctx context.Context, api *client.Client, in struct {
+			projectInput
+			apigen.ListWorkResourcesParams
+		}) (apigen.WorkResources, error) {
+			return api.ListWorkResources(ctx, in.ProjectID, &in.ListWorkResourcesParams)
+		})
+	boardTool(server, endpoint, "attach_task_resource", "As project owner, associate a container ID, browser session ID, postgres binding name or file (site version ID) with this task. Temporary runtimes stop after use.",
+		func(ctx context.Context, api *client.Client, in struct {
+			taskRef
+			apigen.AttachWorkResourceRequest
+		}) (apigen.WorkResource, error) {
+			return api.AttachWorkResource(ctx, in.ProjectID, in.TaskID, in.AttachWorkResourceRequest)
+		})
+	boardTool(server, endpoint, "manage_task_resource", "As project owner, borrow, return, transfer, retain, inspect or release a task resource using the version read from the ledger.",
+		func(ctx context.Context, api *client.Client, in struct {
+			projectInput
+			ResourceID string `json:"resource_id"`
+			apigen.ManageWorkResourceRequest
+		}) (apigen.WorkResource, error) {
+			return api.ManageWorkResource(ctx, in.ProjectID, in.ResourceID, in.ManageWorkResourceRequest)
+		})
+	boardTool(server, endpoint, "list_checks", "Read the latest acceptance evidence per task, or history for one task. Nonempty changes mean the evidence needs revalidation.",
+		func(ctx context.Context, api *client.Client, in struct {
+			projectInput
+			apigen.ListWorkChecksParams
+		}) (apigen.WorkChecks, error) {
+			return api.ListWorkChecks(ctx, in.ProjectID, &in.ListWorkChecksParams)
+		})
+	boardTool(server, endpoint, "check_site", "Record the actual Gateway home page status, expected text match and version of a published site in this project.",
+		func(ctx context.Context, api *client.Client, in struct {
+			taskRef
+			SiteName        string `json:"site_name"`
+			ExpectedText    string `json:"expected_text"`
+			ExpectedVersion int    `json:"expected_version"`
+		}) (apigen.WorkCheck, error) {
+			return api.CheckWorkSite(ctx, in.ProjectID, in.TaskID, apigen.CheckWorkSiteRequest{
+				SiteName: in.SiteName, ExpectedText: in.ExpectedText, ExpectedVersion: in.ExpectedVersion,
+			})
+		})
 	boardTool(server, endpoint, "queue_run", "Queue a task you own for a named local executor. Use the current task version.",
 		func(ctx context.Context, api *client.Client, in struct {
 			taskRef
@@ -84,7 +142,7 @@ func registerWorkboardTools(server *mcp.Server, endpoint string) {
 		}) (apigen.WorkRun, error) {
 			return api.QueueWorkRun(ctx, in.ProjectID, in.TaskID, in.QueueWorkRunRequest)
 		})
-	boardTool(server, endpoint, "list_runs", "Read current and historical attempts. Use get_task for checkpoints and decisions.",
+	boardTool(server, endpoint, "list_runs", "Read attempts with source task titles and numbers. Filter by requested_by or active_only. Use get_task for checkpoints and decisions.",
 		func(ctx context.Context, api *client.Client, in struct {
 			projectInput
 			apigen.ListWorkRunsParams
@@ -99,7 +157,7 @@ func registerWorkboardTools(server *mcp.Server, endpoint string) {
 		}) (apigen.WorkRun, error) {
 			return api.CancelWorkRun(ctx, in.ProjectID, in.RunID, in.CancelWorkRunRequest)
 		})
-	boardTool(server, endpoint, "list_tasks", "List project tasks. Filter by owner, status, tag or q and page by before.",
+	boardTool(server, endpoint, "list_tasks", "List project tasks. Filter by owner, status, tag, trial or q and page by before.",
 		func(ctx context.Context, api *client.Client, in struct {
 			projectInput
 			apigen.ListWorkTasksParams
@@ -220,7 +278,7 @@ func registerWorkboardTools(server *mcp.Server, endpoint string) {
 		func(ctx context.Context, api *client.Client, in goalRef) (apigen.WorkGoalDetail, error) {
 			return api.GetWorkGoal(ctx, in.ProjectID, in.GoalID)
 		})
-	boardTool(server, endpoint, "update_goal", "Revise a goal at an expected version.",
+	boardTool(server, endpoint, "update_goal", "Revise a goal at an expected version. Its owner can set review_plan (agent, minutes, optional next_at) or stop_reviews.",
 		func(ctx context.Context, api *client.Client, in struct {
 			goalRef
 			apigen.UpdateWorkGoalRequest
@@ -243,6 +301,22 @@ func registerWorkboardTools(server *mcp.Server, endpoint string) {
 			apigen.CreateWorkGoalReviewRequest
 		}) (apigen.WorkGoalReview, error) {
 			return api.CreateWorkGoalReview(ctx, in.ProjectID, in.GoalID, in.CreateWorkGoalReviewRequest)
+		})
+	boardTool(server, endpoint, "pin_task_knowledge", "Pin one reviewed knowledge version to a task. Read the task and entry versions before pinning.",
+		func(ctx context.Context, api *client.Client, in struct {
+			taskRef
+			apigen.PinWorkKnowledgeRequest
+		}) (apigen.WorkKnowledgeReference, error) {
+			return api.PinWorkKnowledge(ctx, in.ProjectID, in.TaskID, in.PinWorkKnowledgeRequest)
+		})
+	boardTool(server, endpoint, "unpin_task_knowledge", "Remove a knowledge reference from this task using its reference ID and the current task version.",
+		func(ctx context.Context, api *client.Client, in struct {
+			taskRef
+			ReferenceID     string `json:"reference_id"`
+			ExpectedVersion int    `json:"expected_version"`
+		}) (workReceipt, error) {
+			err := api.UnpinWorkKnowledge(ctx, in.ProjectID, in.TaskID, in.ReferenceID, in.ExpectedVersion)
+			return workReceipt{Updated: err == nil}, err
 		})
 	boardTool(server, endpoint, "list_knowledge", "Find project knowledge by q or tag.",
 		func(ctx context.Context, api *client.Client, in struct {

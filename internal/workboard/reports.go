@@ -16,9 +16,11 @@ import (
 )
 
 type Verification struct {
-	Name     string
-	ExitCode int
-	SHA256   string
+	InitialDigest    string
+	OutputResourceID *uuid.UUID
+	Name             string
+	ExitCode         int
+	SHA256           string
 }
 
 type ReportInput struct {
@@ -91,20 +93,35 @@ func finishRun(tx *gorm.DB, r Run, state, summary string, now time.Time) error {
 	return nil
 }
 
-func returnTask(tx *gorm.DB, r Run, now time.Time) error {
-	if r.State != RunRunning {
-		return nil
+// Stopped trials remain unscored. Closing the task also ends its loan of
+// the original file. A new comparison always has its own pair of tasks.
+func returnTask(tx *gorm.DB, r Run, now time.Time, reason string) (string, error) {
+	source, err := trialSource(tx, r.TaskID)
+	if err != nil {
+		return "", err
 	}
-	result := tx.Model(&Task{}).Where("id = ? AND status = ?", r.TaskID, TaskStatusInProgress).Updates(map[string]any{
-		"status": TaskStatusReady, "updated_at": now, "version": gorm.Expr("version+1"),
-	})
+	before := TaskStatusInProgress
+	status := TaskStatusReady
+	changes := map[string]any{"updated_at": now, "version": gorm.Expr("version+1")}
+	if source != nil {
+		if r.State == RunQueued {
+			before = TaskStatusReady
+		}
+		status = TaskStatusClosed
+		changes["closed_reason"] = reason
+		changes["completed_at"] = now
+	} else if r.State != RunRunning {
+		return "", nil
+	}
+	changes["status"] = status
+	result := tx.Model(&Task{}).Where("id = ? AND status = ?", r.TaskID, before).Updates(changes)
 	if result.Error != nil {
-		return fmt.Errorf("归还任务 %s: %w", r.TaskID, result.Error)
+		return "", fmt.Errorf("归还任务 %s: %w", r.TaskID, result.Error)
 	}
 	if result.RowsAffected != 1 {
-		return conflict("任务 %s 状态与执行不符", r.TaskID)
+		return "", conflict("任务 %s 状态与执行不符", r.TaskID)
 	}
-	return nil
+	return status, nil
 }
 
 func (s *Store) Report(ctx context.Context, projectID, runID, actorID uuid.UUID, token string, in ReportInput) (TaskEvent, error) {
@@ -160,8 +177,13 @@ func (s *Store) Report(ctx context.Context, projectID, runID, actorID uuid.UUID,
 				return fmt.Errorf("保存任务 %s 下一步: %w", task.ID, err)
 			}
 		}
-		board := &Store{db: tx}
-		switch in.Kind {
+		board := s.withDB(tx)
+		if in.Kind == "complete" {
+			if err := board.scoreTrial(ctx, run, *in.Verification, &event); err != nil {
+				return err
+			}
+		}
+		switch event.Kind {
 		case "decision":
 			if err := finishRun(tx, run, RunWaiting, event.Summary, now); err != nil {
 				return err
@@ -182,7 +204,7 @@ func (s *Store) Report(ctx context.Context, projectID, runID, actorID uuid.UUID,
 			proof := fmt.Sprintf("验收程序 %s\n退出码 %d\nSHA-256 %s", in.Verification.Name, in.Verification.ExitCode, in.Verification.SHA256)
 			event.Detail = joinDetail(event.Detail, proof)
 			if _, err := board.TransitionTask(ctx, projectID, task.ID, actorID, TransitionInput{
-				Action: "complete", ExpectedVersion: task.Version, Outcome: event.Summary,
+				Action: "complete", ExpectedVersion: task.Version, Outcome: event.Summary, verifiedTrial: in.Verification.OutputResourceID != nil,
 			}); err != nil {
 				return err
 			}
@@ -190,11 +212,12 @@ func (s *Store) Report(ctx context.Context, projectID, runID, actorID uuid.UUID,
 			if err := finishRun(tx, run, RunFailed, event.Summary, now); err != nil {
 				return err
 			}
-			if err := returnTask(tx, run, now); err != nil {
+			event.FromStatus = statusPointer(TaskStatusInProgress)
+			status, err := returnTask(tx, run, now, event.Summary)
+			if err != nil {
 				return err
 			}
-			event.FromStatus = statusPointer(TaskStatusInProgress)
-			event.ToStatus = statusPointer(TaskStatusReady)
+			event.ToStatus = statusPointer(status)
 		default:
 			if err := tx.Model(&run).Update("summary", event.Summary).Error; err != nil {
 				return fmt.Errorf("更新执行 %s 的进展: %w", runID, err)
@@ -239,10 +262,17 @@ func (s *Store) Cancel(ctx context.Context, projectID, runID, actorID uuid.UUID,
 		if err := finishRun(tx, run, RunCancelled, reason, now); err != nil {
 			return err
 		}
-		if err := returnTask(tx, run, now); err != nil {
+		status, err := returnTask(tx, run, now, reason)
+		if err != nil {
 			return err
 		}
-		if err := runActivity(tx, run, &actorID, "run_cancelled", "取消执行", reason, nil, nil); err != nil {
+		var from *string
+		if run.State == RunRunning {
+			from = statusPointer(TaskStatusInProgress)
+		} else if status != "" {
+			from = statusPointer(TaskStatusReady)
+		}
+		if err := runActivity(tx, run, &actorID, "run_cancelled", "取消执行", reason, from, statusPointer(status)); err != nil {
 			return err
 		}
 		result, err = lockRun(tx, projectID, runID)

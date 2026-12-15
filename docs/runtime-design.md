@@ -52,6 +52,21 @@ workerd 常驻执行 Worker isolate。请求复用已准备的运行环境。运
 
 namespace_id 是稳定业务标识。Worker 的绑定名称和类声明引用该标识，代码版本变更保留命名空间身份。对象标识、对象调度、storage 事务和输出门由 workerd 执行。
 
+### 验证并发计数
+
+[计数 Worker](../internal/workerpublish/testdata/counter.mjs) 在一条 SQLite 语句中更新计数并返回新值。业务代码需要保持读写操作的原子性。该验证不覆盖跨外部请求的多步更新。
+
+```sh
+go test -race -count=1 -tags=integration -v \
+  -run '^TestDurableObjectConcurrentUpdates$' ./internal/workerpublish
+```
+
+测试在两个项目分别部署同一 Worker。64 个客户端通过 Gateway 并发增加第一个项目的 alpha 计数。初始值为 0，返回值应覆盖 1 至 64 且没有重复，最终值等于成功请求数。同项目的 beta 和另一项目的 alpha 都应保留原来的对象 ID 和计数 1。
+
+随后在停止事务提交后、Docker 清理前关闭管理服务。此时活动版本已撤回，存储仍由原执行持有。新控制器启动时必须删除原容器，确认释放容量，解除存储归属并保留命名空间。重新发布同名 Worker 后，旧的停止请求只能返回原操作。再次读取 alpha 应为 64，下一次增量应为 65，两个对照对象仍为 1。
+
+### 存储交接
+
 每个命名空间关联独立存储标识、项目和唯一执行所有者。存储路径由平台根据标识生成。对象 SQLite 文件置于持久化数据卷，Go 服务保存归属与迁移信息。
 
 | 交接阶段 | 规则 |
@@ -136,7 +151,7 @@ Container 保存镜像 digest、启动参数、端口、资源要求、数据卷
 | 网络出口 | 由宿主及运行时执行出口策略，内部服务通过获授权的绑定访问 |
 | 资源准入 | 同时预留环境和项目预算，清理确认后释放容量 |
 
-本地开发的 Browser Run 使用发布到宿主回环地址的控制端点和 Docker 默认 bridge。公开应用可在容器能够访问的应用端点上打开。管理 API 和宿主开发依赖绑定回环地址，数据库等管理容器位于独立管理 bridge。Browser Run 不加入管理 bridge。隔离验收只使用专用测试服务，核对公开应用可达，而管理 bridge 和宿主回环测试端点不可达。
+本地开发的 Browser Run 使用发布到宿主回环地址的控制端点和 Docker 默认 bridge。公开应用可在容器能够访问的应用端点上打开。管理 API 和宿主开发依赖绑定回环地址，数据库等管理容器位于独立管理 bridge。Browser Run 不加入管理 bridge。Chromium 禁止解析 `*.docker.internal` 和 `*.lima.internal`，避免宿主别名转发到仅监听回环的服务。地址级访问限制仍由部署环境的网络出口策略负责。隔离验收使用专用测试服务，核对公开应用可达，管理 bridge、回环测试端点和 Docker 宿主别名不可达。
 
 Docker 配额约束整个执行单元。Worker isolate 的 CPU、内存、startup 和 subrequest 限制分别验证执行能力。请求超时与实际终止执行分别记录，运行时按已验证机制结束超限执行。
 

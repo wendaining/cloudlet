@@ -93,6 +93,7 @@ func (h *handler) GetWorkInbox(c *gin.Context) {
 		h.workError(c, err)
 		return
 	}
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, workInboxResponse(inbox))
 }
 
@@ -103,7 +104,7 @@ func (h *handler) ListWorkTasks(c *gin.Context, projectID uuid.UUID, params apig
 	}
 	filter := workboard.ListTasksFilter{
 		OwnerID: params.OwnerId, Mine: boolValue(params.Mine), Unassigned: boolValue(params.Unassigned),
-		Tag: stringValue(params.Tag), Query: stringValue(params.Q),
+		Tag: stringValue(params.Tag), Query: stringValue(params.Q), Trial: params.Trial,
 	}
 	if params.Status != nil {
 		filter.Status = string(*params.Status)
@@ -474,6 +475,10 @@ func (h *handler) UpdateWorkGoal(c *gin.Context, projectID, goalID uuid.UUID) {
 		ExpectedVersion: body.ExpectedVersion, Title: body.Title, Description: body.Description,
 		Outcome: body.Outcome, OwnerID: body.OwnerId, DueAt: body.DueAt,
 		ClearDueAt: boolValue(body.ClearDueAt), Tags: body.Tags,
+		StopReviews: boolValue(body.StopReviews),
+	}
+	if plan := body.ReviewPlan; plan != nil {
+		input.ReviewPlan = &workboard.ReviewPlan{Agent: plan.Agent, Minutes: plan.Minutes, NextAt: plan.NextAt}
 	}
 	if body.Status != nil {
 		status := string(*body.Status)
@@ -668,6 +673,10 @@ func workRequestResponse(request workboard.TaskRequest) apigen.WorkRequest {
 }
 
 func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.WorkTaskDetail {
+	refs := make([]apigen.WorkKnowledgeReference, 0, len(detail.Knowledge))
+	for _, ref := range detail.Knowledge {
+		refs = append(refs, workKnowledgeReferenceResponse(ref))
+	}
 	checklist := make([]apigen.WorkChecklistItem, 0, len(detail.Checklist))
 	for _, item := range detail.Checklist {
 		checklist = append(checklist, workChecklistItemResponse(item))
@@ -689,9 +698,16 @@ func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.Wor
 	for _, action := range actions {
 		available = append(available, apigen.WorkTaskAction(action))
 	}
+	var last *apigen.WorkTaskEvent
+	if detail.LastCheckpoint != nil {
+		last = new(workTaskEventResponse(*detail.LastCheckpoint))
+	}
 	return apigen.WorkTaskDetail{
-		Task: workTaskResponse(detail.Task), Checklist: checklist, Dependencies: dependencies,
-		Requests: requests, Activity: activity, AvailableActions: available, Runs: runResponses(detail.Runs),
+		Knowledge:          refs,
+		LastCheckpoint:     last,
+		EvaluationSourceId: detail.EvaluationSourceID,
+		Task:               workTaskResponse(detail.Task), Checklist: checklist, Dependencies: dependencies,
+		Requests: requests, Activity: activity, AvailableActions: available, Runs: runResponses(detail.Runs), Check: checkResponse(detail.Check),
 	}
 }
 
@@ -704,7 +720,12 @@ func workTaskActivityPageResponse(page workboard.TaskActivityPage) apigen.WorkTa
 }
 
 func workGoalResponse(goal workboard.Goal) apigen.WorkGoal {
+	var review *apigen.ReviewPlan
+	if goal.ReviewNextAt != nil {
+		review = &apigen.ReviewPlan{Agent: goal.ReviewAgent, Minutes: goal.ReviewMinutes, NextAt: goal.ReviewNextAt}
+	}
 	return apigen.WorkGoal{
+		ReviewPlan: review, ReviewCount: goal.ReviewCount, ReviewLastTaskId: goal.ReviewLastTaskID,
 		Id: goal.ID, ProjectId: goal.ProjectID, Title: goal.Title, Description: goal.Description,
 		Outcome: goal.Outcome, Status: apigen.WorkGoalStatus(goal.Status), OwnerId: goal.OwnerID,
 		DueAt: goal.DueAt, Tags: append([]string{}, goal.Tags...), Version: goal.Version,
@@ -730,7 +751,7 @@ func workGoalDetailResponse(detail workboard.GoalDetail) apigen.WorkGoalDetail {
 	for _, review := range detail.Reviews {
 		reviews = append(reviews, workGoalReviewResponse(review))
 	}
-	return apigen.WorkGoalDetail{Goal: workGoalResponse(detail.Goal), Tasks: tasks, Reviews: reviews}
+	return apigen.WorkGoalDetail{Goal: workGoalResponse(detail.Goal), Tasks: tasks, Reviews: reviews, ReviewTaskIds: detail.ReviewTaskIDs}
 }
 
 func workKnowledgeEntryResponse(entry workboard.KnowledgeEntry) apigen.WorkKnowledgeEntry {
@@ -755,17 +776,21 @@ func workInboxResponse(inbox workboard.Inbox) apigen.WorkInbox {
 	for _, task := range inbox.Tasks {
 		tasks = append(tasks, workTaskResponse(task))
 	}
-	requests := make([]apigen.WorkInboxRequest, 0, len(inbox.Requests))
-	for _, item := range inbox.Requests {
+	goals := make([]apigen.WorkGoal, 0, len(inbox.Goals))
+	for _, goal := range inbox.Goals {
+		goals = append(goals, workGoalResponse(goal))
+	}
+	return apigen.WorkInbox{Tasks: tasks, Requests: inboxRequestResponses(inbox.Requests), Goals: goals, UnreadUpdates: inbox.UnreadUpdates}
+}
+
+func inboxRequestResponses(items []workboard.InboxRequest) []apigen.WorkInboxRequest {
+	requests := make([]apigen.WorkInboxRequest, 0, len(items))
+	for _, item := range items {
 		requests = append(requests, apigen.WorkInboxRequest{
 			Request: workRequestResponse(item.TaskRequest), ProjectName: item.ProjectName,
 			TaskNumber: item.TaskNumber, TaskTitle: item.TaskTitle,
 			TaskStatus: apigen.WorkTaskStatus(item.TaskStatus), RequesterEmail: item.RequesterEmail,
 		})
 	}
-	goals := make([]apigen.WorkGoal, 0, len(inbox.Goals))
-	for _, goal := range inbox.Goals {
-		goals = append(goals, workGoalResponse(goal))
-	}
-	return apigen.WorkInbox{Tasks: tasks, Requests: requests, Goals: goals}
+	return requests
 }

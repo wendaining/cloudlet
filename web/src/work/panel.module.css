@@ -1,0 +1,170 @@
+.panel {
+  padding: 25px clamp(23px, 3.1vw, 56px) 70px;
+  max-width: 980px;
+  margin: 0 auto;
+  min-width: 0;
+}
+.header,
+.meta,
+.actions,
+.meta > span,
+.brief summary,
+.step,
+.add,
+.current,
+.plan h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.header {
+  min-height: 36px;
+  flex-wrap: wrap;
+}
+.number {
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--quiet);
+  margin-right: 4px;
+}
+.back {
+  display: none;
+  padding: 5px;
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--wash);
+}
+.back[data-full='true'] {
+  display: inline-flex;
+}
+.actions {
+  margin-left: auto;
+  gap: 7px;
+}
+.panel h2 {
+  font-size: clamp(22px, 1.7vw, 30px);
+  line-height: 1.45;
+  letter-spacing: -0.035em;
+  margin: 15px 0 11px;
+}
+.meta {
+  flex-wrap: wrap;
+  gap: 9px 15px;
+  font-size: 12px;
+  color: var(--subtle);
+}
+.meta > span {
+  overflow-wrap: anywhere;
+  gap: 5px;
+}
+.context,
+.brief p {
+  margin-top: 16px;
+  color: #38445f;
+  line-height: 1.85;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+.brief {
+  margin-top: 13px;
+}
+.brief summary {
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  color: var(--subtle);
+  width: fit-content;
+  list-style: none;
+}
+.brief summary::-webkit-details-marker {
+  display: none;
+}
+.brief summary:hover,
+.step a:hover {
+  color: var(--blue);
+}
+.brief[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.brief p {
+  margin: 10px 0;
+  max-height: 310px;
+  overflow: auto;
+}
+.current {
+  color: var(--blue-dark);
+  background: var(--blue-light);
+  border-radius: 9px;
+  padding: 11px 14px;
+  font-size: 13px;
+  margin: 18px 0;
+  flex-wrap: wrap;
+}
+.current[data-state='failed'],
+.current[data-state='interrupted'] {
+  color: var(--red);
+  background: #fff2f3;
+}
+.current span,
+.current b {
+  overflow-wrap: anywhere;
+}
+.requests {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+.tabs {
+  margin-top: 12px;
+}
+.tabs :global(.ant-tabs-tab) {
+  padding: 12px 0;
+  font-weight: 550;
+}
+.plan h3 {
+  margin: 16px 0 9px;
+  font-size: 15px;
+}
+.step {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.step button {
+  margin-left: auto;
+  flex: none;
+  color: var(--subtle);
+}
+.add {
+  align-items: start;
+  margin: 14px 0 28px;
+}
+.add :global(.ant-form-item) {
+  flex: 1;
+  margin-bottom: 0;
+}
+@media (max-width: 760px) {
+  .back {
+    display: inline-flex;
+  }
+  .panel {
+    padding: 14px 18px 40px;
+  }
+  .meta {
+    gap: 7px 13px;
+  }
+  .header {
+    gap: 6px;
+  }
+  .panel h2 {
+    font-size: 22px;
+  }
+  .actions button {
+    font-size: 13px;
+    padding-inline: 10px;
+    min-height: 34px;
+  }
+  .tabs :global(.ant-tabs-tab) {
+    font-size: 13px;
+  }
+}
