@@ -38,6 +38,10 @@ cloudlet inbox --output json
 | --- | --- | --- |
 | 任务 | tasks、transitions | list_tasks、get_task、create_task、update_task、transition_task |
 | 活动 | activity | list_task_activity、add_task_activity |
+| 项目活动 | /api/v1/projects/{projectID}/activity | list_project_activity |
+| 任务关注 | tasks/{taskID}/watch | get_task_watch、change_task_watch |
+| 个人更新 | /api/v1/inbox/watches、/api/v1/inbox/updates | list_watched_tasks、list_watched_updates |
+| 已处理的请求 | /api/v1/inbox/history | list_inbox_history |
 | 检查项 | checklist | add_checklist_item、update_checklist_item、remove_checklist_item |
 | 依赖 | dependencies | add_task_dependency、remove_task_dependency |
 | 决策与评审 | requests | request_decision、answer_request、withdraw_request |
@@ -46,6 +50,24 @@ cloudlet inbox --output json
 | 知识库 | knowledge | list_knowledge、get_knowledge、create_knowledge、update_knowledge |
 
 知识条目支持标签、文本搜索、来源任务和归档。归档后仍能通过原 ID 查询。活动、答复和知识条目对项目成员可见，避免写入凭据及含有敏感信息的终端输出。
+
+## 关注任务和回顾决策
+
+进入执行记录，选择项目活动，可以按登记顺序查看不同任务的最新进展。勾选只看请求与决策，查阅原始问题、答复和撤回原因。点击来源任务打开对应的请求页签。
+
+项目成员在任务标题下选择关注任务。收件箱的更新页签显示关注后新增的活动，逐条工具日志保留在执行轨迹和项目活动中。标记已读只影响该任务截至所选活动的更新。其他任务和之后到达的活动保持未读。收件箱角标合计待答复请求和未读更新的数量。
+
+已关注页签列出所有关注的任务，包括尚无更新的任务。停止关注会移除该任务的个人更新，重新关注从当时开始。关注和已读状态只属于当前账号，不修改任务版本。项目移除成员时删除对应的关注关系。收件箱的已处理页签显示当前项目成员收到或处理过的答复和撤回记录。
+
+GET 和 POST tasks/{taskID}/watch 分别查询与更新关注状态。POST 使用以下请求体。
+
+| 操作 | 请求体 | 行为 |
+| --- | --- | --- |
+| 关注 | `{"action":"watch"}` | 重复关注保留已有更新和阅读位置 |
+| 标记已读 | `{"action":"read","through_event_id":18}` | 使用列表中的实际活动编号，旧编号不会将阅读位置回退。其他任务或关注范围外的记录返回 404 |
+| 停止关注 | `{"action":"unwatch"}` | 重复执行保留未关注状态 |
+
+项目活动使用 decisions_only 筛选请求与决策。个人更新使用 unread_only 筛选未读事件。活动、更新、请求历史与关注列表均接受 before 和 limit。首次查询省略 before，后续传入同一列表上一页的 next_before。每页默认 50 条，最多 100 条。
 
 ## 执行与接手
 

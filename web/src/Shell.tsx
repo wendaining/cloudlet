@@ -74,6 +74,9 @@ export function Shell({ session }: { session: Session }) {
       sessionStorage.setItem(`cloudlet.project.${user.id}`, projectID);
   }, [projectID, role, user.id]);
   const inbox = useInbox(user.id);
+  const inboxCount = inbox.data
+    ? inbox.data.requests.length + inbox.data.unread_updates
+    : 0;
   const signOut = useMutation({
     mutationFn: logout,
     onSuccess: async () => {
@@ -139,8 +142,8 @@ export function Shell({ session }: { session: Session }) {
         <NavLink to="/inbox" aria-label="收件箱">
           <Inbox size={18} />
           收件箱
-          {inbox.data?.requests.length ? (
-            <span className={styles.count}>{inbox.data.requests.length}</span>
+          {inboxCount ? (
+            <span className={styles.count}>{inboxCount}</span>
           ) : null}
         </NavLink>
         <NavLink to="/projects" end>
