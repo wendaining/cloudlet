@@ -2882,6 +2882,85 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/tasks/{taskID}/knowledge:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: taskID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: pinWorkKnowledge
+      description: 引用本项目知识条目的指定版本。普通任务最多五条，标题和正文共计最多 16000 个字符。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PinWorkKnowledgeRequest'
+      responses:
+        '201':
+          description: 已保存选定版本及其来源。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkKnowledgeReference'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/tasks/{taskID}/knowledge/{referenceID}:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: taskID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: referenceID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      operationId: unpinWorkKnowledge
+      description: 按引用编号移除任务使用的知识，不影响源条目。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: expected_version
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '204':
+          description: 已移除引用。
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/tasks/{taskID}/checklist:
     parameters:
       - name: projectID
@@ -6443,6 +6522,7 @@ components:
       type: object
       required:
         - task
+        - knowledge
         - checklist
         - dependencies
         - requests
@@ -6450,6 +6530,12 @@ components:
         - available_actions
         - runs
       properties:
+        knowledge:
+          type: array
+          description: 当前任务明确引用的知识版本。评测任务始终为空。
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/WorkKnowledgeReference'
         last_checkpoint:
           $ref: '#/components/schemas/WorkTaskEvent'
         evaluation_source_id:
@@ -6980,6 +7066,49 @@ components:
         next_action:
           type: string
           maxLength: 4000
+    PinWorkKnowledgeRequest:
+      type: object
+      additionalProperties: false
+      required: [ entry_id, entry_version, expected_version ]
+      properties:
+        entry_id:
+          type: string
+          format: uuid
+        entry_version:
+          type: integer
+          minimum: 1
+          description: 已查看并确认的知识版本。
+        expected_version:
+          type: integer
+          minimum: 1
+          description: 当前任务版本。
+    WorkKnowledgeReference:
+      type: object
+      required: [ id, entry_id, entry_version, title, body, created_by, created_at ]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 本次引用的唯一编号。
+        entry_id:
+          type: string
+          format: uuid
+        entry_version:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+        body:
+          type: string
+        source_task_id:
+          type: string
+          format: uuid
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
     WorkKnowledgeEntry:
       type: object
       required:

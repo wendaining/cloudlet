@@ -254,6 +254,25 @@ export function boardAPI(projectID: string) {
           { params: { path: { projectID, goalID, taskID } } },
         ),
       ),
+    pinKnowledge: (taskID: string, body: Schema['PinWorkKnowledgeRequest']) =>
+      data(
+        client.POST('/api/v1/projects/{projectID}/tasks/{taskID}/knowledge', {
+          params: { path: { projectID, taskID } },
+          body,
+        }),
+      ),
+    unpinKnowledge: (taskID: string, referenceID: string, version: number) =>
+      empty(
+        client.DELETE(
+          '/api/v1/projects/{projectID}/tasks/{taskID}/knowledge/{referenceID}',
+          {
+            params: {
+              path: { projectID, taskID, referenceID },
+              query: { expected_version: version },
+            },
+          },
+        ),
+      ),
     knowledge: (
       query?: operations['listWorkKnowledge']['parameters']['query'],
     ) =>

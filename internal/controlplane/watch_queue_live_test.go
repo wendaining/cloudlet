@@ -5,7 +5,9 @@ package controlplane_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"os"
@@ -78,11 +80,11 @@ func newPreviewBoard(t *testing.T) (*boardTest, *client.Client) {
 	}, api
 }
 
-// Use a single real watcher and verifier. The first task is a read-only
-// inspection; the second explicitly asks for the missing deliverable.
+// The same watcher must move past both a failed local command and a rejected
+// preview before it can publish the final page.
 func TestCodexWatchQueue(t *testing.T) {
 	b, api := newPreviewBoard(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
 	dir := t.TempDir()
 	git := func(args ...string) []byte {
@@ -115,8 +117,10 @@ func TestCodexWatchQueue(t *testing.T) {
 		return item
 	}
 	inspect := create("核对版本说明", "只读检查 README.md 是否包含 git rev-parse HEAD。确认后返回 done。不要创建或修改任何文件，不要请求决策。")
-	write := create("生成版本文件", "在项目根目录创建 VERSION，写入 git rev-parse HEAD 的完整结果和末尾换行。在 public/index.html 写一个显示该完整提交编号的独立 UTF-8 页面。用命令检查后返回 done。不要提交更改，不要请求决策。")
+	short := create("生成紧凑版本报告", "在项目根目录的 VERSION 中保存 git rev-parse HEAD 的完整结果和末尾换行。另在 public/index.html 创建独立 UTF-8 页面，内容仅为 git rev-parse --short HEAD 的短编号，页面中不要包含完整编号。核实后返回 done。不要提交更改，不要请求决策。")
+	write := create("生成完整版本报告", "在项目根目录的 VERSION 中保存 git rev-parse HEAD 的完整结果和末尾换行。更新 public/index.html，写一个显示该完整提交编号的独立 UTF-8 页面。用命令检查后返回 done。不要提交更改，不要请求决策。")
 	b.queue(t, inspect, 1)
+	b.queue(t, short, 1)
 	b.queue(t, write, 1)
 	build := boardCommand(t, b)
 	command := func(once bool) *exec.Cmd {
@@ -153,7 +157,7 @@ func TestCodexWatchQueue(t *testing.T) {
 		select {
 		case err := <-stopped:
 			finished = true
-			t.Fatalf("watch stopped before processing both tasks: %v\n%s", err, output.String())
+			t.Fatalf("watch stopped before processing the queue: %v\n%s", err, output.String())
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		case <-clock.C:
@@ -166,7 +170,7 @@ func TestCodexWatchQueue(t *testing.T) {
 			break
 		}
 		if len(done.Runs) > 0 && done.Runs[0].FinishedAt != nil && done.Runs[0].State != "succeeded" {
-			t.Fatalf("second task ended in %s: %s", done.Runs[0].State, done.Runs[0].Summary)
+			t.Fatalf("final task ended in %s: %s", done.Runs[0].State, done.Runs[0].Summary)
 		}
 	}
 	if err := watch.Process.Signal(os.Interrupt); err != nil {
@@ -178,8 +182,21 @@ func TestCodexWatchQueue(t *testing.T) {
 	if len(failed.Runs) != 1 || failed.Runs[0].State != "failed" || !strings.Contains(failed.Runs[0].Summary, "验收未通过") || failed.Task.Status != "ready" {
 		t.Fatalf("failed task missing verifier result: %+v", failed.Runs)
 	}
-	if len(done.Runs) != 1 || done.Runs[0].State != "succeeded" || done.Runs[0].StartedAt == nil || failed.Runs[0].FinishedAt == nil || !done.Runs[0].StartedAt.After(*failed.Runs[0].FinishedAt) {
-		t.Fatal("watcher did not finish the first failure before taking the next task")
+	rejected := b.detail(t, short.Id)
+	if len(rejected.Runs) != 1 || rejected.Runs[0].State != "failed" || !strings.Contains(rejected.Runs[0].Summary, "预览首页缺少要求的正文") || rejected.Task.Status != "ready" || rejected.Check != nil {
+		t.Fatalf("预览验收结果不符: %+v", rejected.Runs)
+	}
+	if rejected.Activity[0].Kind != "fail" || rejected.Activity[0].Detail != fmt.Sprintf("验收程序 cmp\n退出码 0\nSHA-256 %x", sha256.Sum256(nil)) {
+		t.Fatal("预览验收未通过时没有保留 cmp 通过的证据")
+	}
+	if len(done.Runs) != 1 || done.Runs[0].State != "succeeded" {
+		t.Fatal("未完成队列中的最后一项任务")
+	}
+	runs := []apigen.WorkRun{failed.Runs[0], rejected.Runs[0], done.Runs[0]}
+	for i, previous := range runs[:2] {
+		if previous.FinishedAt == nil || runs[i+1].StartedAt == nil || !runs[i+1].StartedAt.After(*previous.FinishedAt) {
+			t.Fatal("执行端在登记失败前领取了下一项任务")
+		}
 	}
 	actual, err := os.ReadFile(filepath.Join(dir, "VERSION"))
 	if err != nil || !bytes.Equal(actual, revision) {
@@ -188,7 +205,7 @@ func TestCodexWatchQueue(t *testing.T) {
 	if done.Check == nil || !done.Check.Passed || done.Check.StatusCode != 200 || done.Check.ExpectedText != strings.TrimSpace(string(revision)) {
 		t.Fatal("已通过本地验收的任务未完成站点核验")
 	}
-	t.Logf("one watcher, first task %s, second task %s, revision %s", failed.Runs[0].State, done.Runs[0].State, bytes.TrimSpace(revision))
+	t.Logf("同一执行端依次记录 %s、%s、%s，提交 %s", runs[0].Summary, runs[1].Summary, runs[2].State, bytes.TrimSpace(revision))
 	blocked := create("核对发布批准", "仅检查版本编号，无须执行其他操作。")
 	item, err := api.AddWorkChecklistItem(ctx, b.project.String(), blocked.Id.String(), apigen.AddWorkChecklistItemRequest{Title: "确认人工批准"})
 	if err != nil {
@@ -208,7 +225,11 @@ func TestCodexWatchQueue(t *testing.T) {
 	if err != nil || observed == nil || observed.VersionId != done.Check.VersionId {
 		t.Fatal("未勾选的检查项没有阻止站点切换", err)
 	}
-	for _, id := range []uuid.UUID{failed.Task.Id, blocked.Id} {
+	versions, err := b.store.ListStaticSiteVersions(ctx, b.project.String(), "revision", nil, 2)
+	if err != nil || len(versions) != 1 || versions[0].ID != done.Check.VersionId {
+		t.Fatal("只有验收通过的页面可以上传", err)
+	}
+	for _, id := range []uuid.UUID{failed.Task.Id, rejected.Task.Id, blocked.Id} {
 		list, err := api.ListWorkResources(ctx, b.project.String(), &apigen.ListWorkResourcesParams{TaskId: &id})
 		if err != nil || len(list.Resources) != 0 {
 			t.Fatal("验收未通过的任务上传了交付文件", err)

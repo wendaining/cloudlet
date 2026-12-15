@@ -26,6 +26,7 @@ Cloudlet 以项目内的一项任务为记录单位。任务可以跨越多次�
 | 需验证的行为 | Issue 和 PR | 实现 | 检查 |
 | --- | --- | --- | --- |
 | 依赖、处理请求、目标与知识来源 | #339，#337 | [任务与请求](../internal/workboard/tasks.go) | [TestWorkboard](../internal/controlplane/workboard_integration_test.go) |
+| 在下一项任务中使用确认过的知识版本 | #371 | [知识引用](../internal/workboard/task_knowledge.go) | [TestCodexPinnedKnowledge](../internal/controlplane/knowledge_live_test.go) |
 | 退出后并发请求无法恢复旧会话 | #344，#346 | [会话管理](../internal/controlplane/sessions.go) | [TestLogoutDuringProjectRead](../internal/controlplane/session_concurrency_integration_test.go) |
 | 并发领取、续约、失联接手、重复事件 | #341，#343 | [领取](../internal/workboard/runs.go)、[调度](../internal/workboard/scheduler.go) | [TestWorkRunHandoff](../internal/controlplane/work_runs_integration_test.go) |
 | 从本地执行、请求决定、验收文件 | #342，#347 | [执行端](../internal/agent/runner.go) | [TestCodexExecution](../internal/controlplane/codex_live_test.go) |

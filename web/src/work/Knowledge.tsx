@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Button, Checkbox, Form, Input, Modal, Popconfirm, Select } from 'antd';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import { BookOpenText, Link2, Plus, Search } from 'lucide-react';
 import type { Entry, Schema } from './api';
 import { date } from './labels';
-import { useChange, useTasks, useWorkspace } from './hooks';
+import { useChange, useKnowledge, useTasks, useWorkspace } from './hooks';
 import { EmptyState, Hint, Loading, Tags } from './Shared';
 import f from './forms.module.css';
 import s from './pages.module.css';
@@ -162,7 +162,7 @@ function KnowledgeView({
 }
 
 export default function Knowledge() {
-  const { project, session, api, canWrite } = useWorkspace();
+  const { project, canWrite } = useWorkspace();
   const { entryID } = useParams();
   const navigate = useNavigate();
   const root = `/projects/${project.id}/knowledge`;
@@ -170,26 +170,7 @@ export default function Knowledge() {
   const [tag, setTag] = useState('');
   const [include, setInclude] = useState(false);
   const [editor, setEditor] = useState<Entry | 'new'>();
-  const list = useInfiniteQuery({
-    queryKey: [
-      'work',
-      session.user.id,
-      project.id,
-      'knowledge',
-      q,
-      tag,
-      include,
-    ],
-    queryFn: ({ pageParam }) =>
-      api.knowledge({
-        q: q || undefined,
-        tag: tag || undefined,
-        cursor: pageParam,
-        include_archived: include,
-      }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.next_cursor,
-  });
+  const list = useKnowledge(q, tag, include);
   const items = list.data?.pages.flatMap((p) => p.entries) ?? [];
   const selected = entryID ?? items[0]?.id;
   return (

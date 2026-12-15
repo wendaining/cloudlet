@@ -199,17 +199,25 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 	}
 	type decision struct{ Question, Context, Status, Answer string }
 	type note struct{ Kind, Summary, Detail string }
+	type reference struct {
+		Title, Body string
+		Version     int
+	}
 	input := struct {
 		Title, Description, NextStep string
 		Steps                        []step
 		Decisions                    []decision
 		Activity                     []note
-		LastCheckpoint               *note  `json:"last_checkpoint,omitempty"`
-		LastCheck                    string `json:"local_verification,omitempty"`
+		Knowledge                    []reference `json:"knowledge,omitempty"`
+		LastCheckpoint               *note       `json:"last_checkpoint,omitempty"`
+		LastCheck                    string      `json:"local_verification,omitempty"`
 	}{Title: d.Task.Title, Description: d.Task.Description, NextStep: d.Task.NextStep, LastCheck: feedback}
 	if trial {
 		input.Title = "修订单页文件"
 	} else {
+		for _, ref := range d.Knowledge {
+			input.Knowledge = append(input.Knowledge, reference{Title: ref.Title, Body: ref.Body, Version: ref.EntryVersion})
+		}
 		for _, c := range d.Checklist {
 			input.Steps = append(input.Steps, step{Title: c.Title, Done: c.CompletedAt != nil})
 		}
@@ -321,6 +329,7 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 			if err != nil {
 				return empty, err
 			}
+			evidence := fmt.Sprintf("验收程序 %s\n退出码 %d\nSHA-256 %s", proof.Name, *proof.ExitCode, proof.Sha256)
 			if *proof.ExitCode == 0 {
 				if r.cfg.trial != nil {
 					if err := r.uploadTrial(ctx, c, &proof); err != nil {
@@ -328,6 +337,9 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 					}
 				} else if r.cfg.Preview.enabled() {
 					if err := r.publishPreview(ctx, c, previous); err != nil {
+						if why, ok := errors.AsType[previewRejection](err); ok {
+							return apigen.ReportWorkRunRequest{Kind: "fail", Summary: "本地验收程序通过，" + why.Error(), Detail: &evidence}, nil
+						}
 						return empty, err
 					}
 				} else if detail.Check != nil {
@@ -340,13 +352,12 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 						return empty, err
 					}
 					if !check.Passed {
-						return apigen.ReportWorkRunRequest{Kind: "fail", Summary: "本地程序通过，已发布页面未满足验收条件"}, nil
+						return apigen.ReportWorkRunRequest{Kind: "fail", Summary: "本地程序通过，已发布页面未满足验收条件", Detail: &evidence}, nil
 					}
 				}
 				return apigen.ReportWorkRunRequest{Kind: "complete", Summary: res.Summary, Verification: &proof}, nil
 			}
 			summary := fmt.Sprintf("验收未通过，退出码 %d", *proof.ExitCode)
-			evidence := fmt.Sprintf("%s\nSHA-256 %s", proof.Name, proof.Sha256)
 			failed := apigen.ReportWorkRunRequest{Kind: "tool", Summary: summary, Detail: &evidence}
 			if turn == r.cfg.Turns {
 				failed.Kind = "fail"

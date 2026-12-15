@@ -298,6 +298,22 @@ func registerWorkboardTools(server *mcp.Server, endpoint string) {
 		}) (apigen.WorkGoalReview, error) {
 			return api.CreateWorkGoalReview(ctx, in.ProjectID, in.GoalID, in.CreateWorkGoalReviewRequest)
 		})
+	boardTool(server, endpoint, "pin_task_knowledge", "Pin one reviewed knowledge version to a task. Read the task and entry versions before pinning.",
+		func(ctx context.Context, api *client.Client, in struct {
+			taskRef
+			apigen.PinWorkKnowledgeRequest
+		}) (apigen.WorkKnowledgeReference, error) {
+			return api.PinWorkKnowledge(ctx, in.ProjectID, in.TaskID, in.PinWorkKnowledgeRequest)
+		})
+	boardTool(server, endpoint, "unpin_task_knowledge", "Remove a knowledge reference from this task using its reference ID and the current task version.",
+		func(ctx context.Context, api *client.Client, in struct {
+			taskRef
+			ReferenceID     string `json:"reference_id"`
+			ExpectedVersion int    `json:"expected_version"`
+		}) (workReceipt, error) {
+			err := api.UnpinWorkKnowledge(ctx, in.ProjectID, in.TaskID, in.ReferenceID, in.ExpectedVersion)
+			return workReceipt{Updated: err == nil}, err
+		})
 	boardTool(server, endpoint, "list_knowledge", "Find project knowledge by q or tag.",
 		func(ctx context.Context, api *client.Client, in struct {
 			projectInput

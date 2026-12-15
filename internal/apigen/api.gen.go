@@ -1228,6 +1228,17 @@ type Operation struct {
 	UpdatedAt time.Time          `json:"updated_at"`
 }
 
+// PinWorkKnowledgeRequest defines model for PinWorkKnowledgeRequest.
+type PinWorkKnowledgeRequest struct {
+	EntryId openapi_types.UUID `json:"entry_id"`
+
+	// EntryVersion 已查看并确认的知识版本。
+	EntryVersion int `json:"entry_version"`
+
+	// ExpectedVersion 当前任务版本。
+	ExpectedVersion int `json:"expected_version"`
+}
+
 // PostgresBinding defines model for PostgresBinding.
 type PostgresBinding struct {
 	Database        string             `json:"database"`
@@ -1784,6 +1795,20 @@ type WorkKnowledgePage struct {
 	NextCursor *openapi_types.UUID  `json:"next_cursor,omitempty"`
 }
 
+// WorkKnowledgeReference defines model for WorkKnowledgeReference.
+type WorkKnowledgeReference struct {
+	Body         string             `json:"body"`
+	CreatedAt    time.Time          `json:"created_at"`
+	CreatedBy    openapi_types.UUID `json:"created_by"`
+	EntryId      openapi_types.UUID `json:"entry_id"`
+	EntryVersion int                `json:"entry_version"`
+
+	// Id 本次引用的唯一编号。
+	Id           openapi_types.UUID  `json:"id"`
+	SourceTaskId *openapi_types.UUID `json:"source_task_id,omitempty"`
+	Title        string              `json:"title"`
+}
+
 // WorkRequest defines model for WorkRequest.
 type WorkRequest struct {
 	Answer      string              `json:"answer"`
@@ -1924,10 +1949,13 @@ type WorkTaskDetail struct {
 
 	// EvaluationSourceId 对照评测的来源任务。
 	EvaluationSourceId *openapi_types.UUID `json:"evaluation_source_id,omitempty"`
-	LastCheckpoint     *WorkTaskEvent      `json:"last_checkpoint,omitempty"`
-	Requests           []WorkRequest       `json:"requests"`
-	Runs               []WorkRun           `json:"runs"`
-	Task               WorkTask            `json:"task"`
+
+	// Knowledge 当前任务明确引用的知识版本。评测任务始终为空。
+	Knowledge      []WorkKnowledgeReference `json:"knowledge"`
+	LastCheckpoint *WorkTaskEvent           `json:"last_checkpoint,omitempty"`
+	Requests       []WorkRequest            `json:"requests"`
+	Runs           []WorkRun                `json:"runs"`
+	Task           WorkTask                 `json:"task"`
 }
 
 // WorkTaskEvent defines model for WorkTaskEvent.
@@ -2397,6 +2425,11 @@ type ListWorkTaskActivityParams struct {
 	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// UnpinWorkKnowledgeParams defines parameters for UnpinWorkKnowledge.
+type UnpinWorkKnowledgeParams struct {
+	ExpectedVersion int `form:"expected_version" json:"expected_version"`
+}
+
 // SetProjectWebhookJSONBody defines parameters for SetProjectWebhook.
 type SetProjectWebhookJSONBody struct {
 	Endpoint string `json:"endpoint"`
@@ -2559,6 +2592,9 @@ type AddWorkTaskDependencyJSONRequestBody = AddWorkDependencyRequest
 
 // CreateWorkEvaluationJSONRequestBody defines body for CreateWorkEvaluation for application/json ContentType.
 type CreateWorkEvaluationJSONRequestBody = CreateWorkEvaluationRequest
+
+// PinWorkKnowledgeJSONRequestBody defines body for PinWorkKnowledge for application/json ContentType.
+type PinWorkKnowledgeJSONRequestBody = PinWorkKnowledgeRequest
 
 // CreateWorkTaskRequestJSONRequestBody defines body for CreateWorkTaskRequest for application/json ContentType.
 type CreateWorkTaskRequestJSONRequestBody = CreateWorkRequestRequest
@@ -3391,6 +3427,23 @@ type ClientInterface interface {
 	//
 	// 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。.
 	CreateWorkEvaluation(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CreateWorkEvaluationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PinWorkKnowledgeWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/knowledge (the `PinWorkKnowledge` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 引用本项目知识条目的指定版本。普通任务最多五条，标题和正文共计最多 16000 个字符。.
+	PinWorkKnowledgeWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PinWorkKnowledge performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/knowledge (the `PinWorkKnowledge` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 引用本项目知识条目的指定版本。普通任务最多五条，标题和正文共计最多 16000 个字符。.
+	PinWorkKnowledge(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body PinWorkKnowledgeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UnpinWorkKnowledge performs a DELETE /api/v1/projects/{projectID}/tasks/{taskID}/knowledge/{referenceID} (the `UnpinWorkKnowledge` operationId) request.
+	//
+	// 按引用编号移除任务使用的知识，不影响源条目。.
+	UnpinWorkKnowledge(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, referenceID openapi_types.UUID, params *UnpinWorkKnowledgeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateWorkTaskRequestWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/requests (the `CreateWorkTaskRequest` operationId) request,
 	// with any type of body and a specified content type.
@@ -5767,6 +5820,53 @@ func (c *Client) CreateWorkEvaluationWithBody(ctx context.Context, projectID ope
 // 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。.
 func (c *Client) CreateWorkEvaluation(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CreateWorkEvaluationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateWorkEvaluationRequest(c.Server, projectID, taskID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PinWorkKnowledgeWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/knowledge (the `PinWorkKnowledge` operationId) request,
+// with any type of body and a specified content type.
+//
+// 引用本项目知识条目的指定版本。普通任务最多五条，标题和正文共计最多 16000 个字符。.
+func (c *Client) PinWorkKnowledgeWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPinWorkKnowledgeRequestWithBody(c.Server, projectID, taskID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PinWorkKnowledge performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/knowledge (the `PinWorkKnowledge` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 引用本项目知识条目的指定版本。普通任务最多五条，标题和正文共计最多 16000 个字符。.
+func (c *Client) PinWorkKnowledge(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body PinWorkKnowledgeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPinWorkKnowledgeRequest(c.Server, projectID, taskID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UnpinWorkKnowledge performs a DELETE /api/v1/projects/{projectID}/tasks/{taskID}/knowledge/{referenceID} (the `UnpinWorkKnowledge` operationId) request.
+//
+// 按引用编号移除任务使用的知识，不影响源条目。.
+func (c *Client) UnpinWorkKnowledge(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, referenceID openapi_types.UUID, params *UnpinWorkKnowledgeParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUnpinWorkKnowledgeRequest(c.Server, projectID, taskID, referenceID, params)
 	if err != nil {
 		return nil, err
 	}
@@ -11683,6 +11783,131 @@ func NewCreateWorkEvaluationRequestWithBody(server string, projectID openapi_typ
 	return req, nil
 }
 
+// NewPinWorkKnowledgeRequest calls the generic PinWorkKnowledge builder with application/json body
+func NewPinWorkKnowledgeRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, body PinWorkKnowledgeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPinWorkKnowledgeRequestWithBody(server, projectID, taskID, "application/json", bodyReader)
+}
+
+// NewPinWorkKnowledgeRequestWithBody constructs an http.Request for the PinWorkKnowledge method, with any body, and a specified content type
+func NewPinWorkKnowledgeRequestWithBody(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/knowledge", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewUnpinWorkKnowledgeRequest constructs an http.Request for the UnpinWorkKnowledge method
+func NewUnpinWorkKnowledgeRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, referenceID openapi_types.UUID, params *UnpinWorkKnowledgeParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "referenceID", referenceID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/knowledge/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "expected_version", params.ExpectedVersion, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewCreateWorkTaskRequestRequest calls the generic CreateWorkTaskRequest builder with application/json body
 func NewCreateWorkTaskRequestRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, body CreateWorkTaskRequestJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -13467,6 +13692,27 @@ type ClientWithResponsesInterface interface {
 	//
 	// 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。.
 	CreateWorkEvaluationWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CreateWorkEvaluationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkEvaluationResponse, error)
+
+	// PinWorkKnowledgeWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/knowledge (the `PinWorkKnowledge` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 引用本项目知识条目的指定版本。普通任务最多五条，标题和正文共计最多 16000 个字符。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PinWorkKnowledgeWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PinWorkKnowledgeResponse, error)
+
+	// PinWorkKnowledgeWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/knowledge (the `PinWorkKnowledge` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 引用本项目知识条目的指定版本。普通任务最多五条，标题和正文共计最多 16000 个字符。.
+	PinWorkKnowledgeWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body PinWorkKnowledgeJSONRequestBody, reqEditors ...RequestEditorFn) (*PinWorkKnowledgeResponse, error)
+
+	// UnpinWorkKnowledgeWithResponse performs a DELETE /api/v1/projects/{projectID}/tasks/{taskID}/knowledge/{referenceID} (the `UnpinWorkKnowledge` operationId) request.
+	//
+	// 按引用编号移除任务使用的知识，不影响源条目。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UnpinWorkKnowledgeWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, referenceID openapi_types.UUID, params *UnpinWorkKnowledgeParams, reqEditors ...RequestEditorFn) (*UnpinWorkKnowledgeResponse, error)
 
 	// CreateWorkTaskRequestWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/requests (the `CreateWorkTaskRequest` operationId) request,
 	// with any type of body and a specified content type.
@@ -21237,6 +21483,165 @@ func (r CreateWorkEvaluationResponse) ContentType() string {
 	return ""
 }
 
+type PinWorkKnowledgeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *WorkKnowledgeReference
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r PinWorkKnowledgeResponse) GetJSON201() *WorkKnowledgeReference {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PinWorkKnowledgeResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r PinWorkKnowledgeResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PinWorkKnowledgeResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PinWorkKnowledgeResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r PinWorkKnowledgeResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r PinWorkKnowledgeResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PinWorkKnowledgeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PinWorkKnowledgeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PinWorkKnowledgeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PinWorkKnowledgeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UnpinWorkKnowledgeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UnpinWorkKnowledgeResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UnpinWorkKnowledgeResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UnpinWorkKnowledgeResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UnpinWorkKnowledgeResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r UnpinWorkKnowledgeResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r UnpinWorkKnowledgeResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UnpinWorkKnowledgeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UnpinWorkKnowledgeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UnpinWorkKnowledgeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UnpinWorkKnowledgeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type CreateWorkTaskRequestResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -24455,6 +24860,45 @@ func (c *ClientWithResponses) CreateWorkEvaluationWithResponse(ctx context.Conte
 		return nil, err
 	}
 	return ParseCreateWorkEvaluationResponse(rsp)
+}
+
+// PinWorkKnowledgeWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/knowledge (the `PinWorkKnowledge` operationId) request,
+// with any type of body and a specified content type.
+//
+// 引用本项目知识条目的指定版本。普通任务最多五条，标题和正文共计最多 16000 个字符。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PinWorkKnowledgeWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PinWorkKnowledgeResponse, error) {
+	rsp, err := c.PinWorkKnowledgeWithBody(ctx, projectID, taskID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePinWorkKnowledgeResponse(rsp)
+}
+
+// PinWorkKnowledgeWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/knowledge (the `PinWorkKnowledge` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 引用本项目知识条目的指定版本。普通任务最多五条，标题和正文共计最多 16000 个字符。.
+func (c *ClientWithResponses) PinWorkKnowledgeWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body PinWorkKnowledgeJSONRequestBody, reqEditors ...RequestEditorFn) (*PinWorkKnowledgeResponse, error) {
+	rsp, err := c.PinWorkKnowledge(ctx, projectID, taskID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePinWorkKnowledgeResponse(rsp)
+}
+
+// UnpinWorkKnowledgeWithResponse performs a DELETE /api/v1/projects/{projectID}/tasks/{taskID}/knowledge/{referenceID} (the `UnpinWorkKnowledge` operationId) request.
+//
+// 按引用编号移除任务使用的知识，不影响源条目。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UnpinWorkKnowledgeWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, referenceID openapi_types.UUID, params *UnpinWorkKnowledgeParams, reqEditors ...RequestEditorFn) (*UnpinWorkKnowledgeResponse, error) {
+	rsp, err := c.UnpinWorkKnowledge(ctx, projectID, taskID, referenceID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUnpinWorkKnowledgeResponse(rsp)
 }
 
 // CreateWorkTaskRequestWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/requests (the `CreateWorkTaskRequest` operationId) request,
@@ -30884,6 +31328,138 @@ func ParseCreateWorkEvaluationResponse(rsp *http.Response) (*CreateWorkEvaluatio
 	return response, nil
 }
 
+// ParsePinWorkKnowledgeResponse parses an HTTP response from a PinWorkKnowledgeWithResponse call
+func ParsePinWorkKnowledgeResponse(rsp *http.Response) (*PinWorkKnowledgeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PinWorkKnowledgeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest WorkKnowledgeReference
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUnpinWorkKnowledgeResponse parses an HTTP response from a UnpinWorkKnowledgeWithResponse call
+func ParseUnpinWorkKnowledgeResponse(rsp *http.Response) (*UnpinWorkKnowledgeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UnpinWorkKnowledgeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseCreateWorkTaskRequestResponse parses an HTTP response from a CreateWorkTaskRequestWithResponse call
 func ParseCreateWorkTaskRequestResponse(rsp *http.Response) (*CreateWorkTaskRequestResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -32361,6 +32937,12 @@ type ServerInterface interface {
 
 	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/evaluations)
 	CreateWorkEvaluation(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
+
+	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/knowledge)
+	PinWorkKnowledge(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
+
+	// (DELETE /api/v1/projects/{projectID}/tasks/{taskID}/knowledge/{referenceID})
+	UnpinWorkKnowledge(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, referenceID openapi_types.UUID, params UnpinWorkKnowledgeParams)
 
 	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/requests)
 	CreateWorkTaskRequest(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
@@ -36325,6 +36907,94 @@ func (siw *ServerInterfaceWrapper) CreateWorkEvaluation(c *gin.Context) {
 	siw.Handler.CreateWorkEvaluation(c, projectID, taskID)
 }
 
+// PinWorkKnowledge operation middleware
+func (siw *ServerInterfaceWrapper) PinWorkKnowledge(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PinWorkKnowledge(c, projectID, taskID)
+}
+
+// UnpinWorkKnowledge operation middleware
+func (siw *ServerInterfaceWrapper) UnpinWorkKnowledge(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "referenceID" -------------
+	var referenceID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "referenceID", c.Param("referenceID"), &referenceID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter referenceID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UnpinWorkKnowledgeParams
+
+	// ------------- Required query parameter "expected_version" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "expected_version", c.Request.URL.Query(), &params.ExpectedVersion, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter expected_version: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UnpinWorkKnowledge(c, projectID, taskID, referenceID, params)
+}
+
 // CreateWorkTaskRequest operation middleware
 func (siw *ServerInterfaceWrapper) CreateWorkTaskRequest(c *gin.Context) {
 
@@ -37031,6 +37701,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/transitions", wrapper.TransitionWorkTask)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/activity", wrapper.ListWorkTaskActivity)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/activity", wrapper.AddWorkTaskActivity)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/knowledge", wrapper.PinWorkKnowledge)
+	router.DELETE(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/knowledge/:referenceID", wrapper.UnpinWorkKnowledge)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/checklist", wrapper.AddWorkChecklistItem)
 	router.DELETE(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/checklist/:itemID", wrapper.DeleteWorkChecklistItem)
 	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/checklist/:itemID", wrapper.UpdateWorkChecklistItem)

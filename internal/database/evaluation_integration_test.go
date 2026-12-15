@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -55,7 +56,20 @@ func TestWorkEvaluation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = api.QueueWorkRun(ctx, p.ID, task.Id.String(), apigen.QueueWorkRunRequest{Agent: "local", ExpectedVersion: 1})
+	entry, err := api.CreateWorkKnowledge(ctx, p.ID, apigen.CreateWorkKnowledgeRequest{Title: "交付指南", Body: "写明命令 git rev-parse HEAD"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := apigen.PinWorkKnowledgeRequest{EntryId: entry.Id, EntryVersion: entry.Version, ExpectedVersion: task.Version}
+	ref, err := api.PinWorkKnowledge(ctx, p.ID, task.Id.String(), pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := api.GetWorkTask(ctx, p.ID, task.Id.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = api.QueueWorkRun(ctx, p.ID, task.Id.String(), apigen.QueueWorkRunRequest{Agent: "local", ExpectedVersion: source.Task.Version})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +107,9 @@ func TestWorkEvaluation(t *testing.T) {
 		return &apigen.WorkVerification{Name: "cat", ExitCode: new(cmd.ProcessState.ExitCode()), Sha256: fmt.Sprintf("%x", sha256.Sum256(data))}
 	}
 	c := claim("local")
+	if len(c.Detail.Knowledge) != 1 || c.Detail.Knowledge[0].Id != ref.Id {
+		t.Fatal("来源任务缺少已确认的知识")
+	}
 	const page = "<h1>构建报告</h1>"
 	file := attach(task.Id, "build", page)
 	_, err = api.ReportWorkRun(ctx, p.ID, c.Run.Id.String(), apigen.ReportWorkRunRequest{Kind: "complete", Summary: "已输出静态页面", LeaseToken: c.LeaseToken, ReplayKey: uuid.New(), Verification: proof(page)})
@@ -125,6 +142,9 @@ func TestWorkEvaluation(t *testing.T) {
 	}
 	for idx, tr := range ev.Trials {
 		run := claim(tr.Agent)
+		if len(run.Detail.Knowledge) != 0 {
+			t.Fatal("领取评测任务时包含了来源任务的知识")
+		}
 		if run.Run.TaskId != tr.TaskId || bytes.Contains([]byte(run.Detail.Task.Description), []byte(setup.ExpectedText)) != (idx == 1) {
 			t.Fatal("两组要求未隔离")
 		}
@@ -204,6 +224,17 @@ func TestWorkEvaluation(t *testing.T) {
 	queued, err := api.GetWorkTask(ctx, p.ID, id)
 	if err != nil || queued.EvaluationSourceId == nil || *queued.EvaluationSourceId != task.Id || len(queued.Runs) != 1 {
 		t.Fatal("无法追溯评测来源", err)
+	}
+	if len(queued.Knowledge) != 0 {
+		t.Fatal("评测详情包含了来源任务的知识")
+	}
+	pin.ExpectedVersion = queued.Task.Version
+	if _, err := api.PinWorkKnowledge(ctx, p.ID, id, pin); err == nil || !strings.Contains(err.Error(), "HTTP 409") {
+		t.Fatal("评测任务必须拒绝额外的知识引用", err)
+	}
+	source, err = api.GetWorkTask(ctx, p.ID, task.Id.String())
+	if err != nil || len(source.Knowledge) != 1 || source.Knowledge[0].Id != ref.Id || source.Knowledge[0].Body != entry.Body {
+		t.Fatal("评测改变了来源任务的知识", err)
 	}
 	if _, err := api.AddWorkChecklistItem(ctx, p.ID, id, apigen.AddWorkChecklistItemRequest{Title: "另加条件"}); err == nil {
 		t.Error("允许改变评测检查项")

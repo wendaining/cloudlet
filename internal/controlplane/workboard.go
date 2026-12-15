@@ -672,6 +672,10 @@ func workRequestResponse(request workboard.TaskRequest) apigen.WorkRequest {
 }
 
 func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.WorkTaskDetail {
+	refs := make([]apigen.WorkKnowledgeReference, 0, len(detail.Knowledge))
+	for _, ref := range detail.Knowledge {
+		refs = append(refs, workKnowledgeReferenceResponse(ref))
+	}
 	checklist := make([]apigen.WorkChecklistItem, 0, len(detail.Checklist))
 	for _, item := range detail.Checklist {
 		checklist = append(checklist, workChecklistItemResponse(item))
@@ -698,6 +702,7 @@ func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.Wor
 		last = new(workTaskEventResponse(*detail.LastCheckpoint))
 	}
 	return apigen.WorkTaskDetail{
+		Knowledge:          refs,
 		LastCheckpoint:     last,
 		EvaluationSourceId: detail.EvaluationSourceID,
 		Task:               workTaskResponse(detail.Task), Checklist: checklist, Dependencies: dependencies,
