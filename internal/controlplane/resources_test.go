@@ -112,3 +112,15 @@ func TestContainerResourceResponseMapping(t *testing.T) {
 		t.Fatalf("container resource mapping mismatch: %+v", mapped)
 	}
 }
+
+func TestResourceGatewayURL(t *testing.T) {
+	for _, tc := range []struct{ host, port, path, expected string }{
+		{"time.localhost", "8081", "/", "http://time.localhost:8081/"},
+		{"gallery.localhost", "80", "/images", "http://gallery.localhost/images"},
+		{"archive.localhost", "9090", "/docs/旧版本", "http://archive.localhost:9090/docs/%E6%97%A7%E7%89%88%E6%9C%AC"},
+	} {
+		if got := resourceGatewayURL(tc.host, tc.port, tc.path); got != tc.expected {
+			t.Errorf("Gateway URL %s, want %s", got, tc.expected)
+		}
+	}
+}

@@ -805,8 +805,11 @@ type ContainerResourceStatus struct {
 	ExecutionId openapi_types.UUID `json:"execution_id"`
 
 	// ExecutionState 平台记录的执行状态，取值为 pending、running、stopped 或 failed。
-	ExecutionState  string             `json:"execution_state"`
-	Failure         string             `json:"failure"`
+	ExecutionState string `json:"execution_state"`
+	Failure        string `json:"failure"`
+
+	// GatewayUrl 当前活动执行对外提供的 Gateway 路径。
+	GatewayUrl      *string            `json:"gateway_url,omitempty"`
 	Generation      int64              `json:"generation"`
 	Hostname        string             `json:"hostname"`
 	Id              openapi_types.UUID `json:"id"`
@@ -1975,11 +1978,14 @@ type WorkerResourceStatus struct {
 	DesiredState string `json:"desired_state"`
 
 	// ExecutionState 平台记录的首次执行状态。各副本执行状态见 replicas。
-	ExecutionState string               `json:"execution_state"`
-	Failure        string               `json:"failure"`
-	Hostname       string               `json:"hostname"`
-	Id             openapi_types.UUID   `json:"id"`
-	LastExit       *WorkerExecutionExit `json:"last_exit,omitempty"`
+	ExecutionState string `json:"execution_state"`
+	Failure        string `json:"failure"`
+
+	// GatewayUrl 活动版本的 Gateway 地址。未配置监听端口时省略。
+	GatewayUrl *string              `json:"gateway_url,omitempty"`
+	Hostname   string               `json:"hostname"`
+	Id         openapi_types.UUID   `json:"id"`
+	LastExit   *WorkerExecutionExit `json:"last_exit,omitempty"`
 
 	// LatestDeploymentId 最近一次部署版本标识。
 	LatestDeploymentId openapi_types.UUID `json:"latest_deployment_id"`

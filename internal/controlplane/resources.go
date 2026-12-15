@@ -3,7 +3,9 @@ package controlplane
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -35,6 +37,25 @@ func (h *handler) GetProjectResources(c *gin.Context, projectID string) {
 		return
 	}
 
+	if address := h.config.GatewayAddress; address != "" {
+		_, port, err := net.SplitHostPort(address)
+		if err != nil {
+			h.failure(c, err)
+			return
+		}
+		if port != "" && port != "0" {
+			for i, item := range workers {
+				if item.ActiveDeploymentId != nil {
+					workers[i].GatewayUrl = new(resourceGatewayURL(item.Hostname, port, "/"))
+				}
+			}
+			for i, item := range containersList {
+				if item.ActiveExecutionId != nil {
+					containersList[i].GatewayUrl = new(resourceGatewayURL(item.Hostname, port, item.PathPrefix))
+				}
+			}
+		}
+	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, apigen.ProjectResources{
 		ObservedAt: time.Now().UTC(),
@@ -42,6 +63,13 @@ func (h *handler) GetProjectResources(c *gin.Context, projectID string) {
 		Workers:    workers,
 		Containers: containersList,
 	})
+}
+
+func resourceGatewayURL(hostname, port, path string) string {
+	if port != "80" {
+		hostname = net.JoinHostPort(hostname, port)
+	}
+	return (&url.URL{Scheme: "http", Host: hostname, Path: path}).String()
 }
 
 func (h *handler) projectWorkerResources(ctx context.Context, projectID uuid.UUID) ([]apigen.WorkerResourceStatus, error) {

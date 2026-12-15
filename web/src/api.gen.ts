@@ -2598,6 +2598,11 @@ export interface components {
              */
             latest_deployment_id: string;
             /**
+             * Format: uri
+             * @description 活动版本的 Gateway 地址。未配置监听端口时省略。
+             */
+            gateway_url?: string;
+            /**
              * Format: int64
              * @description 当前应提供服务的副本数。没有活动版本时为零。
              */
@@ -2643,6 +2648,11 @@ export interface components {
              * @description 当前活动执行标识；容器已停止或失败时省略。
              */
             active_execution_id?: string;
+            /**
+             * Format: uri
+             * @description 当前活动执行对外提供的 Gateway 路径。
+             */
+            gateway_url?: string;
             /**
              * Format: uuid
              * @description 当前活动或最近一次执行标识。
