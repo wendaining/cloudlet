@@ -1700,6 +1700,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 查询来源任务的对照评测历史。 */
+        get: operations["listWorkEvaluations"];
+        put?: never;
+        /** @description 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。 */
+        post: operations["createWorkEvaluation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/evaluations/{evaluationID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                evaluationID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 查询两次执行的输入、实际交付物和验收结果。 */
+        get: operations["getWorkEvaluation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2714,6 +2755,11 @@ export interface components {
             updated_at: string;
         };
         WorkTaskDetail: {
+            /**
+             * Format: uuid
+             * @description 对照评测的来源任务。
+             */
+            evaluation_source_id?: string;
             check?: components["schemas"]["WorkCheck"];
             task: components["schemas"]["WorkTask"];
             checklist: components["schemas"]["WorkChecklistItem"][];
@@ -3013,6 +3059,13 @@ export interface components {
         /** @enum {string} */
         WorkRunEventKind: "checkpoint" | "tool" | "artifact" | "decision" | "complete" | "fail";
         WorkVerification: {
+            /** @description 对照执行起始页面的 SHA-256。 */
+            initial_digest?: string;
+            /**
+             * Format: uuid
+             * @description 对照任务登记的独立交付文件。
+             */
+            output_resource_id?: string;
             name: string;
             exit_code: number;
             sha256: string;
@@ -3126,6 +3179,60 @@ export interface components {
             task_id?: string;
             reason: string;
             expected_version: number;
+        };
+        CreateWorkEvaluationRequest: {
+            /** Format: int64 */
+            correction_event_id: number;
+            /** Format: uuid */
+            resource_id: string;
+            instruction: string;
+            expected_text: string;
+        };
+        WorkEvaluation: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            task_id: string;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            correction_event_id: number;
+            /** Format: uuid */
+            resource_id: string;
+            instruction: string;
+            expected_text: string;
+            correction: string;
+            site_name: string;
+            /** Format: uuid */
+            version_id: string;
+            initial_digest: string;
+            archive_digest: string;
+            trials: components["schemas"]["WorkTrial"][];
+        };
+        WorkTrial: {
+            /** Format: uuid */
+            task_id: string;
+            variant: string;
+            agent: string;
+            /** Format: uuid */
+            run_id?: string;
+            /** Format: uuid */
+            output_resource_id?: string;
+            /** Format: uuid */
+            output_version_id?: string;
+            output_site?: string;
+            output_digest?: string;
+            passed?: boolean;
+            /** Format: date-time */
+            evaluated_at?: string;
+            state: string;
+        };
+        WorkEvaluations: {
+            evaluations: components["schemas"]["WorkEvaluation"][];
         };
     };
     responses: {
@@ -5772,6 +5879,8 @@ export interface operations {
                 priority?: components["schemas"]["WorkTaskPriority"];
                 owner_id?: string;
                 mine?: boolean;
+                /** @description true 只列出对照评测任务，false 只列出普通任务。省略时包含两类任务。 */
+                trial?: boolean;
                 unassigned?: boolean;
                 tag?: string;
                 q?: string;
@@ -6938,6 +7047,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkResource"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkEvaluations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询来源任务的对照评测历史。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkEvaluations"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorkEvaluation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkEvaluationRequest"];
+            };
+        };
+        responses: {
+            /** @description 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkEvaluation"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkEvaluation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                evaluationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询两次执行的输入、实际交付物和验收结果。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkEvaluation"];
                 };
             };
             400: components["responses"]["Error"];

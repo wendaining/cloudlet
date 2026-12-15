@@ -2587,6 +2587,11 @@ paths:
           in: query
           schema:
             type: boolean
+        - name: trial
+          in: query
+          description: true 只列出对照评测任务，false 只列出普通任务。省略时包含两类任务。
+          schema:
+            type: boolean
         - name: unassigned
           in: query
           schema:
@@ -4026,6 +4031,112 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkResource"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/tasks/{taskID}/evaluations:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: taskID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: createWorkEvaluation
+      description: 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkEvaluationRequest"
+      responses:
+        "201":
+          description: 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkEvaluation"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: listWorkEvaluations
+      description: 查询来源任务的对照评测历史。
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 查询来源任务的对照评测历史。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkEvaluations"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/evaluations/{evaluationID}:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: evaluationID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getWorkEvaluation
+      description: 查询两次执行的输入、实际交付物和验收结果。
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 查询两次执行的输入、实际交付物和验收结果。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkEvaluation"
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -6101,6 +6212,10 @@ components:
         - available_actions
         - runs
       properties:
+        evaluation_source_id:
+          type: string
+          format: uuid
+          description: 对照评测的来源任务。
         check:
           $ref: '#/components/schemas/WorkCheck'
         task:
@@ -6898,6 +7013,13 @@ components:
         - exit_code
         - sha256
       properties:
+        initial_digest:
+          type: string
+          description: 对照执行起始页面的 SHA-256。
+        output_resource_id:
+          type: string
+          format: uuid
+          description: 对照任务登记的独立交付文件。
         name:
           type: string
           minLength: 1
@@ -7224,6 +7346,139 @@ components:
           maxLength: 500
         expected_version:
           type: integer
+    CreateWorkEvaluationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - correction_event_id
+        - resource_id
+        - instruction
+        - expected_text
+      properties:
+        correction_event_id:
+          type: integer
+          format: int64
+        resource_id:
+          type: string
+          format: uuid
+        instruction:
+          type: string
+          minLength: 1
+          maxLength: 8000
+        expected_text:
+          type: string
+          minLength: 1
+          maxLength: 500
+    WorkEvaluation:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - project_id
+        - task_id
+        - created_by
+        - created_at
+        - correction_event_id
+        - resource_id
+        - instruction
+        - expected_text
+        - correction
+        - site_name
+        - version_id
+        - initial_digest
+        - archive_digest
+        - trials
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        correction_event_id:
+          type: integer
+          format: int64
+        resource_id:
+          type: string
+          format: uuid
+        instruction:
+          type: string
+          minLength: 1
+          maxLength: 8000
+        expected_text:
+          type: string
+          minLength: 1
+          maxLength: 500
+        correction:
+          type: string
+        site_name:
+          type: string
+        version_id:
+          type: string
+          format: uuid
+        initial_digest:
+          type: string
+        archive_digest:
+          type: string
+        trials:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkTrial"
+    WorkTrial:
+      type: object
+      additionalProperties: false
+      required:
+        - task_id
+        - variant
+        - agent
+        - state
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        variant:
+          type: string
+        agent:
+          type: string
+        run_id:
+          type: string
+          format: uuid
+        output_resource_id:
+          type: string
+          format: uuid
+        output_version_id:
+          type: string
+          format: uuid
+        output_site:
+          type: string
+        output_digest:
+          type: string
+        passed:
+          type: boolean
+        evaluated_at:
+          type: string
+          format: date-time
+        state:
+          type: string
+    WorkEvaluations:
+      type: object
+      additionalProperties: false
+      required:
+        - evaluations
+      properties:
+        evaluations:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkEvaluation"
   responses:
     StaticSiteVersion:
       description: 不可变静态站点版本

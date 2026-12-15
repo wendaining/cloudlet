@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -108,12 +109,12 @@ func ensureManual(tx *gorm.DB, task Task) error {
 }
 
 func (s *Store) Queue(ctx context.Context, projectID, taskID, actorID uuid.UUID, input QueueInput) (Run, error) {
-	if !agentName.MatchString(input.Agent) || input.Retries < 0 || input.Retries > 5 || input.ExpectedVersion <= 0 {
+	if !agentName.MatchString(input.Agent) || strings.HasPrefix(input.Agent, "evaluation-") || input.Retries < 0 || input.Retries > 5 || input.ExpectedVersion <= 0 {
 		return Run{}, invalid("请检查执行端名称、任务版本和恢复次数")
 	}
 	var run Run
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}

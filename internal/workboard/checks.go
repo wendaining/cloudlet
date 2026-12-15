@@ -173,6 +173,9 @@ func (s *Store) CheckSite(ctx context.Context, publisher *routes.Publisher, addr
 	if task.Version != in.ExpectedVersion {
 		return Check{}, conflict("请先读取最新任务版本")
 	}
+	if err := ordinaryTask(db, taskID); err != nil {
+		return Check{}, err
+	}
 	site, err := readCurrentSite(db, projectID, name, false)
 	if err != nil {
 		return Check{}, err

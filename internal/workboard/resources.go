@@ -347,6 +347,15 @@ func (s *Store) ManageResource(ctx context.Context, projectID, id, actor uuid.UU
 			r.Temporary = false
 			summary = "保留资源"
 		case "release":
+			if r.Kind == "file" {
+				var used bool
+				if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM work_evaluations WHERE resource_id=? UNION ALL SELECT 1 FROM work_trials WHERE output_resource_id=?)", r.ID, r.ID).Scan(&used).Error; err != nil {
+					return err
+				}
+				if used {
+					return conflict("该文件是对照评测的依据，需要保留")
+				}
+			}
 			borrowed, err := hasBorrowers(tx, id)
 			if err != nil {
 				return err

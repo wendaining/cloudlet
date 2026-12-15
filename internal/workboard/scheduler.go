@@ -35,10 +35,11 @@ func (s *Store) Reconcile(ctx context.Context) error {
 			if err := finishRun(tx, run, RunInterrupted, summary, now); err != nil {
 				return err
 			}
-			if err := returnTask(tx, run, now); err != nil {
+			status, err := returnTask(tx, run, now, summary)
+			if err != nil {
 				return err
 			}
-			if err := runActivity(tx, run, nil, "run_interrupted", summary, "", statusPointer(TaskStatusInProgress), statusPointer(TaskStatusReady)); err != nil {
+			if err := runActivity(tx, run, nil, "run_interrupted", summary, "", statusPointer(TaskStatusInProgress), statusPointer(status)); err != nil {
 				return err
 			}
 			if run.RetriesLeft > 0 {

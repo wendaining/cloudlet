@@ -119,7 +119,7 @@ func (h *handler) ReportWorkRun(c *gin.Context, projectID, runID uuid.UUID) {
 			c.JSON(http.StatusBadRequest, apigen.Error{Message: "验收记录缺少退出码"})
 			return
 		}
-		in.Verification = &workboard.Verification{Name: v.Name, SHA256: v.Sha256, ExitCode: *v.ExitCode}
+		in.Verification = &workboard.Verification{Name: v.Name, SHA256: v.Sha256, ExitCode: *v.ExitCode, InitialDigest: stringValue(v.InitialDigest), OutputResourceID: v.OutputResourceId}
 	}
 	event, err := h.workboard.Report(c.Request.Context(), projectID, runID, user, stringValue(body.LeaseToken), in)
 	if err != nil {
