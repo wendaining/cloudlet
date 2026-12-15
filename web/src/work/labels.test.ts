@@ -1,5 +1,18 @@
 import { it, expect } from 'vitest';
-import { checkText, groupActivity, timeSpan, trace } from './labels';
+import {
+  agentLabel,
+  checkText,
+  groupActivity,
+  timeSpan,
+  trace,
+} from './labels';
+
+it('区分评测组与普通执行端名称', () => {
+  expect(agentLabel('evaluation-123-baseline')).toBe('原始组');
+  expect(agentLabel('evaluation-123-corrected')).toBe('纠正组');
+  expect(agentLabel('docs-baseline')).toBe('docs-baseline');
+  expect(agentLabel('codex')).toBe('codex');
+});
 
 it('按实际时间排序，执行段和等待段共同覆盖整段时间', () => {
   const t = Date.UTC(2026, 11, 15, 8);

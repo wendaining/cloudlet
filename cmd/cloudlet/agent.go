@@ -138,6 +138,19 @@ func newAgentCommand() *cobra.Command {
 		}
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(run)
 	}}
-	root.AddCommand(watch, queue, list, cancel)
+	evaluate := &cobra.Command{Use: "evaluate CASE_ID", Short: "Compare two Codex runs in separate temporary checkouts using the same source page", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		api, err := connect(cmd)
+		if err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		result, err := agent.Evaluate(ctx, api, cfg.ProjectID, args[0], cmd.ErrOrStderr())
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+	}}
+	root.AddCommand(watch, queue, list, cancel, evaluate)
 	return root
 }

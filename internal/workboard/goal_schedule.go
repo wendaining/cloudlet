@@ -60,7 +60,7 @@ func planChanges(goal Goal, actor uuid.UUID, in UpdateGoalInput, updates map[str
 		return invalid("复查目标的说明和验收标准合计最多 49000 个字符")
 	}
 	if p := in.ReviewPlan; p != nil {
-		if !agentName.MatchString(p.Agent) || p.Minutes < 1 || p.Minutes > 525600 {
+		if !agentName.MatchString(p.Agent) || strings.HasPrefix(p.Agent, "evaluation-") || p.Minutes < 1 || p.Minutes > 525600 {
 			return invalid("复查需要有效的执行端名称和 1 到 525600 分钟的间隔")
 		}
 		updates["review_agent"] = p.Agent

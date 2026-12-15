@@ -46,7 +46,7 @@ database:
   - 'internal/agent/**'
   - 'internal/workboard/**'
   - 'internal/mcpserver/**'
-  - 'pkg/client/workboard.go'
+  - 'pkg/client/**'
   - 'cmd/cloudlet/**'
   - 'internal/database/**'
   - 'internal/browser/**'

@@ -30,6 +30,7 @@ type ListTasksFilter struct {
 	Priority   string
 	OwnerID    *uuid.UUID
 	Mine       bool
+	Trial      *bool
 	Unassigned bool
 	Tag        string
 	Query      string
@@ -55,6 +56,7 @@ type UpdateTaskInput struct {
 }
 
 type TransitionInput struct {
+	verifiedTrial   bool
 	Action          string
 	ExpectedVersion int
 	Note            string
@@ -159,6 +161,9 @@ func (s *Store) ListTasks(ctx context.Context, projectID, actorID uuid.UUID, fil
 		return nil, nil, invalid("任务分页编号必须为正数")
 	}
 	query := s.db.WithContext(ctx).Model(&Task{}).Where("project_id = ?", projectID)
+	if filter.Trial != nil {
+		query = query.Where("EXISTS (SELECT 1 FROM work_trials t WHERE t.task_id = work_tasks.id) = ?", *filter.Trial)
+	}
 	if filter.Status != "" {
 		query = query.Where("status = ?", filter.Status)
 	}
@@ -205,6 +210,10 @@ func (s *Store) GetTask(ctx context.Context, projectID, taskID uuid.UUID) (TaskD
 		return TaskDetail{}, err
 	}
 	detail := TaskDetail{Task: task}
+	detail.EvaluationSourceID, err = trialSource(s.db.WithContext(ctx), taskID)
+	if err != nil {
+		return TaskDetail{}, err
+	}
 	detail.Check, err = s.latestCheck(s.db.WithContext(ctx), task, false)
 	if err != nil {
 		return TaskDetail{}, err
@@ -350,7 +359,7 @@ func (s *Store) UpdateTask(ctx context.Context, projectID, taskID, actorID uuid.
 	now := time.Now().UTC()
 	var updated Task
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -410,6 +419,11 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 			return conflict("任务已更新到版本 %d", task.Version)
 		}
 		before := task
+		if !input.verifiedTrial {
+			if err := ordinaryTask(tx, taskID); err != nil {
+				return err
+			}
+		}
 		if err := ensureManual(tx, task); err != nil {
 			return err
 		}
@@ -725,7 +739,7 @@ func (s *Store) AddTaskActivity(ctx context.Context, projectID, taskID, actorID 
 	now := time.Now().UTC()
 	var event TaskEvent
 	err = s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -809,7 +823,7 @@ func (s *Store) AddChecklistItem(ctx context.Context, projectID, taskID, actorID
 	now := time.Now().UTC()
 	item := ChecklistItem{ID: uuid.New(), ProjectID: projectID, TaskID: taskID, Title: title, CreatedBy: actorID, CreatedAt: now, UpdatedAt: now}
 	err = s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -847,7 +861,7 @@ func (s *Store) UpdateChecklistItem(ctx context.Context, projectID, taskID, item
 	now := time.Now().UTC()
 	var updated ChecklistItem
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -905,7 +919,7 @@ func (s *Store) UpdateChecklistItem(ctx context.Context, projectID, taskID, item
 func (s *Store) DeleteChecklistItem(ctx context.Context, projectID, taskID, itemID, actorID uuid.UUID) error {
 	now := time.Now().UTC()
 	return s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -963,7 +977,7 @@ func (s *Store) AddTaskDependency(ctx context.Context, projectID, taskID, blocke
 		if err := lockDependencies(tx, projectID); err != nil {
 			return err
 		}
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -1020,7 +1034,7 @@ func (s *Store) RemoveTaskDependency(ctx context.Context, projectID, taskID, blo
 		if err := lockDependencies(tx, projectID); err != nil {
 			return err
 		}
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -1090,7 +1104,7 @@ func (s *Store) CreateTaskRequest(ctx context.Context, projectID, taskID, actorI
 		Status: RequestStatusOpen, CreatedAt: now, UpdatedAt: now,
 	}
 	err = s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		task, err := s.loadTask(tx, projectID, taskID, true)
+		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
@@ -1266,6 +1280,9 @@ func (s *Store) releaseTaskAfterRequest(tx *gorm.DB, task Task, actorID uuid.UUI
 
 func AvailableActions(detail TaskDetail, role string) []string {
 	if role != "owner" && role != "developer" || slices.ContainsFunc(detail.Runs, func(r Run) bool { return r.State == RunQueued || r.State == RunRunning }) {
+		return []string{}
+	}
+	if detail.EvaluationSourceID != nil {
 		return []string{}
 	}
 	var actions []string

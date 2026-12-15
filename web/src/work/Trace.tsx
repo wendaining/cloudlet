@@ -18,6 +18,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { Button, Form, Input, Tooltip } from 'antd';
 import type { Activity, Detail, Run } from './api';
 import {
+  agentLabel,
   clock,
   date,
   groupActivity,
@@ -203,31 +204,34 @@ export function ActivityStream({
   );
   return (
     <div>
-      {canWrite && task.status !== 'closed' && !selected && (
-        <Form
-          name="comment"
-          form={form}
-          className={s.comment}
-          onFinish={(v) => log.mutate(() => api.log(task.id, v))}
-        >
-          <Form.Item
-            name="summary"
-            rules={[
-              { required: true, whitespace: true, message: '填写进展说明' },
-            ]}
+      {canWrite &&
+        !detail.evaluation_source_id &&
+        task.status !== 'closed' &&
+        !selected && (
+          <Form
+            name="comment"
+            form={form}
+            className={s.comment}
+            onFinish={(v) => log.mutate(() => api.log(task.id, v))}
           >
-            <Input
-              placeholder="补充进展或验收证据"
-              aria-label="活动内容"
-              maxLength={500}
-              prefix={<MessageCircle size={15} />}
-            />
-          </Form.Item>
-          <Button htmlType="submit" loading={log.isPending}>
-            记录
-          </Button>
-        </Form>
-      )}
+            <Form.Item
+              name="summary"
+              rules={[
+                { required: true, whitespace: true, message: '填写进展说明' },
+              ]}
+            >
+              <Input
+                placeholder="补充进展或验收证据"
+                aria-label="活动内容"
+                maxLength={500}
+                prefix={<MessageCircle size={15} />}
+              />
+            </Form.Item>
+            <Button htmlType="submit" loading={log.isPending}>
+              记录
+            </Button>
+          </Form>
+        )}
       <Hint error={log.error ?? history.error} />
       {selected && (
         <div className={s.selection}>
@@ -241,7 +245,7 @@ export function ActivityStream({
           const run = detail.runs.find((r) => r.id === event.run_id);
           const lines = group.length > 1;
           const actor = run
-            ? run.agent + ' / ' + run.attempt
+            ? agentLabel(run.agent) + ' / ' + run.attempt
             : (event.actor_email ?? 'Cloudlet');
           const more =
             lines || (event.detail && event.detail !== event.summary);

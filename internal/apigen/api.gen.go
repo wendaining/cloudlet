@@ -904,6 +904,14 @@ type CreateProjectSecretRequest struct {
 	Value string `json:"value"`
 }
 
+// CreateWorkEvaluationRequest defines model for CreateWorkEvaluationRequest.
+type CreateWorkEvaluationRequest struct {
+	CorrectionEventId int64              `json:"correction_event_id"`
+	ExpectedText      string             `json:"expected_text"`
+	Instruction       string             `json:"instruction"`
+	ResourceId        openapi_types.UUID `json:"resource_id"`
+}
+
 // CreateWorkGoalRequest defines model for CreateWorkGoalRequest.
 type CreateWorkGoalRequest struct {
 	Description *string             `json:"description,omitempty"`
@@ -1459,6 +1467,30 @@ type WorkDependency struct {
 	TaskId        openapi_types.UUID  `json:"task_id"`
 }
 
+// WorkEvaluation defines model for WorkEvaluation.
+type WorkEvaluation struct {
+	ArchiveDigest     string             `json:"archive_digest"`
+	Correction        string             `json:"correction"`
+	CorrectionEventId int64              `json:"correction_event_id"`
+	CreatedAt         time.Time          `json:"created_at"`
+	CreatedBy         openapi_types.UUID `json:"created_by"`
+	ExpectedText      string             `json:"expected_text"`
+	Id                openapi_types.UUID `json:"id"`
+	InitialDigest     string             `json:"initial_digest"`
+	Instruction       string             `json:"instruction"`
+	ProjectId         openapi_types.UUID `json:"project_id"`
+	ResourceId        openapi_types.UUID `json:"resource_id"`
+	SiteName          string             `json:"site_name"`
+	TaskId            openapi_types.UUID `json:"task_id"`
+	Trials            []WorkTrial        `json:"trials"`
+	VersionId         openapi_types.UUID `json:"version_id"`
+}
+
+// WorkEvaluations defines model for WorkEvaluations.
+type WorkEvaluations struct {
+	Evaluations []WorkEvaluation `json:"evaluations"`
+}
+
 // WorkGoal defines model for WorkGoal.
 type WorkGoal struct {
 	CompletedTaskCount int                 `json:"completed_task_count"`
@@ -1683,9 +1715,12 @@ type WorkTaskDetail struct {
 	Check            *WorkCheck          `json:"check,omitempty"`
 	Checklist        []WorkChecklistItem `json:"checklist"`
 	Dependencies     []WorkDependency    `json:"dependencies"`
-	Requests         []WorkRequest       `json:"requests"`
-	Runs             []WorkRun           `json:"runs"`
-	Task             WorkTask            `json:"task"`
+
+	// EvaluationSourceId 对照评测的来源任务。
+	EvaluationSourceId *openapi_types.UUID `json:"evaluation_source_id,omitempty"`
+	Requests           []WorkRequest       `json:"requests"`
+	Runs               []WorkRun           `json:"runs"`
+	Task               WorkTask            `json:"task"`
 }
 
 // WorkTaskEvent defines model for WorkTaskEvent.
@@ -1716,11 +1751,32 @@ type WorkTaskPriority string
 // WorkTaskStatus defines model for WorkTaskStatus.
 type WorkTaskStatus string
 
+// WorkTrial defines model for WorkTrial.
+type WorkTrial struct {
+	Agent            string              `json:"agent"`
+	EvaluatedAt      *time.Time          `json:"evaluated_at,omitempty"`
+	OutputDigest     *string             `json:"output_digest,omitempty"`
+	OutputResourceId *openapi_types.UUID `json:"output_resource_id,omitempty"`
+	OutputSite       *string             `json:"output_site,omitempty"`
+	OutputVersionId  *openapi_types.UUID `json:"output_version_id,omitempty"`
+	Passed           *bool               `json:"passed,omitempty"`
+	RunId            *openapi_types.UUID `json:"run_id,omitempty"`
+	State            string              `json:"state"`
+	TaskId           openapi_types.UUID  `json:"task_id"`
+	Variant          string              `json:"variant"`
+}
+
 // WorkVerification defines model for WorkVerification.
 type WorkVerification struct {
-	ExitCode *int   `json:"exit_code"`
-	Name     string `json:"name"`
-	Sha256   string `json:"sha256"`
+	ExitCode *int `json:"exit_code"`
+
+	// InitialDigest 对照执行起始页面的 SHA-256。
+	InitialDigest *string `json:"initial_digest,omitempty"`
+	Name          string  `json:"name"`
+
+	// OutputResourceId 对照任务登记的独立交付文件。
+	OutputResourceId *openapi_types.UUID `json:"output_resource_id,omitempty"`
+	Sha256           string              `json:"sha256"`
 }
 
 // WorkerDeployment defines model for WorkerDeployment.
@@ -2092,13 +2148,16 @@ type ListWorkResourcesParams struct {
 
 // ListWorkTasksParams defines parameters for ListWorkTasks.
 type ListWorkTasksParams struct {
-	Status     *WorkTaskStatus     `form:"status,omitempty" json:"status,omitempty"`
-	Priority   *WorkTaskPriority   `form:"priority,omitempty" json:"priority,omitempty"`
-	OwnerId    *openapi_types.UUID `form:"owner_id,omitempty" json:"owner_id,omitempty"`
-	Mine       *bool               `form:"mine,omitempty" json:"mine,omitempty"`
-	Unassigned *bool               `form:"unassigned,omitempty" json:"unassigned,omitempty"`
-	Tag        *string             `form:"tag,omitempty" json:"tag,omitempty"`
-	Q          *string             `form:"q,omitempty" json:"q,omitempty"`
+	Status   *WorkTaskStatus     `form:"status,omitempty" json:"status,omitempty"`
+	Priority *WorkTaskPriority   `form:"priority,omitempty" json:"priority,omitempty"`
+	OwnerId  *openapi_types.UUID `form:"owner_id,omitempty" json:"owner_id,omitempty"`
+	Mine     *bool               `form:"mine,omitempty" json:"mine,omitempty"`
+
+	// Trial true 只列出对照评测任务，false 只列出普通任务。省略时包含两类任务。
+	Trial      *bool   `form:"trial,omitempty" json:"trial,omitempty"`
+	Unassigned *bool   `form:"unassigned,omitempty" json:"unassigned,omitempty"`
+	Tag        *string `form:"tag,omitempty" json:"tag,omitempty"`
+	Q          *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// Before 读取编号小于该值的任务。
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
@@ -2261,6 +2320,9 @@ type CheckWorkSiteJSONRequestBody = CheckWorkSiteRequest
 
 // AddWorkTaskDependencyJSONRequestBody defines body for AddWorkTaskDependency for application/json ContentType.
 type AddWorkTaskDependencyJSONRequestBody = AddWorkDependencyRequest
+
+// CreateWorkEvaluationJSONRequestBody defines body for CreateWorkEvaluation for application/json ContentType.
+type CreateWorkEvaluationJSONRequestBody = CreateWorkEvaluationRequest
 
 // CreateWorkTaskRequestJSONRequestBody defines body for CreateWorkTaskRequest for application/json ContentType.
 type CreateWorkTaskRequestJSONRequestBody = CreateWorkRequestRequest
@@ -2574,6 +2636,11 @@ type ClientInterface interface {
 	//
 	// 所有者或开发者停止容器，先撤销公开路由，再停止并删除 Docker 容器，确认清理后释放容量。同一幂等键重试返回停止状态。.
 	StopContainer(ctx context.Context, projectID string, containerID string, params *StopContainerParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetWorkEvaluation performs a GET /api/v1/projects/{projectID}/evaluations/{evaluationID} (the `GetWorkEvaluation` operationId) request.
+	//
+	// 查询两次执行的输入、实际交付物和验收结果。.
+	GetWorkEvaluation(ctx context.Context, projectID openapi_types.UUID, evaluationID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListWorkGoals performs a GET /api/v1/projects/{projectID}/goals (the `ListWorkGoals` operationId) request.
 	ListWorkGoals(ctx context.Context, projectID openapi_types.UUID, params *ListWorkGoalsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3020,6 +3087,23 @@ type ClientInterface interface {
 
 	// RemoveWorkTaskDependency performs a DELETE /api/v1/projects/{projectID}/tasks/{taskID}/dependencies/{blockerID} (the `RemoveWorkTaskDependency` operationId) request.
 	RemoveWorkTaskDependency(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, blockerID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListWorkEvaluations performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/evaluations (the `ListWorkEvaluations` operationId) request.
+	//
+	// 查询来源任务的对照评测历史。.
+	ListWorkEvaluations(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateWorkEvaluationWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/evaluations (the `CreateWorkEvaluation` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。.
+	CreateWorkEvaluationWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateWorkEvaluation performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/evaluations (the `CreateWorkEvaluation` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。.
+	CreateWorkEvaluation(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CreateWorkEvaluationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateWorkTaskRequestWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/requests (the `CreateWorkTaskRequest` operationId) request,
 	// with any type of body and a specified content type.
@@ -3852,6 +3936,21 @@ func (c *Client) RestartContainer(ctx context.Context, projectID string, contain
 // 所有者或开发者停止容器，先撤销公开路由，再停止并删除 Docker 容器，确认清理后释放容量。同一幂等键重试返回停止状态。.
 func (c *Client) StopContainer(ctx context.Context, projectID string, containerID string, params *StopContainerParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewStopContainerRequest(c.Server, projectID, containerID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWorkEvaluation performs a GET /api/v1/projects/{projectID}/evaluations/{evaluationID} (the `GetWorkEvaluation` operationId) request.
+//
+// 查询两次执行的输入、实际交付物和验收结果。.
+func (c *Client) GetWorkEvaluation(ctx context.Context, projectID openapi_types.UUID, evaluationID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkEvaluationRequest(c.Server, projectID, evaluationID)
 	if err != nil {
 		return nil, err
 	}
@@ -5188,6 +5287,53 @@ func (c *Client) AddWorkTaskDependency(ctx context.Context, projectID openapi_ty
 // RemoveWorkTaskDependency performs a DELETE /api/v1/projects/{projectID}/tasks/{taskID}/dependencies/{blockerID} (the `RemoveWorkTaskDependency` operationId) request.
 func (c *Client) RemoveWorkTaskDependency(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, blockerID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRemoveWorkTaskDependencyRequest(c.Server, projectID, taskID, blockerID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListWorkEvaluations performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/evaluations (the `ListWorkEvaluations` operationId) request.
+//
+// 查询来源任务的对照评测历史。.
+func (c *Client) ListWorkEvaluations(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkEvaluationsRequest(c.Server, projectID, taskID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateWorkEvaluationWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/evaluations (the `CreateWorkEvaluation` operationId) request,
+// with any type of body and a specified content type.
+//
+// 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。.
+func (c *Client) CreateWorkEvaluationWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateWorkEvaluationRequestWithBody(c.Server, projectID, taskID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateWorkEvaluation performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/evaluations (the `CreateWorkEvaluation` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。.
+func (c *Client) CreateWorkEvaluation(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CreateWorkEvaluationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateWorkEvaluationRequest(c.Server, projectID, taskID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -7422,6 +7568,47 @@ func NewStopContainerRequest(server string, projectID string, containerID string
 
 		req.Header.Set("Idempotency-Key", headerParam0)
 
+	}
+
+	return req, nil
+}
+
+// NewGetWorkEvaluationRequest constructs an http.Request for the GetWorkEvaluation method
+func NewGetWorkEvaluationRequest(server string, projectID openapi_types.UUID, evaluationID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "evaluationID", evaluationID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/evaluations/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
 	}
 
 	return req, nil
@@ -10001,6 +10188,18 @@ func NewListWorkTasksRequest(server string, projectID openapi_types.UUID, params
 
 		}
 
+		if params.Trial != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "trial", *params.Trial, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Unassigned != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "unassigned", *params.Unassigned, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
@@ -10666,6 +10865,101 @@ func NewRemoveWorkTaskDependencyRequest(server string, projectID openapi_types.U
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewListWorkEvaluationsRequest constructs an http.Request for the ListWorkEvaluations method
+func NewListWorkEvaluationsRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/evaluations", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateWorkEvaluationRequest calls the generic CreateWorkEvaluation builder with application/json body
+func NewCreateWorkEvaluationRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, body CreateWorkEvaluationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateWorkEvaluationRequestWithBody(server, projectID, taskID, "application/json", bodyReader)
+}
+
+// NewCreateWorkEvaluationRequestWithBody constructs an http.Request for the CreateWorkEvaluation method, with any body, and a specified content type
+func NewCreateWorkEvaluationRequestWithBody(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/evaluations", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -11757,6 +12051,13 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	StopContainerWithResponse(ctx context.Context, projectID string, containerID string, params *StopContainerParams, reqEditors ...RequestEditorFn) (*StopContainerResponse, error)
 
+	// GetWorkEvaluationWithResponse performs a GET /api/v1/projects/{projectID}/evaluations/{evaluationID} (the `GetWorkEvaluation` operationId) request.
+	//
+	// 查询两次执行的输入、实际交付物和验收结果。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWorkEvaluationWithResponse(ctx context.Context, projectID openapi_types.UUID, evaluationID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkEvaluationResponse, error)
+
 	// ListWorkGoalsWithResponse performs a GET /api/v1/projects/{projectID}/goals (the `ListWorkGoals` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -12322,6 +12623,27 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	RemoveWorkTaskDependencyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, blockerID openapi_types.UUID, reqEditors ...RequestEditorFn) (*RemoveWorkTaskDependencyResponse, error)
+
+	// ListWorkEvaluationsWithResponse performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/evaluations (the `ListWorkEvaluations` operationId) request.
+	//
+	// 查询来源任务的对照评测历史。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWorkEvaluationsWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, reqEditors ...RequestEditorFn) (*ListWorkEvaluationsResponse, error)
+
+	// CreateWorkEvaluationWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/evaluations (the `CreateWorkEvaluation` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateWorkEvaluationWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWorkEvaluationResponse, error)
+
+	// CreateWorkEvaluationWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/evaluations (the `CreateWorkEvaluation` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。.
+	CreateWorkEvaluationWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CreateWorkEvaluationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkEvaluationResponse, error)
 
 	// CreateWorkTaskRequestWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/requests (the `CreateWorkTaskRequest` operationId) request,
 	// with any type of body and a specified content type.
@@ -14938,6 +15260,89 @@ func (r StopContainerResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r StopContainerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWorkEvaluationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkEvaluation
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWorkEvaluationResponse) GetJSON200() *WorkEvaluation {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWorkEvaluationResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetWorkEvaluationResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetWorkEvaluationResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWorkEvaluationResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetWorkEvaluationResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetWorkEvaluationResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkEvaluationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkEvaluationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkEvaluationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkEvaluationResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -19555,6 +19960,172 @@ func (r RemoveWorkTaskDependencyResponse) ContentType() string {
 	return ""
 }
 
+type ListWorkEvaluationsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkEvaluations
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkEvaluationsResponse) GetJSON200() *WorkEvaluations {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListWorkEvaluationsResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListWorkEvaluationsResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListWorkEvaluationsResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListWorkEvaluationsResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ListWorkEvaluationsResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListWorkEvaluationsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkEvaluationsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkEvaluationsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkEvaluationsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkEvaluationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateWorkEvaluationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *WorkEvaluation
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateWorkEvaluationResponse) GetJSON201() *WorkEvaluation {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateWorkEvaluationResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateWorkEvaluationResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateWorkEvaluationResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CreateWorkEvaluationResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateWorkEvaluationResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreateWorkEvaluationResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateWorkEvaluationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateWorkEvaluationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateWorkEvaluationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateWorkEvaluationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type CreateWorkTaskRequestResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -21423,6 +21994,19 @@ func (c *ClientWithResponses) StopContainerWithResponse(ctx context.Context, pro
 	return ParseStopContainerResponse(rsp)
 }
 
+// GetWorkEvaluationWithResponse performs a GET /api/v1/projects/{projectID}/evaluations/{evaluationID} (the `GetWorkEvaluation` operationId) request.
+//
+// 查询两次执行的输入、实际交付物和验收结果。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWorkEvaluationWithResponse(ctx context.Context, projectID openapi_types.UUID, evaluationID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkEvaluationResponse, error) {
+	rsp, err := c.GetWorkEvaluation(ctx, projectID, evaluationID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkEvaluationResponse(rsp)
+}
+
 // ListWorkGoalsWithResponse performs a GET /api/v1/projects/{projectID}/goals (the `ListWorkGoals` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -22521,6 +23105,45 @@ func (c *ClientWithResponses) RemoveWorkTaskDependencyWithResponse(ctx context.C
 		return nil, err
 	}
 	return ParseRemoveWorkTaskDependencyResponse(rsp)
+}
+
+// ListWorkEvaluationsWithResponse performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/evaluations (the `ListWorkEvaluations` operationId) request.
+//
+// 查询来源任务的对照评测历史。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWorkEvaluationsWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, reqEditors ...RequestEditorFn) (*ListWorkEvaluationsResponse, error) {
+	rsp, err := c.ListWorkEvaluations(ctx, projectID, taskID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkEvaluationsResponse(rsp)
+}
+
+// CreateWorkEvaluationWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/evaluations (the `CreateWorkEvaluation` operationId) request,
+// with any type of body and a specified content type.
+//
+// 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateWorkEvaluationWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWorkEvaluationResponse, error) {
+	rsp, err := c.CreateWorkEvaluationWithBody(ctx, projectID, taskID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateWorkEvaluationResponse(rsp)
+}
+
+// CreateWorkEvaluationWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/evaluations (the `CreateWorkEvaluation` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 根据来源任务的纠正、验收条件和真实文件创建两项对照任务。.
+func (c *ClientWithResponses) CreateWorkEvaluationWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CreateWorkEvaluationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkEvaluationResponse, error) {
+	rsp, err := c.CreateWorkEvaluation(ctx, projectID, taskID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateWorkEvaluationResponse(rsp)
 }
 
 // CreateWorkTaskRequestWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/requests (the `CreateWorkTaskRequest` operationId) request,
@@ -24770,6 +25393,74 @@ func ParseStopContainerResponse(rsp *http.Response) (*StopContainerResponse, err
 			return nil, err
 		}
 		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWorkEvaluationResponse parses an HTTP response from a GetWorkEvaluationWithResponse call
+func ParseGetWorkEvaluationResponse(rsp *http.Response) (*GetWorkEvaluationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkEvaluationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkEvaluation
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -28539,6 +29230,142 @@ func ParseRemoveWorkTaskDependencyResponse(rsp *http.Response) (*RemoveWorkTaskD
 	return response, nil
 }
 
+// ParseListWorkEvaluationsResponse parses an HTTP response from a ListWorkEvaluationsWithResponse call
+func ParseListWorkEvaluationsResponse(rsp *http.Response) (*ListWorkEvaluationsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkEvaluationsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkEvaluations
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateWorkEvaluationResponse parses an HTTP response from a CreateWorkEvaluationWithResponse call
+func ParseCreateWorkEvaluationResponse(rsp *http.Response) (*CreateWorkEvaluationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateWorkEvaluationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest WorkEvaluation
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseCreateWorkTaskRequestResponse parses an HTTP response from a CreateWorkTaskRequestWithResponse call
 func ParseCreateWorkTaskRequestResponse(rsp *http.Response) (*CreateWorkTaskRequestResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -29742,6 +30569,9 @@ type ServerInterface interface {
 	// (POST /api/v1/projects/{projectID}/containers/{containerID}/stop)
 	StopContainer(c *gin.Context, projectID string, containerID string, params StopContainerParams)
 
+	// (GET /api/v1/projects/{projectID}/evaluations/{evaluationID})
+	GetWorkEvaluation(c *gin.Context, projectID openapi_types.UUID, evaluationID openapi_types.UUID)
+
 	// (GET /api/v1/projects/{projectID}/goals)
 	ListWorkGoals(c *gin.Context, projectID openapi_types.UUID, params ListWorkGoalsParams)
 
@@ -29921,6 +30751,12 @@ type ServerInterface interface {
 
 	// (DELETE /api/v1/projects/{projectID}/tasks/{taskID}/dependencies/{blockerID})
 	RemoveWorkTaskDependency(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, blockerID openapi_types.UUID)
+
+	// (GET /api/v1/projects/{projectID}/tasks/{taskID}/evaluations)
+	ListWorkEvaluations(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
+
+	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/evaluations)
+	CreateWorkEvaluation(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
 
 	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/requests)
 	CreateWorkTaskRequest(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
@@ -31333,6 +32169,40 @@ func (siw *ServerInterfaceWrapper) StopContainer(c *gin.Context) {
 	}
 
 	siw.Handler.StopContainer(c, projectID, containerID, params)
+}
+
+// GetWorkEvaluation operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkEvaluation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "evaluationID" -------------
+	var evaluationID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "evaluationID", c.Param("evaluationID"), &evaluationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter evaluationID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetWorkEvaluation(c, projectID, evaluationID)
 }
 
 // ListWorkGoals operation middleware
@@ -33125,6 +33995,14 @@ func (siw *ServerInterfaceWrapper) ListWorkTasks(c *gin.Context) {
 		return
 	}
 
+	// ------------- Optional query parameter "trial" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "trial", c.Request.URL.Query(), &params.Trial, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter trial: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	// ------------- Optional query parameter "unassigned" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "unassigned", c.Request.URL.Query(), &params.Unassigned, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
@@ -33584,6 +34462,74 @@ func (siw *ServerInterfaceWrapper) RemoveWorkTaskDependency(c *gin.Context) {
 	}
 
 	siw.Handler.RemoveWorkTaskDependency(c, projectID, taskID, blockerID)
+}
+
+// ListWorkEvaluations operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkEvaluations(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWorkEvaluations(c, projectID, taskID)
+}
+
+// CreateWorkEvaluation operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkEvaluation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateWorkEvaluation(c, projectID, taskID)
 }
 
 // CreateWorkTaskRequest operation middleware
@@ -34288,4 +35234,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/resources", wrapper.AttachWorkResource)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/task-resources", wrapper.ListWorkResources)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/task-resources/:resourceID/actions", wrapper.ManageWorkResource)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/evaluations", wrapper.ListWorkEvaluations)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/evaluations", wrapper.CreateWorkEvaluation)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/evaluations/:evaluationID", wrapper.GetWorkEvaluation)
 }

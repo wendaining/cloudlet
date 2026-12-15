@@ -56,13 +56,17 @@ func (p Preview) archive(workspace string) ([]byte, string, error) {
 	if err := p.validate(); err != nil {
 		return nil, "", err
 	}
+	return archiveIndex(workspace, p.Directory, p.Contains)
+}
+
+func archiveIndex(workspace, directory, contains string) ([]byte, string, error) {
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return nil, "", err
 	}
 	defer root.Close()
 	dir := "."
-	for part := range strings.SplitSeq(p.Directory, "/") {
+	for part := range strings.SplitSeq(directory, "/") {
 		dir = path.Join(dir, part)
 		info, err := root.Lstat(dir)
 		if err != nil {
@@ -72,7 +76,7 @@ func (p Preview) archive(workspace string) ([]byte, string, error) {
 			return nil, "", fmt.Errorf("preview directory %s must not be a symbolic link", dir)
 		}
 	}
-	filename := path.Join(p.Directory, "index.html")
+	filename := path.Join(directory, "index.html")
 	info, err := root.Lstat(filename)
 	if err != nil {
 		return nil, "", err
@@ -97,7 +101,7 @@ func (p Preview) archive(workspace string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if len(data) > limit || !utf8.Valid(data) || !bytes.Contains(data, []byte(p.Contains)) {
+	if len(data) == 0 || len(data) > limit || !utf8.Valid(data) || !bytes.Contains(data, []byte(contains)) {
 		return nil, "", errors.New("preview must be a UTF-8 page up to 2 MiB containing the expected text")
 	}
 	var archive bytes.Buffer

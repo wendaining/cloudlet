@@ -23,6 +23,12 @@ export const runText: Record<Run['state'], string> = {
   succeeded: '已通过',
   cancelled: '已取消',
 };
+export function agentLabel(agent: string) {
+  if (!agent.startsWith('evaluation-')) return agent;
+  if (agent.endsWith('-baseline')) return '原始组';
+  if (agent.endsWith('-corrected')) return '纠正组';
+  return agent;
+}
 export const actionText: Record<Schema['WorkTaskAction'], string> = {
   start: '手动开始',
   progress: '记录进展',

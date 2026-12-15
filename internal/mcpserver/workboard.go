@@ -77,6 +77,20 @@ type entryRef struct {
 }
 
 func registerWorkboardTools(server *mcp.Server, endpoint string) {
+	boardTool(server, endpoint, "create_evaluation", "As project owner, create a pair of trials from a source task's file and correction event. Both start from the same page, only one gets the correction.",
+		func(ctx context.Context, api *client.Client, in struct {
+			taskRef
+			apigen.CreateWorkEvaluationRequest
+		}) (apigen.WorkEvaluation, error) {
+			return api.CreateWorkEvaluation(ctx, in.ProjectID, in.TaskID, in.CreateWorkEvaluationRequest)
+		})
+	boardTool(server, endpoint, "get_evaluation", "Inspect the original and corrected trial results, their output digests and trace task IDs.",
+		func(ctx context.Context, api *client.Client, in struct {
+			projectInput
+			EvaluationID string `json:"evaluation_id"`
+		}) (apigen.WorkEvaluation, error) {
+			return api.GetWorkEvaluation(ctx, in.ProjectID, in.EvaluationID)
+		})
 	boardTool(server, endpoint, "list_task_resources", "List project resource ownership, current borrowers and cleanup results.",
 		func(ctx context.Context, api *client.Client, in struct {
 			projectInput
@@ -135,7 +149,7 @@ func registerWorkboardTools(server *mcp.Server, endpoint string) {
 		}) (apigen.WorkRun, error) {
 			return api.CancelWorkRun(ctx, in.ProjectID, in.RunID, in.CancelWorkRunRequest)
 		})
-	boardTool(server, endpoint, "list_tasks", "List project tasks. Filter by owner, status, tag or q and page by before.",
+	boardTool(server, endpoint, "list_tasks", "List project tasks. Filter by owner, status, tag, trial or q and page by before.",
 		func(ctx context.Context, api *client.Client, in struct {
 			projectInput
 			apigen.ListWorkTasksParams

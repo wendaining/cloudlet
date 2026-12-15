@@ -271,3 +271,96 @@ test("负责人可按计划复查目标并停止后续分派", async ({ page }) 
   expect(history.runs).toHaveLength(1);
   expect(history.runs[0].state).toBe("queued");
 });
+
+test("从历史纠正建立对照评测，取消后仍能找到来源和输入", async ({
+  page,
+}, info) => {
+  test.setTimeout(75000);
+  const project = await workspace(page);
+  const task = await createTask(page, "补充版本说明");
+  const root = `/api/v1/projects/${project}`;
+  const post = async (path, data) => {
+    const response = await page.request.post(root + path, { data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  };
+  const queued = await post(`/tasks/${task}/runs`, {
+    agent: "verify",
+    expected_version: 1,
+  });
+  const claim = await post("/runs/claim", { agent: "verify" });
+  expect(claim.run.id).toBe(queued.id);
+  const input = Buffer.from(
+    zipSync({ "index.html": strToU8("<h1>版本报告</h1>") }),
+  );
+  const response = await page.request.post(root + "/sites/report/versions", {
+    headers: { "Content-Type": "application/zip" },
+    data: input,
+  });
+  expect(response.status()).toBe(201);
+  const version = await response.json();
+  await post(`/tasks/${task}/resources`, {
+    kind: "file",
+    reference: version.id,
+    reason: "保存本次报告",
+  });
+  await post(`/runs/${queued.id}/cancel`, { reason: "保留上传的报告以便评测" });
+  const correction = await post(`/tasks/${task}/activity`, {
+    summary: "提供查看版本的具体命令",
+    detail: "使用 git rev-parse HEAD 核对",
+  });
+  await page.reload();
+  const detail = page.getByRole("article", { name: "任务详情" });
+  await detail.getByRole("tab", { name: "验收", exact: true }).click();
+  await detail.getByRole("button", { name: "新建评测" }).click();
+  const form = page.getByRole("dialog", { name: "创建对照评测" });
+  await form.getByLabel("起始文件").click();
+  await page
+    .locator(".ant-select-item-option-content")
+    .filter({ hasText: "report.zip" })
+    .click();
+  await form.getByLabel("补充要求的来源").click();
+  await page
+    .locator(".ant-select-item-option-content")
+    .filter({ hasText: correction.summary })
+    .click();
+  await expect(form.getByText(correction.detail)).toBeVisible();
+  await form
+    .getByLabel("两组共同的原始要求")
+    .fill("在页面末尾加入版本复查方法");
+  await form.getByLabel("交付文件必须包含的文本").fill("git rev-parse HEAD");
+  await form.getByRole("button", { name: "创建两项评测任务" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(detail.getByText(/cloudlet agent evaluate/)).toBeVisible();
+  const cases = await page.request.get(`${root}/tasks/${task}/evaluations`);
+  expect(cases.ok()).toBeTruthy();
+  const [ev] = (await cases.json()).evaluations;
+  expect(ev.trials.map((t) => t.state)).toEqual(["queued", "queued"]);
+  expect(ev.correction_event_id).toBe(correction.id);
+  const source = await detail
+    .getByRole("link", { name: "起始文件 report.zip" })
+    .getAttribute("href");
+  expect(await (await page.request.get(source)).body()).toEqual(input);
+  await detail.getByRole("link", { name: "查看执行轨迹" }).first().click();
+  await expect(detail.getByRole("heading", { name: /评测 #1/ })).toBeVisible();
+  await expect(detail.getByRole("tab", { name: "检查与依赖" })).toHaveCount(0);
+  await detail.getByRole("button", { name: "取消执行" }).click();
+  await page.getByLabel("取消原因").fill("停止第一组");
+  await page.getByRole("button", { name: "确认取消执行" }).click();
+  await expect(detail.getByText("已关闭", { exact: true })).toBeVisible();
+  await detail.getByRole("link", { name: "查看来源评测" }).click();
+  await expect(detail.getByText("已取消", { exact: true })).toBeVisible();
+  await expect(detail.getByText("待执行", { exact: true })).toBeVisible();
+  await detail.getByText("查看共同输入与纠正记录").click();
+  await expect(detail.getByText(ev.initial_digest)).toBeVisible();
+  await expect(detail.getByText(/使用 git rev-parse HEAD 核对/)).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: info.outputPath("evaluation.png"),
+    fullPage: true,
+  });
+});

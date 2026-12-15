@@ -4,7 +4,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { Button, Segmented } from 'antd';
 import { Activity, Bot, ChevronRight, Clock, ShieldAlert } from 'lucide-react';
 import { useWorkspace, useTasks } from './hooks';
-import { date, runText, timeSpan, checkText } from './labels';
+import { agentLabel, date, runText, timeSpan, checkText } from './labels';
 import { EmptyState, Hint, Loading } from './Shared';
 import s from './pages.module.css';
 
@@ -71,7 +71,7 @@ export default function Runs() {
                 </span>
                 <div className={s.metrics}>
                   <span>
-                    {r.agent} / 第 {r.attempt} 次
+                    {agentLabel(r.agent)} / 第 {r.attempt} 次
                   </span>
                   <time>{date(r.created_at)}</time>
                 </div>

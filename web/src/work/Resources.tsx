@@ -34,7 +34,13 @@ const states: Record<string, string> = {
   changed: '实际资源已变更',
 };
 type Change = { resource: Resource; action: Action };
-export function Resources({ task }: { task: Task }) {
+export function Resources({
+  task,
+  readOnly,
+}: {
+  task: Task;
+  readOnly?: boolean;
+}) {
   const { api, project, session, isOwner } = useWorkspace();
   const result = useQuery({
     queryKey: ['work', session.user.id, project.id, 'resources', task.id],
@@ -72,7 +78,7 @@ export function Resources({ task }: { task: Task }) {
           <Boxes size={17} />
           任务资源
         </h3>
-        {isOwner && (
+        {isOwner && !readOnly && (
           <Button icon={<Plus size={15} />} onClick={() => open('new')}>
             登记资源
           </Button>
@@ -112,7 +118,7 @@ export function Resources({ task }: { task: Task }) {
           <p>
             <code>{r.reference}</code>
           </p>
-          {isOwner && r.state === 'attached' && (
+          {isOwner && !readOnly && r.state === 'attached' && (
             <div className={s.actions}>
               {options(actions)
                 .filter(({ value }) =>

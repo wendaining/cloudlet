@@ -176,13 +176,14 @@ type TaskRequest struct {
 func (TaskRequest) TableName() string { return "work_requests" }
 
 type TaskDetail struct {
-	Check        *Check          `json:"check,omitempty"`
-	Runs         []Run           `json:"runs"`
-	Task         Task            `json:"task"`
-	Checklist    []ChecklistItem `json:"checklist"`
-	Dependencies []Dependency    `json:"dependencies"`
-	Requests     []TaskRequest   `json:"requests"`
-	Activity     []TaskEvent     `json:"activity"`
+	EvaluationSourceID *uuid.UUID      `json:"evaluation_source_id,omitempty"`
+	Check              *Check          `json:"check,omitempty"`
+	Runs               []Run           `json:"runs"`
+	Task               Task            `json:"task"`
+	Checklist          []ChecklistItem `json:"checklist"`
+	Dependencies       []Dependency    `json:"dependencies"`
+	Requests           []TaskRequest   `json:"requests"`
+	Activity           []TaskEvent     `json:"activity"`
 }
 
 type TaskActivityPage struct {

@@ -103,7 +103,7 @@ func (h *handler) ListWorkTasks(c *gin.Context, projectID uuid.UUID, params apig
 	}
 	filter := workboard.ListTasksFilter{
 		OwnerID: params.OwnerId, Mine: boolValue(params.Mine), Unassigned: boolValue(params.Unassigned),
-		Tag: stringValue(params.Tag), Query: stringValue(params.Q),
+		Tag: stringValue(params.Tag), Query: stringValue(params.Q), Trial: params.Trial,
 	}
 	if params.Status != nil {
 		filter.Status = string(*params.Status)
@@ -694,7 +694,8 @@ func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.Wor
 		available = append(available, apigen.WorkTaskAction(action))
 	}
 	return apigen.WorkTaskDetail{
-		Task: workTaskResponse(detail.Task), Checklist: checklist, Dependencies: dependencies,
+		EvaluationSourceId: detail.EvaluationSourceID,
+		Task:               workTaskResponse(detail.Task), Checklist: checklist, Dependencies: dependencies,
 		Requests: requests, Activity: activity, AvailableActions: available, Runs: runResponses(detail.Runs), Check: checkResponse(detail.Check),
 	}
 }
