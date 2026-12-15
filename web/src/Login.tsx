@@ -1,11 +1,13 @@
-import { Alert, Button, Form, Input } from 'antd';
+import { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Brand, Flight } from './Brand';
-import { login, type LoginRequest } from './client';
+import { login } from './client';
 import styles from './login.module.css';
 
 export function Login() {
   const cache = useQueryClient();
+  const [reveal, setReveal] = useState(false);
   const auth = useMutation({
     mutationFn: login,
     onSuccess: (account) => {
@@ -30,48 +32,65 @@ export function Login() {
             <Brand />
           </div>
           <h1>登录工作台</h1>
-          <Form<LoginRequest>
-            layout="vertical"
-            size="large"
-            onFinish={(values) => auth.mutate(values)}
-            requiredMark={false}
+          <form
+            method="post"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              auth.mutate({
+                email: String(data.get('email')),
+                password: String(data.get('password')),
+              });
+            }}
           >
-            <Form.Item
+            <label htmlFor="email">邮箱</label>
+            <input
+              id="email"
               name="email"
-              label="邮箱"
-              rules={[
-                { required: true, type: 'email', message: '请输入有效邮箱' },
-              ]}
-            >
-              <Input
-                autoComplete="username"
-                placeholder="项目账号邮箱"
-                type="email"
-              />
-            </Form.Item>
-            <Form.Item
-              name="password"
-              label="密码"
-              rules={[{ required: true, message: '请输入密码' }]}
-            >
-              <Input.Password
+              autoComplete="username"
+              placeholder="项目账号邮箱"
+              type="email"
+              required
+              onInvalid={(event) =>
+                event.currentTarget.setCustomValidity('请输入有效邮箱')
+              }
+              onInput={(event) => event.currentTarget.setCustomValidity('')}
+            />
+            <label htmlFor="password">密码</label>
+            <div className={styles.password}>
+              <input
+                id="password"
+                name="password"
+                type={reveal ? 'text' : 'password'}
                 autoComplete="current-password"
                 placeholder="输入登录密码"
+                spellCheck={false}
+                autoCapitalize="none"
+                autoCorrect="off"
+                required
+                onInvalid={(event) =>
+                  event.currentTarget.setCustomValidity('请输入密码')
+                }
+                onInput={(event) => event.currentTarget.setCustomValidity('')}
               />
-            </Form.Item>
-            {auth.error && (
-              <Alert role="alert" type="error" title={auth.error.message} />
-            )}
-            <Button
-              type="primary"
-              htmlType="submit"
-              aria-label="登录"
-              block
-              loading={auth.isPending}
+              <button
+                type="button"
+                aria-label={reveal ? '隐藏密码' : '显示密码'}
+                aria-controls="password"
+                onClick={() => setReveal(!reveal)}
+              >
+                {reveal ? <Eye size={17} /> : <EyeOff size={17} />}
+              </button>
+            </div>
+            {auth.error && <p role="alert">{auth.error.message}</p>}
+            <button
+              type="submit"
+              className={styles.primary}
+              disabled={auth.isPending}
             >
-              登录
-            </Button>
-          </Form>
+              {auth.isPending ? '正在登录…' : '登录'}
+            </button>
+          </form>
         </div>
       </section>
     </main>

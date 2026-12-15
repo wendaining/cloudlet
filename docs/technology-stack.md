@@ -38,7 +38,9 @@ GORM 管理 PostgreSQL 中的平台元数据。查询传递请求上下文，多
 | API 客户端 | openapi-typescript、openapi-fetch | 生成接口类型，执行具有类型约束的 HTTP 请求 |
 | 代码检查 | TypeScript、ESLint、Prettier | 类型、代码规则和格式检查 |
 
-管理界面采用浏览器端 SPA，构建产物为静态文件。React Router 管理页面路由，TanStack Query 管理服务端数据，组件状态管理本地交互。表单使用 Ant Design Form。
+管理界面采用浏览器端 SPA，构建产物为静态文件。TanStack Query 管理服务端数据，组件状态管理本地交互。登录页使用浏览器原生表单和输入校验。会话有效后加载工作台、React Router 和 Ant Design 主题。工作台表单使用 Ant Design Form。
+
+项目列表和各工作页面按路由加载。用户打开执行端连接窗口、验收页签或资源页签时，浏览器再请求连接表单、对照评测或任务资源组件。
 
 请求统一经过 API 客户端。查询与变更请求关闭自动重试，错误交给调用方处理并展示。开发时由 Vite 代理管理 API，部署时由独立 Nginx 镜像提供静态文件并代理 API，页面路由使用 index.html 入口。
 

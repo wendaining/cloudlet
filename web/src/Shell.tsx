@@ -1,14 +1,5 @@
-import { Suspense, useState, useEffect } from 'react';
-import {
-  Button,
-  Checkbox,
-  Dropdown,
-  Drawer,
-  Modal,
-  Result,
-  Spin,
-  Typography,
-} from 'antd';
+import { lazy, Suspense, useState, useEffect } from 'react';
+import { Button, Dropdown, Drawer, Modal, Spin } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Link,
@@ -46,9 +37,11 @@ import {
   type Session,
 } from './client';
 import { boardAPI } from './work/api';
-import { ExecutorList } from './work/Executors';
 import { lastProject, useInbox, type Workspace } from './work/hooks';
 import styles from './shell.module.css';
+
+const Result = lazy(() => import('antd/es/result'));
+const Connect = lazy(() => import('./Connect'));
 
 export function Shell({ session }: { session: Session }) {
   const [menu, setMenu] = useState(false);
@@ -328,19 +321,9 @@ export function Shell({ session }: { session: Session }) {
         destroyOnHidden
       >
         {info === 'agent' && workspace?.canWrite ? (
-          <>
-            <ExecutorList
-              workspace={workspace}
-              agent={agent}
-              select={setAgent}
-            />
-            <Connect
-              key={agent}
-              projectID={workspace.project.id}
-              email={user.email}
-              agent={agent}
-            />
-          </>
+          <Suspense fallback={<Spin />}>
+            <Connect workspace={workspace} initial={agent} />
+          </Suspense>
         ) : info === 'environment' ? (
           <Environment />
         ) : null}
@@ -366,49 +349,5 @@ function Environment() {
       <dt>提交标识</dt>
       <dd>{build.data.commit}</dd>
     </dl>
-  );
-}
-
-function Connect({
-  projectID,
-  email,
-  agent,
-}: {
-  projectID: string;
-  email: string;
-  agent: string;
-}) {
-  const [write, setWrite] = useState(false);
-  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  const line = [
-    'cloudlet agent watch',
-    `--endpoint ${quote(location.origin)}`,
-    `--project ${projectID}`,
-    `--email ${quote(email)}`,
-    `--name ${quote(agent)} --workspace "$PWD"`,
-    ...(write ? ['--sandbox workspace-write'] : []),
-    '-- go test ./...',
-  ].join(' \\\n  ');
-  return (
-    <div className={styles.connect}>
-      <p>
-        登录 Codex，进入可信的 Git 工作目录。把 <code>go test ./...</code>{' '}
-        换成项目的验收命令。
-      </p>
-      <Checkbox
-        checked={write}
-        onChange={(event) => setWrite(event.target.checked)}
-      >
-        允许 Codex 修改工作目录
-      </Checkbox>
-      <Typography.Paragraph
-        copyable={{ text: line, tooltips: ['复制命令', '已复制'] }}
-      >
-        <code>{line}</code>
-      </Typography.Paragraph>
-      <p>
-        在终端执行命令并输入 Cloudlet 密码。分派任务时选择 <b>{agent}</b>。
-      </p>
-    </div>
   );
 }
