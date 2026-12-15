@@ -113,13 +113,6 @@ func ensureProjectMember(tx *gorm.DB, projectID, userID uuid.UUID) error {
 	return nil
 }
 
-func nullableUUID(value *uuid.UUID) any {
-	if value == nil {
-		return nil
-	}
-	return *value
-}
-
 func jsonArrayExpression(values []string) any {
 	encoded, err := json.Marshal(values)
 	if err != nil {
@@ -181,21 +174,6 @@ func (s *Store) loadTask(tx *gorm.DB, projectID, taskID uuid.UUID, lock bool) (T
 		return Task{}, fmt.Errorf("读取任务 %s: %w", taskID, err)
 	}
 	return task, nil
-}
-
-func (s *Store) loadTasks(tx *gorm.DB, projectID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]Task, error) {
-	result := make(map[uuid.UUID]Task, len(ids))
-	if len(ids) == 0 {
-		return result, nil
-	}
-	var tasks []Task
-	if err := tx.Where("project_id = ? AND id IN ?", projectID, ids).Find(&tasks).Error; err != nil {
-		return nil, fmt.Errorf("批量读取项目 %s 的任务: %w", projectID, err)
-	}
-	for _, task := range tasks {
-		result[task.ID] = task
-	}
-	return result, nil
 }
 
 func allowedTransitionError(status, action string) error {

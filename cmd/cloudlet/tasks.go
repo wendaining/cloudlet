@@ -358,46 +358,46 @@ func newTasksChecklistCommand(endpoint, cookie, output, project *string) *cobra.
 				return writeChecklistItem(cmd.OutOrStdout(), item, *output)
 			},
 		},
-		&cobra.Command{
-			Use: "set <task-id> <item-id>", Short: "Rename or complete a checklist item", Args: cobra.ExactArgs(2),
-			RunE: func(cmd *cobra.Command, args []string) error {
-				api, err := projectClient(*endpoint, *cookie)
-				if err != nil {
-					return err
-				}
-				body := apigen.UpdateWorkChecklistItemRequest{}
-				if cmd.Flags().Changed("title") {
-					value, _ := cmd.Flags().GetString("title")
-					body.Title = &value
-				}
-				if cmd.Flags().Changed("completed") {
-					value, _ := cmd.Flags().GetBool("completed")
-					body.Completed = &value
-				}
-				if body.Title == nil && body.Completed == nil {
-					return fmt.Errorf("provide --title or --completed")
-				}
-				item, err := api.UpdateWorkChecklistItem(cmd.Context(), *project, args[0], args[1], body)
-				if err != nil {
-					return err
-				}
-				return writeChecklistItem(cmd.OutOrStdout(), item, *output)
-			},
-		},
-		&cobra.Command{
-			Use: "remove <task-id> <item-id>", Short: "Remove a checklist item", Args: cobra.ExactArgs(2),
-			RunE: func(cmd *cobra.Command, args []string) error {
-				api, err := projectClient(*endpoint, *cookie)
-				if err != nil {
-					return err
-				}
-				return api.DeleteWorkChecklistItem(cmd.Context(), *project, args[0], args[1])
-			},
-		},
 	)
-	set := checklist.Commands()[1]
-	set.Flags().String("title", "", "new item title")
-	set.Flags().Bool("completed", false, "completion state")
+	var title string
+	var completed bool
+	set := &cobra.Command{
+		Use: "set <task-id> <item-id>", Short: "Rename or complete a checklist item", Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			api, err := projectClient(*endpoint, *cookie)
+			if err != nil {
+				return err
+			}
+			body := apigen.UpdateWorkChecklistItemRequest{}
+			if cmd.Flags().Changed("title") {
+				body.Title = &title
+			}
+			if cmd.Flags().Changed("completed") {
+				body.Completed = &completed
+			}
+			if body.Title == nil && body.Completed == nil {
+				return fmt.Errorf("provide --title or --completed")
+			}
+			item, err := api.UpdateWorkChecklistItem(cmd.Context(), *project, args[0], args[1], body)
+			if err != nil {
+				return err
+			}
+			return writeChecklistItem(cmd.OutOrStdout(), item, *output)
+		},
+	}
+	set.Flags().StringVar(&title, "title", "", "new item title")
+	set.Flags().BoolVar(&completed, "completed", false, "completion state")
+	checklist.AddCommand(set, &cobra.Command{
+		Use: "remove <task-id> <item-id>", Short: "Remove a checklist item", Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			api, err := projectClient(*endpoint, *cookie)
+			if err != nil {
+				return err
+			}
+			return api.DeleteWorkChecklistItem(cmd.Context(), *project, args[0], args[1])
+		},
+	},
+	)
 	return checklist
 }
 

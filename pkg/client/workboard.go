@@ -17,7 +17,9 @@ type workAPIResponse interface {
 func workResponseError(operation string, response workAPIResponse) error {
 	var payload apigen.Error
 	if body := response.GetBody(); len(body) > 0 {
-		_ = json.Unmarshal(body, &payload)
+		if err := json.Unmarshal(body, &payload); err != nil {
+			return fmt.Errorf("%s: decode HTTP %d error: %w", operation, response.StatusCode(), err)
+		}
 	}
 	if payload.Message != "" {
 		return fmt.Errorf("%s: %s (HTTP %d)", operation, payload.Message, response.StatusCode())

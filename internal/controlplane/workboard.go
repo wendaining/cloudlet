@@ -684,7 +684,7 @@ func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.Wor
 	for _, event := range detail.Activity {
 		activity = append(activity, workTaskEventResponse(event))
 	}
-	actions := workboard.AvailableActions(detail.Task.Status, role)
+	actions := workboard.AvailableActions(detail, role)
 	available := make([]apigen.WorkTaskAction, 0, len(actions))
 	for _, action := range actions {
 		available = append(available, apigen.WorkTaskAction(action))

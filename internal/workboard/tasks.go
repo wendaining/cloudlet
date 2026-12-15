@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -152,8 +152,11 @@ func (s *Store) ListTasks(ctx context.Context, projectID, actorID uuid.UUID, fil
 	if filter.Priority != "" && !validPriority(filter.Priority) {
 		return nil, nil, invalid("优先级必须是 high、normal 或 low")
 	}
-	if filter.Mine && filter.Unassigned {
-		return nil, nil, invalid("我的任务和未分配任务不能同时筛选")
+	if (filter.Mine && filter.Unassigned) || (filter.OwnerID != nil && (filter.Mine || filter.Unassigned)) {
+		return nil, nil, invalid("每次只能指定一种负责人筛选方式")
+	}
+	if filter.Before < 0 {
+		return nil, nil, invalid("任务分页编号必须为正数")
 	}
 	query := s.db.WithContext(ctx).Model(&Task{}).Where("project_id = ?", projectID)
 	if filter.Status != "" {
@@ -377,9 +380,17 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 	if input.ExpectedVersion <= 0 {
 		return Task{}, invalid("状态转换需要当前版本号")
 	}
+	note, err := normalizeText(input.Note, "操作说明", 0, maxKnowledgeBody)
+	if err != nil {
+		return Task{}, err
+	}
+	input.Note = note
 	now := time.Now().UTC()
 	var updated Task
-	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
+	err = s.writeTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockDependencies(tx, projectID); err != nil {
+			return err
+		}
 		task, err := s.loadTask(tx, projectID, taskID, true)
 		if err != nil {
 			return err
@@ -389,6 +400,18 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 		}
 		before := task
 		from := before.Status
+		if task.Status == TaskStatusHumanReview {
+			return transitionError("请先回答或撤回阻塞请求")
+		}
+		if input.Action == "resume" || input.Action == "start" || input.Action == "complete" {
+			incomplete, err := hasIncompleteBlockers(tx, task)
+			if err != nil {
+				return err
+			}
+			if incomplete {
+				return transitionError("前置任务尚未完成")
+			}
+		}
 		updates := map[string]any{"version": before.Version + 1, "updated_at": now}
 		summary := ""
 		detail := strings.TrimSpace(input.Note)
@@ -481,6 +504,24 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 				task.ReviewerID = input.ReviewerID
 				updates["reviewer_id"] = *input.ReviewerID
 			}
+			if task.ReviewerID == nil {
+				return invalid("提交评审需要指定评审人")
+			}
+			body := input.Note
+			if body == "" {
+				body = task.Title
+			}
+			if len([]rune(body)) > 4000 {
+				return invalid("评审说明最多 4000 个字符")
+			}
+			review := TaskRequest{
+				ID: uuid.New(), ProjectID: projectID, TaskID: taskID, Kind: RequestKindReview,
+				Title: task.Title, Body: body, Options: []string{}, RequesterID: actorID,
+				RecipientID: *task.ReviewerID, Blocking: true, Status: RequestStatusOpen, CreatedAt: now, UpdatedAt: now,
+			}
+			if err := tx.Create(&review).Error; err != nil {
+				return fmt.Errorf("创建任务 %s 的评审请求: %w", taskID, err)
+			}
 			task.Status = TaskStatusHumanReview
 			updates["status"] = task.Status
 			if nextStep := strings.TrimSpace(input.NextStep); nextStep != "" {
@@ -494,6 +535,13 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 		case "complete":
 			if task.Status != TaskStatusInProgress {
 				return allowedTransitionError(task.Status, input.Action)
+			}
+			var pending int64
+			if err := tx.Model(&ChecklistItem{}).Where("task_id = ? AND completed_at IS NULL", taskID).Count(&pending).Error; err != nil {
+				return fmt.Errorf("核对任务 %s 的检查项: %w", taskID, err)
+			}
+			if pending > 0 {
+				return transitionError("仍有 %d 项检查尚未完成", pending)
 			}
 			outcome, err := normalizeText(input.Outcome, "完成结果", 1, maxKnowledgeBody)
 			if err != nil {
@@ -527,6 +575,9 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 			updates["waiting_reason"] = reason
 			if input.ParkedUntil != nil {
 				value := input.ParkedUntil.UTC()
+				if !value.After(now) {
+					return invalid("恢复时间必须晚于当前时间")
+				}
 				task.ParkedUntil = &value
 				updates["parked_until"] = value
 			}
@@ -546,7 +597,7 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 			updates["parked_until"] = nil
 			summary = eventSummary(input.Note, "恢复暂缓任务")
 		case "close":
-			if task.Status != TaskStatusReady && task.Status != TaskStatusInProgress && task.Status != TaskStatusWaiting && task.Status != TaskStatusHumanReview && task.Status != TaskStatusParked {
+			if task.Status != TaskStatusReady && task.Status != TaskStatusInProgress && task.Status != TaskStatusWaiting && task.Status != TaskStatusParked {
 				return allowedTransitionError(task.Status, input.Action)
 			}
 			reason, err := normalizeText(input.ClosedReason, "关闭原因", 1, 2000)
@@ -591,6 +642,15 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 		default:
 			return invalid("不支持的任务操作 %q", input.Action)
 		}
+		if task.Status == TaskStatusReady {
+			blocked, err := hasIncompleteBlockers(tx, task)
+			if err != nil {
+				return err
+			}
+			if blocked {
+				updates["status"] = TaskStatusWaiting
+			}
+		}
 		if err := tx.Model(&Task{}).Where("project_id = ? AND id = ?", projectID, taskID).Updates(updates).Error; err != nil {
 			return fmt.Errorf("转换任务 %s 的状态: %w", taskID, err)
 		}
@@ -601,18 +661,23 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 		if err := recordTaskEvent(tx, &updated, actorID, input.Action, summary, detail, &from, &updated.Status, now); err != nil {
 			return err
 		}
-		if input.Action == "complete" {
+		if input.Action == "complete" || (input.Action == "reopen" && from == TaskStatusDone) {
 			var dependentIDs []uuid.UUID
-			if err := tx.Table("work_task_dependencies AS dependency").
-				Joins("JOIN work_tasks AS dependent ON dependent.project_id = dependency.project_id AND dependent.id = dependency.task_id").
-				Where("dependency.project_id = ? AND dependency.blocker_task_id = ? AND dependent.status = ? AND dependent.waiting_reason = ''", projectID, taskID, TaskStatusWaiting).
-				Pluck("dependent.id", &dependentIDs).Error; err != nil {
+			if err := tx.Table("work_task_dependencies").
+				Where("project_id = ? AND blocker_task_id = ?", projectID, taskID).Order("task_id").
+				Pluck("task_id", &dependentIDs).Error; err != nil {
 				return fmt.Errorf("查找任务 %s 的下游任务: %w", taskID, err)
 			}
 			for _, dependentID := range dependentIDs {
 				dependent, err := s.loadTask(tx, projectID, dependentID, true)
 				if err != nil {
 					return err
+				}
+				if input.Action == "reopen" {
+					if err := waitForDependency(tx, dependent, actorID, now); err != nil {
+						return err
+					}
+					continue
 				}
 				if _, err := resolveWaitingTask(tx, dependent, actorID, "前置任务已完成，任务返回待处理", now); err != nil {
 					return err
@@ -843,22 +908,47 @@ func (s *Store) DeleteChecklistItem(ctx context.Context, projectID, taskID, item
 	})
 }
 
+func lockDependencies(tx *gorm.DB, projectID uuid.UUID) error {
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", projectID.String()).Error; err != nil {
+		return fmt.Errorf("锁定项目 %s 的依赖图: %w", projectID, err)
+	}
+	return nil
+}
+
+func waitForDependency(tx *gorm.DB, task Task, actorID uuid.UUID, now time.Time) error {
+	if task.Status != TaskStatusReady && task.Status != TaskStatusInProgress {
+		return nil
+	}
+	if err := tx.Model(&Task{}).Where("project_id = ? AND id = ?", task.ProjectID, task.ID).Updates(map[string]any{
+		"status": TaskStatusWaiting, "version": task.Version + 1, "updated_at": now,
+	}).Error; err != nil {
+		return fmt.Errorf("设置任务 %s 等待前置任务: %w", task.ID, err)
+	}
+	return recordTaskEvent(tx, &task, actorID, "blocked", "等待前置任务完成", "", &task.Status, statusPointer(TaskStatusWaiting), now)
+}
+
 func (s *Store) AddTaskDependency(ctx context.Context, projectID, taskID, blockerID, actorID uuid.UUID) (Dependency, error) {
 	if taskID == blockerID {
 		return Dependency{}, invalid("任务不能依赖自身")
 	}
 	now := time.Now().UTC()
+	var dependency Dependency
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", projectID.String()).Error; err != nil {
-			return fmt.Errorf("锁定项目 %s 的依赖图: %w", projectID, err)
+		if err := lockDependencies(tx, projectID); err != nil {
+			return err
 		}
 		task, err := s.loadTask(tx, projectID, taskID, true)
 		if err != nil {
 			return err
 		}
-		if _, err := s.loadTask(tx, projectID, blockerID, true); err != nil {
+		if task.Status == TaskStatusDone || task.Status == TaskStatusClosed {
+			return transitionError("任务结束后不能新增依赖")
+		}
+		blocker, err := s.loadTask(tx, projectID, blockerID, true)
+		if err != nil {
 			return err
 		}
+		dependency = Dependency{TaskID: taskID, BlockerID: blockerID, BlockerNumber: blocker.Number, BlockerTitle: blocker.Title, BlockerStatus: blocker.Status, BlockerOwner: blocker.OwnerID}
 		var createsCycle bool
 		if err := tx.Raw(`
 			WITH RECURSIVE chain(id) AS (
@@ -882,28 +972,17 @@ func (s *Store) AddTaskDependency(ctx context.Context, projectID, taskID, blocke
 			if err := tx.Exec("INSERT INTO work_task_dependencies (project_id, task_id, blocker_task_id, created_by, created_at) VALUES (?, ?, ?, ?, ?)", projectID, taskID, blockerID, actorID, now).Error; err != nil {
 				return fmt.Errorf("添加任务依赖: %w", err)
 			}
-			var blocker Task
-			if err := tx.Where("project_id = ? AND id = ?", projectID, blockerID).Take(&blocker).Error; err != nil {
-				return err
-			}
 			summary := fmt.Sprintf("添加前置任务 #%d %s", blocker.Number, blocker.Title)
 			if err := recordTaskEvent(tx, &task, actorID, "dependency_added", summary, "", nil, nil, now); err != nil {
 				return err
+			}
+			if blocker.Status != TaskStatusDone {
+				return waitForDependency(tx, task, actorID, now)
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		return Dependency{}, err
-	}
-	var dependency Dependency
-	if err := s.db.WithContext(ctx).Raw(`
-		SELECT dependency.task_id, dependency.blocker_task_id AS blocker_id, blocker.number AS blocker_number,
-		       blocker.title AS blocker_title, blocker.status AS blocker_status, blocker.owner_id AS blocker_owner
-		FROM work_task_dependencies AS dependency
-		JOIN work_tasks AS blocker ON blocker.project_id = dependency.project_id AND blocker.id = dependency.blocker_task_id
-		WHERE dependency.project_id = ? AND dependency.task_id = ? AND dependency.blocker_task_id = ?`,
-		projectID, taskID, blockerID).Scan(&dependency).Error; err != nil {
 		return Dependency{}, err
 	}
 	return dependency, nil
@@ -912,8 +991,8 @@ func (s *Store) AddTaskDependency(ctx context.Context, projectID, taskID, blocke
 func (s *Store) RemoveTaskDependency(ctx context.Context, projectID, taskID, blockerID, actorID uuid.UUID) error {
 	now := time.Now().UTC()
 	return s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", projectID.String()).Error; err != nil {
-			return fmt.Errorf("锁定项目 %s 的依赖图: %w", projectID, err)
+		if err := lockDependencies(tx, projectID); err != nil {
+			return err
 		}
 		task, err := s.loadTask(tx, projectID, taskID, true)
 		if err != nil {
@@ -991,6 +1070,9 @@ func (s *Store) CreateTaskRequest(ctx context.Context, projectID, taskID, actorI
 		}
 		if task.Status == TaskStatusDone || task.Status == TaskStatusClosed {
 			return transitionError("已完成或关闭的任务不能创建请求")
+		}
+		if input.Blocking && task.Status == TaskStatusParked {
+			return transitionError("请先恢复暂缓的任务")
 		}
 		if err := ensureProjectMember(tx, projectID, input.RecipientID); err != nil {
 			return err
@@ -1134,6 +1216,13 @@ func (s *Store) releaseTaskAfterRequest(tx *gorm.DB, task Task, actorID uuid.UUI
 	}
 	from := task.Status
 	task.Status = TaskStatusReady
+	blocked, err := hasIncompleteBlockers(tx, task)
+	if err != nil {
+		return err
+	}
+	if blocked || task.WaitingReason != "" {
+		task.Status = TaskStatusWaiting
+	}
 	task.Version++
 	task.UpdatedAt = now
 	if err := tx.Model(&Task{}).Where("project_id = ? AND id = ?", task.ProjectID, task.ID).Updates(map[string]any{
@@ -1141,29 +1230,36 @@ func (s *Store) releaseTaskAfterRequest(tx *gorm.DB, task Task, actorID uuid.UUI
 	}).Error; err != nil {
 		return fmt.Errorf("恢复等待决策的任务 %s: %w", task.ID, err)
 	}
-	return recordTaskEvent(tx, &task, actorID, "decision_resolved", "人工决策已处理，任务返回待处理", "", &from, &task.Status, now)
+	return recordTaskEvent(tx, &task, actorID, "decision_resolved", "阻塞请求已处理", "", &from, &task.Status, now)
 }
 
-func AvailableActions(status, role string) []string {
+func AvailableActions(detail TaskDetail, role string) []string {
 	if role != "owner" && role != "developer" {
 		return []string{}
 	}
 	var actions []string
-	switch status {
+	switch detail.Task.Status {
 	case TaskStatusReady:
 		actions = []string{"start", "wait", "park", "close"}
 	case TaskStatusInProgress:
-		actions = []string{"progress", "wait", "submit_review", "complete", "park", "close"}
+		actions = []string{"progress", "wait", "submit_review", "park", "close"}
+		if !slices.ContainsFunc(detail.Checklist, func(item ChecklistItem) bool { return item.CompletedAt == nil }) {
+			actions = append(actions, "complete")
+		}
 	case TaskStatusWaiting:
-		actions = []string{"resume", "close"}
-	case TaskStatusHumanReview:
-		actions = []string{"park", "close"}
+		actions = []string{"close", "park"}
+		for _, dep := range detail.Dependencies {
+			if dep.BlockerStatus != TaskStatusDone {
+				return actions
+			}
+		}
+		actions = append(actions, "resume")
 	case TaskStatusParked:
 		actions = []string{"unpark", "close"}
 	case TaskStatusDone, TaskStatusClosed:
 		actions = []string{"reopen"}
 	}
-	sort.Strings(actions)
+	slices.Sort(actions)
 	return actions
 }
 

@@ -116,7 +116,7 @@ type TaskEvent struct {
 	ProjectID  uuid.UUID  `gorm:"column:project_id"`
 	TaskID     uuid.UUID  `gorm:"column:task_id"`
 	ActorID    *uuid.UUID `gorm:"column:actor_id"`
-	ActorEmail *string    `gorm:"column:actor_email"`
+	ActorEmail *string    `gorm:"column:actor_email;->"`
 	Kind       string     `gorm:"column:kind"`
 	Summary    string     `gorm:"column:summary"`
 	Detail     string     `gorm:"column:detail"`
@@ -199,8 +199,8 @@ type Goal struct {
 	CreatedBy          uuid.UUID  `gorm:"column:created_by"`
 	CreatedAt          time.Time  `gorm:"column:created_at"`
 	UpdatedAt          time.Time  `gorm:"column:updated_at"`
-	TaskCount          int        `gorm:"column:task_count"`
-	CompletedTaskCount int        `gorm:"column:completed_task_count"`
+	TaskCount          int        `gorm:"column:task_count;->"`
+	CompletedTaskCount int        `gorm:"column:completed_task_count;->"`
 }
 
 func (Goal) TableName() string { return "work_goals" }
