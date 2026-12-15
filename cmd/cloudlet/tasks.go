@@ -24,6 +24,7 @@ func newTasksCommand() *cobra.Command {
 	_ = tasks.MarkPersistentFlagRequired("project")
 
 	tasks.AddCommand(
+		newTaskResourcesCommand(&endpoint, &cookie, &project),
 		newSiteCheckCommand(&endpoint, &cookie, &project),
 		newTasksListCommand(&endpoint, &cookie, &output, &project),
 		newTasksGetCommand(&endpoint, &cookie, &output, &project),

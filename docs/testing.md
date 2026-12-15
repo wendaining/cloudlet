@@ -485,3 +485,12 @@ go test -v -count=1 -tags=integration,codex -run '^TestCodexExecution$' ./intern
 ## 定期复查
 
 TestWorkReviewPlan 在真实 PostgreSQL 和 HTTP 上并发调度、重新创建调度器、等待决策并完成一轮任务。核对未解决请求期间无重复任务、过期目标版本返回 409、到期轮次保持唯一以及暂停后的计划状态。工作台浏览器测试在桌面与手机验证负责人启用、查看来源任务和停用计划。
+
+## 任务资源
+
+```sh
+go test -race -count=1 -tags=integration -run '^TestTaskResourceCleanup$' ./internal/containerpublish
+go test -race -count=1 -tags=integration -run '^Test(TaskResourceLedger|WorkAcceptance|StaticSiteVersionCleanup)$' ./internal/database
+```
+
+用真实容器验证临时执行释放、借用、移交、保留、失联超时、后续执行与重复回收。通过 Chromium 验证归还浏览器会话后的资源释放，通过独立 PostgreSQL 验证数据库绑定的保留，通过真实站点归档验证版本保留与清理。
