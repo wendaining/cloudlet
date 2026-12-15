@@ -494,3 +494,9 @@ go test -race -count=1 -tags=integration -run '^Test(TaskResourceLedger|WorkAcce
 ```
 
 用真实容器验证临时执行释放、借用、移交、保留、失联超时、后续执行与重复回收。通过 Chromium 验证归还浏览器会话后的资源释放，通过独立 PostgreSQL 验证数据库绑定的保留，通过真实站点归档验证版本保留与清理。
+
+## 纠正与对照评测
+
+运行 `go test -race -count=1 -tags=integration -run '^TestWorkEvaluation$' ./internal/database`。实际写入两个独立文件，上传归档后再由管理服务读取。检查跨项目访问、来源追溯、错误起始摘要、其他任务的输出、缺少预期文本、重复报告、取消、未计分状态和历史文件保留。执行端提示词与单页文件限制由 `go test -race ./internal/agent ./internal/siteartifact` 验证。
+
+真实模型调用按[现场演示](demo.md#检验一条纠正是否有用)执行。评测可以出现两组都通过、两组都失败或结果不同。判断平台是否正确的依据是下载文件的实际内容和各自的得分是否一致。
