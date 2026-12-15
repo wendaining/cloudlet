@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isDependabotPullRequest, validatePullRequestPolicy } from './pull-request-policy.mjs';
+import { isDependabotPullRequest, parentBranch, stackIssueNumber, validatePullRequestPolicy } from './pull-request-policy.mjs';
 
 function taskIssue(overrides = {}) {
   return {
@@ -107,4 +107,20 @@ test('按 PR 作者识别 Dependabot', () => {
   assert.equal(isDependabotPullRequest({ author: { login: 'dependabot[bot]' } }), true);
   assert.equal(isDependabotPullRequest({ author: { login: 'app/dependabot' } }), true);
   assert.equal(isDependabotPullRequest({ author: { login: 'wendaining' } }), false);
+});
+
+test('堆叠 PR 从单独一行读取唯一的本仓库任务', () => {
+  assert.equal(stackIssueNumber('## 关联任务\r\n\r\nCloses #339\r\n'), 339);
+  for (const body of ['Closes #0', 'Closes #2\nCloses #3', 'Closes owner/repo#2', '关联 #2', 'Closes #2 and #3']) {
+    assert.throws(() => stackIssueNumber(body), /Closes/);
+  }
+});
+
+test('审查分支只能经唯一的本仓库父分支到达 master', () => {
+  const visited = new Set(['feature/c']);
+  assert.equal(parentBranch('feature/b', ['feature/a'], visited), 'feature/a');
+  assert.equal(parentBranch('feature/a', ['master'], visited), 'master');
+  assert.throws(() => parentBranch('feature/b', ['feature/c'], visited), /循环/);
+  assert.throws(() => parentBranch('feature/x', [], visited), /唯一/);
+  assert.throws(() => parentBranch('feature/y', ['feature/a', 'master'], visited), /唯一/);
 });

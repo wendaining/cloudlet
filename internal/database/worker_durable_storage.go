@@ -29,6 +29,81 @@ type WorkerDurableNamespace struct {
 	ClassName string
 }
 
+// WorkerDurableNamespaceStatus is one namespace together with the execution
+// that currently owns the Worker's durable storage and its persisted state.
+type WorkerDurableNamespaceStatus struct {
+	ID                   uuid.UUID
+	ProjectID            uuid.UUID
+	WorkerID             uuid.UUID
+	ClassName            string
+	OwnerExecutionID     *uuid.UUID
+	OwnerDeploymentID    *uuid.UUID
+	OwnerGeneration      *uint64
+	OwnerExecutionState  *string
+	OwnerDeploymentState *string
+	ActiveDeploymentID   *uuid.UUID
+}
+
+// WorkerDurableObjectNamespaces returns every Durable Object namespace of one
+// project Worker with its current storage owner. The namespace identifier is
+// read from worker_durable_namespaces, so it stays identical across code
+// versions. An unknown Worker returns gorm.ErrRecordNotFound; a Worker without
+// Durable Object bindings returns an empty slice.
+func (s *Store) WorkerDurableObjectNamespaces(ctx context.Context, projectID uuid.UUID, name string) ([]WorkerDurableNamespaceStatus, error) {
+	var worker Worker
+	if err := s.DB.WithContext(ctx).
+		Select("id, project_id").
+		Where("project_id = ? AND name = ?", projectID, name).
+		Take(&worker).Error; err != nil {
+		return nil, fmt.Errorf("find Worker %q in project %s: %w", name, projectID, err)
+	}
+	namespaces := make([]WorkerDurableNamespaceStatus, 0)
+	err := s.DB.WithContext(ctx).
+		Table("worker_durable_namespaces AS n").
+		Select(`n.id, n.project_id, n.worker_id, n.class_name,
+			s.owner_execution_id,
+			e.deployment_id AS owner_deployment_id,
+			e.generation AS owner_generation,
+			e.state AS owner_execution_state,
+			d.state AS owner_deployment_state,
+			w.active_deployment_id`).
+		Joins("JOIN workers AS w ON w.project_id = n.project_id AND w.id = n.worker_id").
+		Joins("LEFT JOIN worker_durable_storage AS s ON s.project_id = n.project_id AND s.worker_id = n.worker_id").
+		Joins("LEFT JOIN worker_executions AS e ON e.project_id = s.project_id AND e.worker_id = s.worker_id AND e.id = s.owner_execution_id").
+		Joins("LEFT JOIN worker_deployments AS d ON d.project_id = e.project_id AND d.worker_id = e.worker_id AND d.id = e.deployment_id").
+		Where("n.project_id = ? AND n.worker_id = ?", projectID, worker.ID).
+		Order("n.class_name, n.id").
+		Scan(&namespaces).Error
+	if err != nil {
+		return nil, fmt.Errorf("list Durable Object namespaces for Worker %q in project %s: %w", name, projectID, err)
+	}
+	return namespaces, nil
+}
+
+// WorkerDurableNamespaces returns the namespaces already registered for one
+// project Worker. A Worker without registered namespaces returns an empty
+// slice.
+func (s *Store) WorkerDurableNamespaces(ctx context.Context, projectID, workerID uuid.UUID) ([]WorkerDurableNamespace, error) {
+	namespaces := make([]WorkerDurableNamespace, 0)
+	if err := s.DB.WithContext(ctx).
+		Where("project_id = ? AND worker_id = ?", projectID, workerID).
+		Order("class_name, id").
+		Find(&namespaces).Error; err != nil {
+		return nil, fmt.Errorf("list Durable Object namespaces for Worker %s in project %s: %w", workerID, projectID, err)
+	}
+	return namespaces, nil
+}
+
+func (s *Store) WorkerHasDurableStorage(ctx context.Context, projectID, workerID uuid.UUID) (bool, error) {
+	var exists bool
+	if err := s.DB.WithContext(ctx).
+		Raw("SELECT EXISTS (SELECT 1 FROM worker_durable_storage WHERE project_id = ? AND worker_id = ?)", projectID, workerID).
+		Row().Scan(&exists); err != nil {
+		return false, fmt.Errorf("inspect Durable Object storage for Worker %s in project %s: %w", workerID, projectID, err)
+	}
+	return exists, nil
+}
+
 // ClaimWorkerDurableStorage assigns the storage to one pending execution.
 func (s *Store) ClaimWorkerDurableStorage(ctx context.Context, execution WorkerExecution, namespaces []durableobjects.Namespace) (WorkerDurableStorage, error) {
 	storage := WorkerDurableStorage{WorkerID: execution.WorkerID, ProjectID: execution.ProjectID, VolumeName: "cloudlet-do-" + execution.WorkerID.String()}

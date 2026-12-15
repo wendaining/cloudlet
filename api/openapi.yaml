@@ -1491,6 +1491,38 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/workers/{name}/durable-object-namespaces:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: listWorkerDurableObjectNamespaces
+      description: 项目成员查询 Worker 的 Durable Object 命名空间、当前执行所有者与迁移状态。命名空间标识由项目、Worker 与类名稳定推导，跨代码版本保持不变。
+      security:
+        - SessionCookie: []
+      responses:
+        default:
+          $ref: '#/components/responses/Error'
+        '200':
+          description: Worker 的 Durable Object 命名空间状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerDurableObjectNamespaceList'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/worker-deployments/{deploymentID}:
     parameters:
       - name: projectID
@@ -1523,6 +1555,72 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/workers/{name}/scale:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: scaleWorker
+      description: 设置活动 Worker 版本的期望副本数。扩容先完成容量准入和所有新副本的就绪检查，缩容先移除路由目标并排空请求。所有者和开发者可以调用，同一幂等键复用操作。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScaleWorkerRequest'
+      responses:
+        '200':
+          description: Worker 副本设置结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerReplicaSet'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          description: 新副本未就绪，原活动副本保持服务
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerReplicaSet'
+        '429':
+          description: 容量不足，原活动副本保持服务
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerReplicaSet'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/containers:
     parameters:
       - name: projectID
@@ -2350,6 +2448,110 @@ paths:
           $ref: "#/components/responses/Error"
         "422":
           $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: deploymentID
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: restoreWorkerDeployment
+      description: 由项目所有者或开发者从已退役的无状态 Worker 版本恢复服务。服务校验历史产物与绑定，创建新版本，预检并启动真实 workerd，就绪后切换域名路由并排空旧执行。同一幂等键复用恢复结果。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+      responses:
+        "200":
+          description: 已存在的恢复结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerDeployment"
+          headers:
+            Location:
+              description: 恢复版本的项目内查询地址
+              schema:
+                type: string
+        "201":
+          description: 新创建的恢复版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerDeployment"
+          headers:
+            Location:
+              description: 恢复版本的项目内查询地址
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: 历史版本状态、命名冲突或幂等请求冲突
+          headers:
+            Location:
+              description: 已登记恢复版本的项目内查询地址。版本尚未登记时省略。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: 历史产物、绑定或运行时就绪校验失败
+          headers:
+            Location:
+              description: 已登记恢复版本的项目内查询地址。版本尚未登记时省略。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: 容量不足
+          headers:
+            Location:
+              description: 恢复版本的项目内查询地址
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerDeployment"
+        "500":
+          description: 恢复步骤失败
+          headers:
+            Location:
+              description: 已登记恢复版本的项目内查询地址。版本尚未登记时省略。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "503":
           $ref: "#/components/responses/Error"
         default:
@@ -4417,6 +4619,12 @@ components:
           description: 项目凭据版本绑定。名称须与 environment 不重复，每个版本须属于同一项目；凭据值只在部署时注入运行时，查询接口只返回名称与版本标识。
           items:
             $ref: "#/components/schemas/WorkerSecretBinding"
+        service_bindings:
+          type: array
+          maxItems: 64
+          description: 同项目 Worker 服务绑定。部署时解析目标 Worker 的活动版本，运行请求始终指向目标 Worker 的当前活动路由；跨项目或未活动的目标会被拒绝。
+          items:
+            $ref: "#/components/schemas/WorkerServiceBinding"
         compatibility_flags:
           type: array
           maxItems: 64
@@ -4455,6 +4663,55 @@ components:
           type: boolean
           default: false
           description: 现有 Worker 的候选版本使用 true，域名须与活动版本相同。候选版本就绪后需显式激活。
+    WorkerDurableObjectNamespaceList:
+      type: object
+      additionalProperties: false
+      required: [namespaces]
+      properties:
+        namespaces:
+          type: array
+          description: 按类名与标识排序的命名空间状态。未绑定 Durable Object 的 Worker 返回空数组。
+          items:
+            $ref: "#/components/schemas/WorkerDurableObjectNamespace"
+    WorkerDurableObjectNamespace:
+      type: object
+      additionalProperties: false
+      required: [id, project_id, worker_id, class_name, migration_status]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 由项目、Worker 名与类名稳定推导的命名空间标识，跨代码版本保持不变。
+        project_id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        class_name:
+          type: string
+          description: 声明该命名空间的 Durable Object 类名。
+        owner_execution_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: 当前持有持久存储写入权限的执行标识。没有所有者时为空。
+        owner_deployment_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: 所有者执行所属的 Worker 版本标识。没有所有者时为空。
+        owner_generation:
+          type: integer
+          format: int64
+          nullable: true
+          description: 所有者执行的代号。没有所有者时为空。
+        migration_status:
+          type: string
+          enum: [unowned, migrating, active, stale]
+          description: >-
+            unowned 表示没有执行持有存储；migrating 表示候选执行已声明所有权但尚未成为活动版本；
+            active 表示活动版本正在持有存储；stale 表示所有者执行已停止或其版本不再服务。
     WorkerSecretBinding:
       type: object
       additionalProperties: false
@@ -4468,6 +4725,99 @@ components:
           type: string
           format: uuid
           description: 同项目中的项目凭据版本标识。部署会固定该版本，后续轮换不影响既有部署。
+    WorkerServiceBinding:
+      type: object
+      additionalProperties: false
+      required: [name, target_worker_id]
+      properties:
+        name:
+          type: string
+          pattern: '^[A-Za-z_][A-Za-z0-9_]{0,127}$'
+          description: 注入运行时的服务绑定名称，须与同次部署的其他绑定名称不重复。
+        target_worker_id:
+          type: string
+          format: uuid
+          description: 同一项目中目标 Worker 的稳定标识。
+    WorkerDeploymentServiceBinding:
+      type: object
+      required: [name, target_worker_id, target_worker_name]
+      properties:
+        name:
+          type: string
+          description: Worker 代码通过 env 访问该绑定时使用的名称。
+        target_worker_id:
+          type: string
+          format: uuid
+          description: 被引用 Worker 的稳定标识。
+        target_worker_name:
+          type: string
+          description: 被引用 Worker 的名称。
+    ScaleWorkerRequest:
+      type: object
+      additionalProperties: false
+      required: [replicas]
+      properties:
+        replicas:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 64
+          description: 当前活动版本期望保留的副本数。
+    WorkerReplica:
+      type: object
+      additionalProperties: false
+      required: [execution_id, generation, container_id, state]
+      properties:
+        execution_id:
+          type: string
+          format: uuid
+        generation:
+          type: integer
+          format: int64
+        container_id:
+          type: string
+        state:
+          type: string
+          description: 执行状态，取值为 pending、running、draining 或 stopped。
+    WorkerReplicaSet:
+      type: object
+      additionalProperties: false
+      required:
+        - worker_id
+        - deployment_id
+        - desired_replicas
+        - ready_replicas
+        - replicas
+        - operation_id
+        - operation_phase
+        - operation_outcome
+        - failure
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+        deployment_id:
+          type: string
+          format: uuid
+        desired_replicas:
+          type: integer
+          format: int64
+        ready_replicas:
+          type: integer
+          format: int64
+        replicas:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkerReplica'
+        operation_id:
+          type: string
+          format: uuid
+        operation_phase:
+          type: string
+        operation_outcome:
+          type: string
+        failure:
+          type: string
     WorkerDeployment:
       type: object
       required:
@@ -4482,6 +4832,7 @@ components:
         - compatibility_date
         - compatibility_flags
         - secrets
+        - service_bindings
         - runtime_version
         - runtime_image
         - hostname
@@ -4494,6 +4845,8 @@ components:
         - cpu_millis
         - memory_bytes
         - generation
+        - desired_replicas
+        - replicas
         - created_at
       properties:
         id:
@@ -4530,6 +4883,12 @@ components:
           description: 该版本固定绑定的项目凭据版本，仅包含名称与版本标识，不含明文。
           items:
             $ref: "#/components/schemas/WorkerSecretBinding"
+        service_bindings:
+          type: array
+          maxItems: 64
+          description: 该版本引用的同项目 Worker。运行请求通过 Gateway 跟随目标 Worker 的活动版本。
+          items:
+            $ref: "#/components/schemas/WorkerDeploymentServiceBinding"
         runtime_version:
           type: string
         runtime_image:
@@ -4559,6 +4918,15 @@ components:
         generation:
           type: integer
           format: int64
+        desired_replicas:
+          type: integer
+          format: int64
+          description: 该部署当前期望的活动副本数。
+        replicas:
+          type: array
+          description: 该部署的执行与副本记录，包含当前运行和已经停止的历史执行。
+          items:
+            $ref: '#/components/schemas/WorkerReplica'
         created_at:
           type: string
           format: date-time

@@ -36,6 +36,7 @@ type RuntimeConfig struct {
 	CompatibilityFlags []string
 	DurableClasses     []string
 	Environment        []EnvironmentBinding
+	ServiceBindings    []ServiceBinding
 }
 
 // ServeArgs returns the arguments for the pinned image's entrypoint.
@@ -84,12 +85,12 @@ func prepare(bundleDir, entry, compatibilityDate string, namespaces []durableobj
 	if err != nil {
 		return RuntimeConfig{}, fmt.Errorf("read entry %q in bundle %q: %w", entry, bundleDir, err)
 	}
-	return prepareModule(entry, module, compatibilityDate, namespaces, nil, nil, durableobjects.StoragePath)
+	return prepareModule(entry, module, compatibilityDate, namespaces, nil, nil, nil, durableobjects.StoragePath)
 }
 
 // PrepareModule prepares a bundled ES module already read from an upload.
 func PrepareModule(module []byte, compatibilityDate string) (RuntimeConfig, error) {
-	return prepareModule("index.mjs", module, compatibilityDate, nil, nil, nil, "")
+	return prepareModule("index.mjs", module, compatibilityDate, nil, nil, nil, nil, "")
 }
 
 // PrepareModuleWithEnvironment snapshots text bindings for a bundled upload.
@@ -98,12 +99,12 @@ func PrepareModuleWithEnvironment(module []byte, compatibilityDate string, value
 	if err != nil {
 		return RuntimeConfig{}, err
 	}
-	return prepareModule("index.mjs", module, compatibilityDate, nil, nil, bindings, "")
+	return prepareModule("index.mjs", module, compatibilityDate, nil, nil, bindings, nil, "")
 }
 
 // PrepareModuleWithFlags prepares an uploaded module with explicit compatibility flags.
 func PrepareModuleWithFlags(module []byte, compatibilityDate string, flags []string) (RuntimeConfig, error) {
-	return prepareModule("index.mjs", module, compatibilityDate, nil, flags, nil, "")
+	return prepareModule("index.mjs", module, compatibilityDate, nil, flags, nil, nil, "")
 }
 
 // PrepareModuleWithFlagsAndEnvironment prepares text bindings and compatibility flags together.
@@ -112,7 +113,7 @@ func PrepareModuleWithFlagsAndEnvironment(module []byte, compatibilityDate strin
 	if err != nil {
 		return RuntimeConfig{}, err
 	}
-	return prepareModule("index.mjs", module, compatibilityDate, nil, flags, bindings, "")
+	return prepareModule("index.mjs", module, compatibilityDate, nil, flags, bindings, nil, "")
 }
 
 // PrepareDurableModule prepares an uploaded module for a managed SQLite volume.
@@ -127,17 +128,28 @@ func PrepareDurableModuleWithFlags(module []byte, compatibilityDate string, name
 
 // PrepareDurableModuleWithFlagsAndEnvironment prepares Durable Objects, flags and text bindings together.
 func PrepareDurableModuleWithFlagsAndEnvironment(module []byte, compatibilityDate string, namespaces []durableobjects.Namespace, flags []string, values map[string]string) (RuntimeConfig, error) {
-	if err := durableobjects.Validate(namespaces); err != nil {
-		return RuntimeConfig{}, err
+	return PrepareModuleWithBindings(module, compatibilityDate, flags, values, namespaces, nil)
+}
+
+// PrepareModuleWithBindings prepares text, Durable Object and Worker service
+// bindings for one immutable deployment.
+func PrepareModuleWithBindings(module []byte, compatibilityDate string, flags []string, values map[string]string, namespaces []durableobjects.Namespace, services []ServiceBinding) (RuntimeConfig, error) {
+	if len(namespaces) > 0 {
+		if err := durableobjects.Validate(namespaces); err != nil {
+			return RuntimeConfig{}, err
+		}
 	}
 	bindings, err := prepareEnvironment(values)
 	if err != nil {
 		return RuntimeConfig{}, err
 	}
-	return prepareModule("index.mjs", module, compatibilityDate, namespaces, flags, bindings, path.Join(durableobjects.StoragePath, durableobjects.StorageDirectory))
+	if err := validateServiceBindings(bindings, namespaces, services); err != nil {
+		return RuntimeConfig{}, err
+	}
+	return prepareModule("index.mjs", module, compatibilityDate, namespaces, flags, bindings, services, path.Join(durableobjects.StoragePath, durableobjects.StorageDirectory))
 }
 
-func prepareModule(entry string, module []byte, compatibilityDate string, namespaces []durableobjects.Namespace, flags []string, environment []EnvironmentBinding, storagePath string) (RuntimeConfig, error) {
+func prepareModule(entry string, module []byte, compatibilityDate string, namespaces []durableobjects.Namespace, flags []string, environment []EnvironmentBinding, services []ServiceBinding, storagePath string) (RuntimeConfig, error) {
 	if err := validateCompatibilityDate(compatibilityDate, time.Now()); err != nil {
 		return RuntimeConfig{}, err
 	}
@@ -155,13 +167,14 @@ func prepareModule(entry string, module []byte, compatibilityDate string, namesp
 		classes = append(classes, namespace.ClassName)
 	}
 	return RuntimeConfig{
-		Config:             renderConfig(entry, compatibilityDate, namespaces, normalized, environment, storagePath),
+		Config:             renderConfig(entry, compatibilityDate, namespaces, normalized, environment, services, storagePath),
 		Module:             bytes.Clone(module),
 		Entry:              entry,
 		CompatibilityDate:  compatibilityDate,
 		CompatibilityFlags: normalized,
 		DurableClasses:     classes,
 		Environment:        environment,
+		ServiceBindings:    append([]ServiceBinding(nil), services...),
 	}, nil
 }
 
@@ -179,7 +192,7 @@ func validateCompatibilityDate(compatibilityDate string, now time.Time) error {
 	return nil
 }
 
-func renderConfig(entry, compatibilityDate string, namespaces []durableobjects.Namespace, flags []string, environment []EnvironmentBinding, storagePath string) []byte {
+func renderConfig(entry, compatibilityDate string, namespaces []durableobjects.Namespace, flags []string, environment []EnvironmentBinding, services []ServiceBinding, storagePath string) []byte {
 	var storageService, workerFields, bindingEntries []byte
 	if len(namespaces) > 0 {
 		storageService = fmt.Appendf(nil, `, (name = "durable-storage", disk = (path = "%s", writable = true))`, storagePath)
@@ -194,8 +207,11 @@ func renderConfig(entry, compatibilityDate string, namespaces []durableobjects.N
 			}
 		}
 	}
-	workerFields = append(workerFields, renderBindings(appendEnvironmentBindingEntries(bindingEntries, environment))...)
-	return fmt.Appendf(nil, configTemplate, storageService, HTTPPort, entry, path.Base(ModulePath), compatibilityDate, renderCompatibilityFlags(flags), workerFields)
+	bindingEntries = appendEnvironmentBindingEntries(bindingEntries, environment)
+	bindingEntries = appendServiceBindingEntries(bindingEntries, services)
+	workerFields = append(workerFields, renderBindings(bindingEntries)...)
+	allServices := append(storageService, renderServiceEntries(services)...)
+	return fmt.Appendf(nil, configTemplate, allServices, HTTPPort, entry, path.Base(ModulePath), compatibilityDate, renderCompatibilityFlags(flags), workerFields)
 }
 
 const configTemplate = `using Workerd = import "/workerd/workerd.capnp";

@@ -156,6 +156,7 @@ type Spec struct {
 	User       string
 	Command    []string
 	Env        []string
+	ExtraHosts []string
 	Port       uint16
 	Access     AccessMode
 	Network    string
@@ -397,7 +398,10 @@ func (s Spec) validate() error {
 	if err := ValidateCommand(s.Command); err != nil {
 		return err
 	}
-	return ValidateEnvironment(s.Env)
+	if err := ValidateEnvironment(s.Env); err != nil {
+		return err
+	}
+	return validateExtraHosts(s.ExtraHosts)
 }
 
 // ValidateCommand reports whether command arguments can be passed to Docker.
@@ -432,6 +436,48 @@ func ValidateEnvironment(entries []string) error {
 		seen[key] = struct{}{}
 	}
 	return nil
+}
+
+// ValidateExtraHosts reports whether Docker host mappings are unique and use a
+// concrete address or Docker's host-gateway sentinel.
+func ValidateExtraHosts(entries []string) error {
+	seen := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		host, address, found := strings.Cut(entry, ":")
+		if !found || !validHostAlias(host) || address == "" || strings.ContainsRune(address, 0) {
+			return fmt.Errorf("validate container spec: extra host %q must use host:address form: %w", entry, fs.ErrInvalid)
+		}
+		if address != "host-gateway" {
+			if _, err := netip.ParseAddr(address); err != nil {
+				return fmt.Errorf("validate container spec: extra host %q address must be an IP address or host-gateway: %w", entry, fs.ErrInvalid)
+			}
+		}
+		if _, duplicate := seen[host]; duplicate {
+			return fmt.Errorf("validate container spec: duplicate extra host %q: %w", host, fs.ErrInvalid)
+		}
+		seen[host] = struct{}{}
+	}
+	return nil
+}
+
+func validateExtraHosts(entries []string) error {
+	return ValidateExtraHosts(entries)
+}
+
+func validHostAlias(host string) bool {
+	if host == "" || len(host) > 253 {
+		return false
+	}
+	for index := 0; index < len(host); index++ {
+		char := host[index]
+		if !isLetterOrDigit(char) && char != '.' && char != '-' {
+			return false
+		}
+		if (index == 0 || index == len(host)-1) && char == '-' {
+			return false
+		}
+	}
+	return true
 }
 
 func (s Spec) validateAccess() error {

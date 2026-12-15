@@ -15,12 +15,21 @@ export async function environment(name) {
   await mkdir(directory, { recursive: true });
   const filename = path.join(directory, '.env.local');
   await initialize(filename);
-  const listeners = Array.from({ length: 5 }, () => net.createServer());
+  const listeners = Array.from({ length: 6 }, () => net.createServer());
   try {
     for (const listener of listeners) await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
     const ports = listeners.map(listener => listener.address().port);
     let source = await readFile(filename, 'utf8');
-    for (const [before, after] of [['INSTANCE=default', `INSTANCE=${name}`], ['PORT=8080', `PORT=${ports[0]}`], ['PORT=8081', `PORT=${ports[1]}`], ['PORT=5173', `PORT=${ports[2]}`], ['PORT=2345', `PORT=${ports[3]}`], [':15432/', `:${ports[4]}/`]]) source = source.replace(before, after);
+    const replacements = [
+      [/^CLOUDLET_INSTANCE=.*$/mu, `CLOUDLET_INSTANCE=${name}`],
+      [/^CLOUDLET_API_PORT=.*$/mu, `CLOUDLET_API_PORT=${ports[0]}`],
+      [/^CLOUDLET_GATEWAY_PORT=.*$/mu, `CLOUDLET_GATEWAY_PORT=${ports[1]}`],
+      [/^CLOUDLET_SERVICE_GATEWAY_PORT=.*$/mu, `CLOUDLET_SERVICE_GATEWAY_PORT=${ports[2]}`],
+      [/^CLOUDLET_WEB_PORT=.*$/mu, `CLOUDLET_WEB_PORT=${ports[3]}`],
+      [/^CLOUDLET_DEBUG_PORT=.*$/mu, `CLOUDLET_DEBUG_PORT=${ports[4]}`],
+      [/:15432\//u, `:${ports[5]}/`],
+    ];
+    for (const [pattern, replacement] of replacements) source = source.replace(pattern, replacement);
     await writeFile(filename, source, { mode: 0o600 });
   } finally {
     for (const listener of listeners) await new Promise(resolve => listener.close(resolve));

@@ -28,7 +28,7 @@ status:ready 表示可以领取并交给 Agent 实施，status:in-progress 表�
 
 ## 编写更改
 
-从最新 master 创建分支，名称使用 codex/编号-简述 或 feature/编号-简述。每个分支处理一个任务，涉及多个可独立验收的目标时拆分 Issue 和 PR。
+独立任务从最新 master 创建分支。堆叠任务从上一层开放 PR 的分支创建新分支。分支名称使用 feature/编号-简述。每个分支处理一个任务，涉及多个可独立验收的目标时拆分 Issue 和 PR。
 
 每次提交只处理一个目的。
 
@@ -56,8 +56,8 @@ make check 执行完整检查，包括真实数据库、开发环境与浏览器
 
 ## 提交 PR
 
-按照 PR 模板说明最终行为、验证结果和需要关注的限制。建议使用 Closes #编号关联任务，指定与关联 Issue 相同的负责人，并添加 type、area 与 agent:assisted 标签。
+按照 PR 模板说明最终行为、验证结果和需要关注的限制。单独一行使用 Closes #编号关联任务，指定与关联 Issue 相同的负责人，并添加 type、area 与 agent:assisted 标签。
 
-向其他协作者请求审查。合并要求 CI 通过、至少一位其他成员批准。
+堆叠 PR 的审查和合并顺序见[协作流程](docs/workflow.md#pr)。向其他协作者请求审查。合并要求 CI 通过、至少一位其他成员批准。
 
 维护者操作见 [协作流程](docs/workflow.md)，发布操作见 [交付与发布](docs/releases.md)。

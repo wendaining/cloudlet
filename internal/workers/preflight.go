@@ -83,7 +83,7 @@ func Preflight(ctx context.Context, docker *client.Client, prepared RuntimeConfi
 	if err != nil {
 		return PreflightResult{}, fmt.Errorf("preflight Worker %q: %w", prepared.Entry, err)
 	}
-	config := preflightConfig(prepared.CompatibilityDate, flags, prepared.Environment)
+	config := preflightConfig(prepared.CompatibilityDate, flags, prepared.Environment, prepared.ServiceBindings)
 	classes, err := json.Marshal(prepared.DurableClasses)
 	if err != nil {
 		return PreflightResult{}, fmt.Errorf("preflight Worker %q: encode Durable Object classes: %w", prepared.Entry, err)
@@ -258,9 +258,11 @@ func (c *preflightLogCapture) diagnostics() string {
 	return string(c.tail)
 }
 
-func preflightConfig(compatibilityDate string, flags []string, environment []EnvironmentBinding) []byte {
-	extra := string(renderCompatibilityFlags(flags)) + string(renderBindings(appendEnvironmentBindingEntries(nil, environment)))
-	return fmt.Appendf(nil, preflightConfigTemplate, compatibilityDate, extra)
+func preflightConfig(compatibilityDate string, flags []string, environment []EnvironmentBinding, services []ServiceBinding) []byte {
+	bindings := appendEnvironmentBindingEntries(nil, environment)
+	bindings = appendServiceBindingEntries(bindings, services)
+	extra := string(renderCompatibilityFlags(flags)) + string(renderBindings(bindings))
+	return fmt.Appendf(nil, preflightConfigTemplate, renderServiceEntries(services), compatibilityDate, extra)
 }
 
 func preflightArchive(files map[string][]byte) ([]byte, error) {
@@ -317,7 +319,7 @@ const preflightWrapper = `export default {
 const preflightConfigTemplate = `using Workerd = import "/workerd/workerd.capnp";
 
 const config :Workerd.Config = (
-  services = [(name = "worker", worker = .worker)],
+  services = [(name = "worker", worker = .worker)%s],
 );
 
 const worker :Workerd.Worker = (

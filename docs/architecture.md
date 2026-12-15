@@ -37,19 +37,19 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | internal/staticdeploy | 静态站点 ZIP 的保存、解包、不可变版本登记与首次发布 |
 | internal/apigen | OpenAPI 生成的类型、Gin 接口和客户端 |
 | migrations | 内嵌 SQL 迁移文件与当前版本 |
-| internal/gateway | 按域名选择上游并转发 HTTP 请求 |
-| internal/routes | 持久化项目路由并发布 Gateway 快照 |
+| internal/gateway | 按域名选择上游并转发 HTTP 请求，向同一路由的多个等价上游轮流转发并排空已移除的上游 |
+| internal/routes | 持久化项目路由与有序上游目标并发布 Gateway 快照 |
 | internal/server | 监听端口与服务生命周期 |
 | internal/version | 构建版本和提交标识 |
-| internal/workers | ES Module 与 Durable Objects 的 workerd 配置、启动参数和镜像引用 |
-| internal/workerpublish | 无状态 Worker 的产物、预检、容量准入、候选执行与路由切换 |
+| internal/workers | ES Module、Durable Objects 与同项目服务绑定的 workerd 配置、启动参数和镜像引用 |
+| internal/workerpublish | 无状态 Worker 的产物、预检、容量准入、候选执行、路由切换与显式副本扩缩容 |
 | internal/durableobjects | SQLite 命名空间、类绑定和存储挂载路径 |
 | runtimes/workers | TypeScript Worker 构建命令与示例入口 |
 | internal/containers | Docker Engine 镜像摘要准备、容器生命周期、项目隔离 bridge 网络与可写数据卷管理、受管理容器列举与按环境观测、回环端口或内部网络端点观测、HTTP 就绪探测、有字节与时间范围上限的日志读取与流式跟随、Docker 事件订阅与宿主配额支持报告 |
 | internal/containerpublish | 容器创建、配置更新、停止、再次启动与删除，数据卷声明与持久化、容量准入、真实启动、HTTP 就绪、项目域名路由激活、取消尚未就绪的启动、容器日志查询与跟随日志流 |
 | internal/browser | 复用容器管理的 Playwright 会话 |
 | pkg/client | CLI 与其他客户端共享的 API 客户端 |
-| internal/mcpserver | MCP 项目与操作查询、Worker 和站点发布、容器部署及 Browser Run 操作，复用管理 API 会话权限 |
+| internal/mcpserver | MCP 项目与操作查询、Worker 发布与扩缩容、站点发布、容器部署及 Browser Run 操作，复用管理 API 会话权限 |
 
 PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭据、项目路由、容量预留、静态站点版本、浏览器会话、容器与执行记录以及 Worker 部署与执行记录。首个无状态 Worker 可以通过管理 API 发布并访问。具有 Durable Object 绑定的 Worker 可以通过同一管理 API 首次发布，PostgreSQL 记录命名空间、持久化数据卷和唯一执行所有者。
 
@@ -103,8 +103,10 @@ PostgreSQL 当前保存账号、登录会话、项目、操作记录、项目凭
 | /api/v1/projects/{projectID}/secrets/{name} | GET | 列出项目凭据的版本元数据 |
 | /api/v1/projects/{projectID}/secrets/{name}/versions/{version}/value | GET | 所有者读取指定版本的值 |
 | /api/v1/projects/{projectID}/workers/{name}/deployments | POST | 所有者或开发者发布首个无状态 Worker，或准备候选版本，按 Idempotency-Key 复用操作 |
+| /api/v1/projects/{projectID}/workers/{name}/scale | POST | 所有者或开发者设置活动无状态 Worker 的期望副本数，按 Idempotency-Key 复用操作 |
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID} | GET | 项目成员查询版本、产物摘要、执行与 Operation 结果 |
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/activate | POST | 所有者或开发者切换到就绪版本，同一版本重复提交返回原激活 Operation |
+| /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore | POST | 所有者或开发者校验历史版本的产物与绑定，创建新版本并通过激活流程恢复域名路由 |
 | /mcp | MCP Streamable HTTP | 使用当前会话查询项目与操作、发布 Worker 和站点、部署容器及操作 Browser Run |
 
 PostgreSQL 绑定按项目和名称存储。登记时引用本项目不可变的 Secret 版本。只有实际验证成功才保存元数据和验证时间。凭据值使用含有 `username` 与 `password` 的 JSON 对象。登记时连接指定数据库并执行 Ping，默认校验服务器证书与主机名。开发环境可使用回环地址连接本地无 TLS PostgreSQL。
@@ -119,11 +121,11 @@ S3 绑定按项目和名称存储。登记时引用本项目不可变的 Secret 
 
 两组监听端口完成初始化后才开始接受请求。管理环境启动前验证数据库连接和迁移版本，就绪接口同时检查数据库连接，数据库不可用时返回 503。
 
-Gateway 使用配置中的 `host` 匹配请求域名，匹配时忽略大小写、末尾句点和请求端口。同域路由按 `path_prefix` 匹配最长的完整路径段前缀，省略前缀等同于 `/`。域名存在路径前缀路由时，包含 `.` 或 `..` 段的请求路径返回 400。前缀使用绝对路径，非根前缀省略末尾斜杠。`target` 支持 HTTP 与 HTTPS，转发时保留匹配的请求路径和查询参数。没有匹配路由时返回 404，上游连接失败时返回 502。
+Gateway 使用配置中的 `host` 匹配请求域名，匹配时忽略大小写、末尾句点和请求端口。同域路由按 `path_prefix` 匹配最长的完整路径段前缀，省略前缀等同于 `/`。域名存在路径前缀路由时，包含 `.` 或 `..` 段的请求路径返回 400。前缀使用绝对路径，非根前缀省略末尾斜杠。上游地址支持 HTTP 与 HTTPS，转发时保留匹配的请求路径和查询参数。一条路由可以有多个等价上游，Gateway 按请求顺序轮转选择，并为每个目标分别记录在途请求。没有匹配路由时返回 404，上游连接失败时返回 502。
 
-启动配置独占其中声明的域名。由运维通过配置文件为这些域名设置根路由和路径前缀。部署控制器等内部调用方可以通过 Gateway 的 Go 接口 `ReplaceRoutes` 为其他域名整体替换动态路由。同一域名和路径前缀仅允许配置一次。新路由通过校验后才整体生效。每个请求使用开始转发时选定的上游，在途响应继续传输。
+启动配置独占其中声明的域名。由运维通过配置文件为这些域名设置根路由和路径前缀。部署控制器等内部调用方可以通过 Gateway 的 Go 接口为其他域名整体替换单上游或多上游动态路由。同一域名和路径前缀仅允许配置一次。新路由通过校验后才整体生效。每个请求使用开始转发时选定的上游，在途响应继续传输。移除某条上游后，`DrainProxy` 等待该目标上已选中的请求结束。
 
-`internal/routes.Publisher` 按项目整体替换路由集合。PostgreSQL 使用 `route_snapshot` 版本行和 `project_routes` 表保存项目、资源、域名、路径与上游。发布事务先锁定版本行并检查域名归属，同一域名仅允许一个项目使用。移除该域名的全部路由后，其他项目可以使用。事务按 READ COMMITTED 执行，删除项目旧路由、写入新路由并递增快照版本。提交后读取一致快照并整体替换 Gateway 动态路由。启动时从数据库恢复。提交成功但应用失败时返回 `SyncError`，调用方可以再次执行 `Sync`。启动配置声明的域名不能用于动态路由。
+`internal/routes.Publisher` 按项目整体替换路由集合。PostgreSQL 使用 `route_snapshot` 版本行、`project_routes` 表和 `project_route_targets` 表保存项目、资源、域名、路径与有序上游。单上游路由继续直接读取 `project_routes.target`，多副本 Worker 路由在 `project_route_targets` 中保存全部就绪目标。发布事务先锁定版本行并检查域名归属，同一域名仅允许一个项目使用。移除该域名的全部路由后，其他项目可以使用。事务按 READ COMMITTED 执行，删除项目旧路由、写入新路由并递增快照版本。提交后读取一致快照并整体替换 Gateway 动态路由。启动时从数据库恢复。提交成功但应用失败时返回 `SyncError`，调用方可以再次执行 `Sync`。启动配置声明的域名不能用于动态路由。
 
 `internal/sitehttp` 可通过 HTTP 提供已验证的只读站点文件系统，支持 GET、HEAD 和目录首页。缺少首页的目录返回 404。已发布站点与 HTTP 上游使用同一份 Gateway 快照，站点文件在进程内由该处理器提供。
 
@@ -209,11 +211,17 @@ API 与 Gateway 使用 HTTP 头读取超时和空闲连接超时。收到 SIGTER
 
 ## 执行环境
 
-`internal/workerpublish` 以固定 workerd 发布单文件 ES Module，入口为 `index.mjs`。每个执行预留 1000 CPU 毫核、256 MiB 内存与一个实例，容器同时限制为 128 个进程和 1024 个文件句柄。模块与 workerd 配置经过 Artifact 同步写入后登记不可变版本。预留成功后才运行预检，再以非 root 用户启动安装了只读代码文件的容器。真实回环端点的 GET `/` 返回 200 至 399 后，在同一 PostgreSQL 事务内提交活动版本、执行标识和域名路由，保留项目内其他路由。Gateway 快照生效后，Operation 才进入成功终态。
+`internal/workerpublish` 以固定 workerd 发布单文件 ES Module，入口为 `index.mjs`。每个执行预留 1000 CPU 毫核、256 MiB 内存与一个实例，容器同时限制为 128 个进程和 1024 个文件句柄。模块与 workerd 配置经过 Artifact 同步写入后登记不可变版本。普通环境值与凭据值也按摘要保存在产物目录，部署记录保存名称到摘要的引用，使同一版本可以重建多个副本。预留成功后才运行预检，再以非 root 用户启动安装了只读代码文件的容器。真实回环端点的 GET `/` 返回 200 至 399 后，在同一 PostgreSQL 事务内提交活动版本、执行标识和域名路由，保留项目内其他路由。Gateway 快照生效后，Operation 才进入成功终态。
 
-平台通过 `workers` 配置显式设置产物目录、主机预算与项目初始配额，已有配额保持原值。配置或 Docker 依赖不可用时终止启动。PostgreSQL 会话锁约束同一主机的 Worker 控制器，连接失效后取消正在执行的发布、拒绝新发布并报告就绪失败，已有执行继续运行。模块预检或就绪失败时先确认容器删除，再释放容量并记录失败原因。激活提交结果不明时保留执行与容量。活动版本和路由提交后发生快照同步错误时，重复原请求可以完成同步和操作收尾。
+Worker 部署清单按摘要保存并记录在版本中。清单包含模块摘要、配置摘要、兼容配置、环境变量值摘要、项目凭据版本与 Durable Object 声明。恢复已退役的无状态版本时，服务读取并校验模块、配置、清单和每个绑定产物，重新生成 workerd 配置并与记录的配置摘要核对，再创建新的不可变版本。容量准入、真实预检、启动、HTTP 就绪检查和路由切换复用发布流程。路由提交后 Gateway 同步快照，等待旧版本在途请求完成后停止旧执行。产物或绑定缺失时，服务在创建新版本前返回 422，现有活动版本和容量保持不变。升级前没有清单的版本仅在能重新生成相同配置摘要时恢复。
 
-Workers 集成 workerd，支持原生 Durable Object SQLite 绑定。真实运行时测试验证对象隔离和重启后的持久化。workers.Preflight 使用固定 workerd 在发布前验证模块载入和初始化阶段。容器管理使用 Docker Engine API。internal/containers 按不可变摘要准备镜像，核对本地镜像报告的摘要后才用于创建容器，已缓存且摘要一致的镜像直接复用。适配器提供创建、启动、观测、停止和删除受管理容器的操作，按环境、项目、资源和执行序号写入归属标签与确定性名称，在启动、观测、停止和删除前核对名称和标签，并可按确定性名称查找已有容器。published 模式在启动后读取实际发布的回环端口，并可按实际发布的回环端点、接受状态码与截止时间等待 HTTP 就绪。network 模式加入该项目的平台管理 bridge 网络，为执行注册稳定的网络别名，并读取容器在该网络中的实际地址与端口。超时、容器退出或端点未发布时返回失败观测。`containers.ProbeHostLimits` 读取 Docker Engine 报告的主机信息，按 CPU CFS 配额与周期、内存、PIDs 和 nofile 报告宿主支持范围；真实 Docker 验收在受限容器中运行有限负载，核对各项触发结果与清理。internal/executions 在该适配器之上完成容量准入、失败清理与确认释放。容器管理 API 与 Gateway 注册由 internal/containerpublish 接入，Worker 由 internal/workerpublish 接入。Browser Run 复用容器生命周期，并通过 Playwright 实现浏览器操作。
+活动中的无状态 Worker 可以显式设置 1 至 64 个副本。扩容先创建待启动执行并完成全部容量预留，再启动真实 workerd 并等待每个新副本就绪，全部通过后才在一个事务中登记就绪目标、期望副本数和路由快照。任一新增副本失败时，服务停止并删除本次创建的全部新容器，确认容量释放后记录失败，原活动版本继续服务。缩容先从路由快照移除多余目标并应用 Gateway，随后等待被移除目标上的在途请求结束，再停止并删除容器。Durable Object Worker 只有一个写入所有者，超过一个副本的请求返回 409。
+
+平台通过 `workers` 配置显式设置产物目录、主机预算与项目初始配额，已有配额保持原值。配置或 Docker 依赖不可用时终止启动。PostgreSQL 会话锁约束同一主机的 Worker 控制器，连接失效后取消正在执行的发布与扩缩容、拒绝新操作并报告就绪失败，已有执行继续运行。模块预检、启动或就绪失败时先确认新增容器删除，再释放容量并记录失败原因。激活或扩缩容提交结果不明时核对已提交的期望版本与副本数，确认提交前不删除仍可能属于新状态的容器。活动版本、副本数或路由提交后发生快照同步错误时，重复原请求可以完成同步和操作收尾。
+
+控制器启动时在应用 Gateway 快照前核对本主机容量预留关联的 Worker 执行。未完成预检或准备阶段的候选执行通过归属、镜像、资源上限、项目网桥和 HTTP 就绪检查后，控制器接管容器。已有活动版本时，候选版本恢复为 `ready` 并完成原发布 Operation，首版部署继续完成激活。候选缺失、配置不一致或就绪失败时，控制器先确认容器删除和容量释放，再把部署和 Operation 记录为失败，活动版本和路由保持不变。已提交的激活继续完成旧执行排空和停止，尚未提交的激活在候选核对通过后重试路由切换。
+
+Workers 集成 workerd，支持原生 Durable Object SQLite 绑定和同项目 Worker 服务绑定。真实运行时测试验证对象隔离、跨版本服务引用和重启后的持久化。服务绑定由不可变部署保存目标 Worker 标识，调用方通过 workerd 外部服务访问带有实例令牌的内网 Gateway，目标激活或恢复版本后继续使用当前活动路由。workers.Preflight 使用固定 workerd 在发布前验证模块载入和初始化阶段。容器管理使用 Docker Engine API。internal/containers 按不可变摘要准备镜像，核对本地镜像报告的摘要后才用于创建容器，已缓存且摘要一致的镜像直接复用。适配器提供创建、启动、观测、停止和删除受管理容器的操作，按环境、项目、资源和执行序号写入归属标签与确定性名称，在启动、观测、停止和删除前核对名称和标签，并可按确定性名称查找已有容器。published 模式在启动后读取实际发布的回环端口，并可按实际发布的回环端点、接受状态码与截止时间等待 HTTP 就绪。network 模式加入该项目的平台管理 bridge 网络，为执行注册稳定的网络别名，并读取容器在该网络中的实际地址与端口。超时、容器退出或端点未发布时返回失败观测。`containers.ProbeHostLimits` 读取 Docker Engine 报告的主机信息，按 CPU CFS 配额与周期、内存、PIDs 和 nofile 报告宿主支持范围。真实 Docker 验收在受限容器中运行有限负载，核对各项触发结果与清理。internal/executions 在该适配器之上完成容量准入、失败清理与确认释放。容器管理 API 与 Gateway 注册由 internal/containerpublish 接入，Worker 由 internal/workerpublish 接入。Browser Run 复用容器生命周期，并通过 Playwright 实现浏览器操作。
 
 项目网络由 `internal/containers` 按环境和项目生成确定性名称，写入环境、项目、component=runtime 和 resource=network 归属标签。`EnsureNetwork` 返回已有网络或在不存在时创建，同一项目已存在其他名称的管理网络时返回冲突而不是创建第二个网络。`FindNetwork` 和 `RemoveNetwork` 只接受规范名称与全部归属标签均匹配的网络，未管理网络或其他项目的网络返回 `ErrNetworkNotOwned`。容器 `Create` 在创建前后、`Start` 在启动前核对网络存在、bridge 形状、规范名称与项目标签；网络缺失返回 `ErrNetworkNotFound`，归属不符返回 `ErrNetworkNotOwned`。`RemoveNetwork` 在删除前列出包括已停止容器在内的全部引用，仍有容器时返回 `ErrNetworkInUse`，删除后再次核对网络已不存在。
 
