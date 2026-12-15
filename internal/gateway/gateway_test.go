@@ -295,6 +295,108 @@ func TestGatewayReplacesDynamicRoutesWhileStreaming(t *testing.T) {
 	assertRoute(staticHost, http.StatusOK, "B")
 }
 
+func TestGatewayBalancesMultipleTargetsAndDrainsRemovedTarget(t *testing.T) {
+	release := make(chan struct{})
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/hold" {
+			fmt.Fprint(w, "A-start")
+			w.(http.Flusher).Flush()
+			select {
+			case <-release:
+				fmt.Fprint(w, "A-end")
+			case <-r.Context().Done():
+			}
+			return
+		}
+		fmt.Fprint(w, "A")
+	}))
+	defer first.Close()
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "B")
+	}))
+	defer second.Close()
+
+	handler, err := gateway.NewHandler(config.Config{
+		APIAddress: "127.0.0.1:0", GatewayAddress: "127.0.0.1:0",
+	}, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := handler.ReplaceProxyRoutesWithSites([]gateway.ProxyRoute{
+		{Host: "pool.localhost", Targets: []string{first.URL, second.URL}},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	front := httptest.NewServer(handler)
+	defer front.Close()
+
+	get := func(path string) *http.Response {
+		t.Helper()
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, front.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Host = "pool.localhost"
+		response, err := front.Client().Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response
+	}
+	seen := make(map[string]bool)
+	for range 4 {
+		response := get("/")
+		body, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || response.StatusCode != http.StatusOK {
+			t.Fatalf("balanced request: status=%d body=%q error=%v", response.StatusCode, body, err)
+		}
+		seen[string(body)] = true
+	}
+	if !seen["A"] || !seen["B"] {
+		t.Fatalf("round-robin targets seen = %v", seen)
+	}
+
+	held := get("/hold")
+	prefix := make([]byte, len("A-start"))
+	if _, err := io.ReadFull(held.Body, prefix); err != nil || string(prefix) != "A-start" {
+		t.Fatalf("held request did not reach the first upstream: %q %v", prefix, err)
+	}
+	if err := handler.DrainProxy(t.Context(), "pool.localhost", first.URL); err == nil {
+		t.Fatal("DrainProxy accepted a target that is still routed")
+	}
+	if err := handler.ReplaceProxyRoutesWithSites([]gateway.ProxyRoute{
+		{Host: "pool.localhost", Targets: []string{second.URL}},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	response := get("/")
+	body, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != "B" {
+		t.Fatalf("request after target removal: status=%d body=%q error=%v", response.StatusCode, body, err)
+	}
+
+	drainCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	drained := make(chan error, 1)
+	go func() { drained <- handler.DrainProxy(drainCtx, "pool.localhost", first.URL) }()
+	select {
+	case err := <-drained:
+		t.Fatalf("drain completed while the removed target still had an in-flight request: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	suffix, err := io.ReadAll(held.Body)
+	held.Body.Close()
+	if err != nil || string(suffix) != "A-end" {
+		t.Fatalf("in-flight request on removed target: %q %v", suffix, err)
+	}
+	if err := <-drained; err != nil {
+		t.Fatalf("drain after request completion: %v", err)
+	}
+}
+
 func TestClientRejectsUnreachableAPI(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

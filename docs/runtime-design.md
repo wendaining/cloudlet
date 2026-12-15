@@ -26,9 +26,15 @@ workerd、用户容器和浏览器由 Docker Engine 持有，与 Go 管理进程
 
 部署清单固定运行时版本及摘要、ES Module 入口、模块内容、compatibility date、flags 和绑定。TypeScript 经 tsc 检查并通过 esbuild 生成部署包，运行时执行已验证产物。构建命令位于 `runtimes/workers/build.mjs`，默认入口为该目录下的 `src/index.ts`，默认输出为 `dist/index.mjs`，TypeScript 与 esbuild 使用锁定版本。入口必须属于所选 TypeScript 配置的实际程序，验证成功后才打包。默认路径和打包目录固定在脚本目录，相同入口的产物字节不受调用目录影响。
 
+同项目 Worker 服务绑定在部署时按目标 Worker 标识解析，保存不可变目标名称和公开域名，并将绑定编译为 workerd 外部服务。调用方容器通过宿主网关别名访问平台内网 Gateway，配置注入固定目标域名与平台令牌。内网 Gateway 验证令牌后删除该头，并按同一份活动路由快照转发。目标 Worker 激活新版本或恢复历史版本时，路由事务与排空流程同时约束公开请求和服务绑定请求。跨项目、未知或未活动目标在登记部署前拒绝。
+
 `workers.Preflight` 使用固定 workerd 的 `test` 命令在独立容器中载入并初始化模块，返回 `load`、`initialize` 或 `ready` 阶段。预检容器不发布端口，不加入网络，结束后删除。模块解析和依赖解析失败归入 `load`，顶层代码执行失败归入 `initialize`。阶段标记在完整日志流中识别，诊断仅保留末尾 16 KiB，成功退出返回 `ready`。
 
 项目的运行配置包含各 Worker 的活动版本和 DO 命名空间归属。更改代码产生新的 Deployment，更换进程产生新的 Execution。发布、版本激活和运行时重启分别记录。
+
+Go 控制器启动时根据容量预留、部署和执行记录恢复未完成操作。仍在运行且通过归属、配置、项目网桥和 HTTP 就绪检查的候选执行由控制器接管。已有活动版本时，候选部署恢复为 `ready`，首版部署继续完成激活。候选缺失、配置不一致或就绪失败时，控制器停止并删除容器，确认容量释放后记录失败，原活动版本继续提供服务。已提交的激活继续排空和停止旧执行，尚未提交的激活在候选核对通过后重试切换。
+
+无状态 Worker 的活动版本可以显式配置 1 至 64 个副本。副本共享同一不可变 Deployment，各自拥有独立的容量预留和 workerd 容器。Gateway 只向已经通过就绪检查的副本分流，同一路由下的多个目标按顺序轮转。缩容先移除路由目标并应用快照，再等待该目标上的在途请求结束并停止容器。绑定 Durable Object 的 Worker 只有一个写入所有者，不能增加副本。
 
 workerd 常驻执行 Worker isolate。请求复用已准备的运行环境。运行时异常和资源超限记录到所属资源，按已配置的恢复预算处理。
 
@@ -45,6 +51,21 @@ workerd 常驻执行 Worker isolate。请求复用已准备的运行环境。运
 首发管理 API 接受 `durable_objects` 声明。每项包含 `class_name` 和 `bindings`，类必须是 Worker 模块的命名导出。平台按项目、Worker 和类生成稳定的命名空间 UUID。PostgreSQL 记录命名空间、Worker 数据卷及当前执行所有者。Workerd 以 UID 和 GID 1000 使用数据卷内的 SQLite 目录。发布失败时，平台确认执行容器已删除后释放写入所有权，并保留已登记的数据卷。
 
 namespace_id 是稳定业务标识。Worker 的绑定名称和类声明引用该标识，代码版本变更保留命名空间身份。对象标识、对象调度、storage 事务和输出门由 workerd 执行。
+
+### 验证并发计数
+
+[计数 Worker](../internal/workerpublish/testdata/counter.mjs) 在一条 SQLite 语句中更新计数并返回新值。业务代码需要保持读写操作的原子性。该验证不覆盖跨外部请求的多步更新。
+
+```sh
+go test -race -count=1 -tags=integration -v \
+  -run '^TestDurableObjectConcurrentUpdates$' ./internal/workerpublish
+```
+
+测试在两个项目分别部署同一 Worker。64 个客户端通过 Gateway 并发增加第一个项目的 alpha 计数。初始值为 0，返回值应覆盖 1 至 64 且没有重复，最终值等于成功请求数。同项目的 beta 和另一项目的 alpha 都应保留原来的对象 ID 和计数 1。
+
+随后在停止事务提交后、Docker 清理前关闭管理服务。此时活动版本已撤回，存储仍由原执行持有。新控制器启动时必须删除原容器，确认释放容量，解除存储归属并保留命名空间。重新发布同名 Worker 后，旧的停止请求只能返回原操作。再次读取 alpha 应为 64，下一次增量应为 65，两个对照对象仍为 1。
+
+### 存储交接
 
 每个命名空间关联独立存储标识、项目和唯一执行所有者。存储路径由平台根据标识生成。对象 SQLite 文件置于持久化数据卷，Go 服务保存归属与迁移信息。
 
@@ -130,7 +151,7 @@ Container 保存镜像 digest、启动参数、端口、资源要求、数据卷
 | 网络出口 | 由宿主及运行时执行出口策略，内部服务通过获授权的绑定访问 |
 | 资源准入 | 同时预留环境和项目预算，清理确认后释放容量 |
 
-本地开发的 Browser Run 使用发布到宿主回环地址的控制端点和 Docker 默认 bridge。公开应用可在容器能够访问的应用端点上打开。管理 API 和宿主开发依赖绑定回环地址，数据库等管理容器位于独立管理 bridge。Browser Run 不加入管理 bridge。隔离验收只使用专用测试服务，核对公开应用可达，而管理 bridge 和宿主回环测试端点不可达。
+本地开发的 Browser Run 使用发布到宿主回环地址的控制端点和 Docker 默认 bridge。公开应用可在容器能够访问的应用端点上打开。管理 API 和宿主开发依赖绑定回环地址，数据库等管理容器位于独立管理 bridge。Browser Run 不加入管理 bridge。Chromium 禁止解析 `*.docker.internal` 和 `*.lima.internal`，避免宿主别名转发到仅监听回环的服务。地址级访问限制仍由部署环境的网络出口策略负责。隔离验收使用专用测试服务，核对公开应用可达，管理 bridge、回环测试端点和 Docker 宿主别名不可达。
 
 Docker 配额约束整个执行单元。Worker isolate 的 CPU、内存、startup 和 subrequest 限制分别验证执行能力。请求超时与实际终止执行分别记录，运行时按已验证机制结束超限执行。
 

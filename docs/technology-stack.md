@@ -32,8 +32,8 @@ GORM 管理 PostgreSQL 中的平台元数据。查询传递请求上下文，多
 | 页面框架 | React、TypeScript | 管理页面与组件，启用 TypeScript strict |
 | 开发与构建 | Vite | 开发服务器、热更新与静态产物构建 |
 | 页面路由 | React Router Declarative Mode | 页面切换、资源详情路径与 URL 参数 |
-| UI 组件 | Ant Design | 表格、表单、布局、对话框和状态反馈 |
-| 样式 | Ant Design 主题配置、CSS Modules | 统一主题与组件局部样式 |
+| UI 组件 | Ant Design、Lucide React | 表格、表单、导航、图标、对话框和状态反馈 |
+| 样式 | Ant Design 主题配置、CSS Modules、Fontsource | 工作台主题、局部样式和本地 Manrope 字体 |
 | 服务端数据 | TanStack Query | 查询、缓存、变更请求与刷新 |
 | API 客户端 | openapi-typescript、openapi-fetch | 生成接口类型，执行具有类型约束的 HTTP 请求 |
 | 代码检查 | TypeScript、ESLint、Prettier | 类型、代码规则和格式检查 |
@@ -59,6 +59,8 @@ Go 使用 oapi-codegen 生成接口类型、Gin 服务端接口与客户端代�
 | Durable Objects | workerd Durable Objects、SQLite | 对象绑定、运行时状态与持久化 |
 | Containers | Docker Engine、官方 Go SDK | 镜像、容器生命周期与资源配额 |
 | Browser Run | Node.js、TypeScript、Playwright、Chromium | 在受管理容器中执行浏览器会话 |
+| 任务协作 | PostgreSQL、GORM、MCP Go SDK、jsonschema-go | 事务内记录任务与活动，按 OpenAPI 生成类型推导工具参数，UUID 使用字符串 |
+| 本地执行端 | Codex CLI、os/exec、x/term | 结构化执行事件、工作目录独占、本地密码输入和独立进程验收 |
 | CLI | Go、Cobra | 命令、参数与共享 API 客户端 |
 | Agent 接口 | 官方 MCP Go SDK | 将管理 API 操作暴露为 MCP 工具 |
 | 单机部署 | Docker、Docker Compose | 部署管理服务、PostgreSQL 与所需运行环境 |
@@ -90,8 +92,8 @@ Go 版本由 go.mod 指定。前端、浏览器模块与仓库工具使用 Node.
 | --- | --- |
 | Go 行为与 HTTP 接口 | Go testing、httptest，使用真实 HTTP 服务并启用 race detector |
 | 数据库集成 | Testcontainers for Go，运行真实 PostgreSQL 并执行迁移 |
-| 前端逻辑 | Vitest，验证纯函数与状态处理 |
-| 页面与用户流程 | Playwright Test，使用真实浏览器、管理 API 与数据库 |
+| 前端逻辑 | Vitest，验证纯函数、执行时间计算、事件分组与状态处理 |
+| 页面与用户流程 | Playwright Test，使用真实浏览器、管理 API 与数据库，站点测试由 fflate 生成 ZIP |
 | 前端构建 | TypeScript、ESLint、Prettier、Vite build |
 | 运行环境 | 使用实际 workerd、Docker 与 Chromium 验证部署和资源回收 |
 

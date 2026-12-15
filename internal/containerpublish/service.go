@@ -854,6 +854,21 @@ func (s *Service) finish(ctx context.Context, result *Result) error {
 // Stop removes the public route, stops and removes the Docker container, then
 // releases capacity. Repeated calls with the same key return the stopped state.
 func (s *Service) Stop(ctx context.Context, projectID, containerID uuid.UUID, key string) (result Result, err error) {
+	return s.stopMatching(ctx, projectID, containerID, uuid.Nil, key)
+}
+
+var ErrExecutionChanged = errors.New("container execution has changed")
+
+// StopExecution only releases the specific execution owned by a task. Check
+// its identity under the same lock used by restart and configuration updates.
+func (s *Service) StopExecution(ctx context.Context, projectID, containerID, executionID uuid.UUID, key string) (Result, error) {
+	if executionID == uuid.Nil {
+		return Result{}, errors.New("missing execution ID")
+	}
+	return s.stopMatching(ctx, projectID, containerID, executionID, key)
+}
+
+func (s *Service) stopMatching(ctx context.Context, projectID, containerID, expected uuid.UUID, key string) (result Result, err error) {
 	if err := validateLifecycleRequest(projectID, containerID, key); err != nil {
 		return result, err
 	}
@@ -867,6 +882,15 @@ func (s *Service) Stop(ctx context.Context, projectID, containerID uuid.UUID, ke
 	defer stopCancellation()
 	if err := s.Ready(ctx); err != nil {
 		return result, fmt.Errorf("verify container controller ownership: %w", err)
+	}
+	if expected != uuid.Nil {
+		_, execution, err := s.store.ContainerResult(ctx, projectID, containerID)
+		if err != nil {
+			return result, err
+		}
+		if execution.ID != expected {
+			return result, ErrExecutionChanged
+		}
 	}
 	op, fresh, err := s.registerLifecycle(ctx, projectID, containerID, "container.stop", key)
 	if err != nil {

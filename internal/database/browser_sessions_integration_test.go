@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -543,6 +544,9 @@ func verifyScreenshotModes(t *testing.T, store *database.Store, api *apigen.Clie
 func chromiumPage(t *testing.T, ctx context.Context, docker *client.Client) string {
 	t.Helper()
 	address := os.Getenv("CLOUDLET_BROWSER_TEST_HOST")
+	if address == "" && runtime.GOOS == "darwin" {
+		address = nonLoopbackIPv4(t)
+	}
 	if address == "" {
 		bridge, err := docker.NetworkInspect(ctx, "bridge", client.NetworkInspectOptions{})
 		if err != nil {
@@ -599,12 +603,11 @@ throw new Error('console fixture exception');
 
 func listenBrowserFixture(t *testing.T, host string) (net.Listener, string) {
 	t.Helper()
-	bind := host
-	if host == os.Getenv("CLOUDLET_BROWSER_TEST_HOST") {
-		// Docker Desktop resolves the advertised host inside the container.
-		bind = "0.0.0.0"
+	ip := net.ParseIP(host)
+	if ip == nil || ip.To4() == nil || ip.IsLoopback() || ip.IsUnspecified() {
+		t.Fatalf("browser fixture needs a local, non-loopback IPv4 address, got %q", host)
 	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort(bind, "0"))
+	listener, err := net.Listen("tcp4", net.JoinHostPort(host, "0"))
 	if err != nil {
 		t.Fatal(err)
 	}

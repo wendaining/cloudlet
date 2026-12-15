@@ -97,6 +97,27 @@ func (s *Store) Get(ctx context.Context, projectID, id uuid.UUID) (Operation, er
 	return op, nil
 }
 
+// Find returns an existing operation for the registration without creating it.
+func (s *Store) Find(ctx context.Context, request Registration) (Operation, bool, error) {
+	if err := request.validate(); err != nil {
+		return Operation{}, false, err
+	}
+	var op Operation
+	err := s.db.WithContext(ctx).
+		Where("project_id = ? AND action = ? AND idempotency_key = ?", request.ProjectID, request.Action, request.IdempotencyKey).
+		Take(&op).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Operation{}, false, nil
+	}
+	if err != nil {
+		return Operation{}, false, fmt.Errorf("查找项目 %s 的操作: %w", request.ProjectID, err)
+	}
+	if op.RequestFingerprint != request.RequestFingerprint {
+		return Operation{}, false, fmt.Errorf("查找项目 %s 的操作 %s: %w", request.ProjectID, op.ID, ErrIdempotencyConflict)
+	}
+	return op, true, nil
+}
+
 // Advance updates an in-progress operation only if it is still at the expected phase.
 func (s *Store) Advance(ctx context.Context, projectID, id uuid.UUID, expected Phase, next Progress) (Operation, error) {
 	if projectID == uuid.Nil || id == uuid.Nil {

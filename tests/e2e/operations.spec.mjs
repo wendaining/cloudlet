@@ -1,3 +1,4 @@
+import { signedIn, navigate, openTool } from "./navigation.mjs";
 import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
 import { loadConfig } from "../../scripts/development/config.mjs";
@@ -14,15 +15,16 @@ async function loginAndCreateProject(page, config, suffix) {
     .getByLabel("密码", { exact: true })
     .fill(config.env.CLOUDLET_DEV_PASSWORD);
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "环境概览" })).toBeVisible();
-  await page.getByRole("button", { name: "进入项目控制台" }).click();
+  await signedIn(page);
+  await navigate(page, '全部项目');
 
   await page
     .getByRole("textbox", { name: "项目名称" })
     .fill(projectName(suffix));
   await page.getByRole("button", { name: "创建项目", exact: true }).click();
+  await openTool(page, '操作历史');
   await expect(page.getByText("操作记录", { exact: true })).toBeVisible();
-  return new URL(page.url()).pathname.split("/").at(-1);
+  return new URL(page.url()).pathname.split("/")[2];
 }
 
 test("项目详情通过真实 API 展示操作状态与空态", async ({ page }) => {
@@ -107,6 +109,7 @@ test("项目详情通过真实 API 展示操作状态与空态", async ({ page }
     .getByRole("textbox", { name: "项目名称" })
     .fill(projectName("空态"));
   await page.getByRole("button", { name: "创建项目", exact: true }).click();
+  await openTool(page, '操作历史');
   await expect(page.getByText("操作记录", { exact: true })).toBeVisible();
   await expect(page.getByText("暂无操作记录")).toBeVisible();
 

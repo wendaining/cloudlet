@@ -1,0 +1,127 @@
+.section {
+  margin-top: 26px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.section header,
+.section h3,
+.basis,
+.variant strong,
+.variant a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.section header,
+.basis {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.section h3 {
+  font-size: 15px;
+}
+.section p,
+.section blockquote {
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--subtle);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 12px 0;
+}
+.section code {
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #343f5c;
+}
+.section blockquote {
+  border-left: 2px solid #8488e9;
+  margin: 7px 0;
+  padding: 4px 14px;
+  background: var(--wash);
+}
+.result {
+  padding: 16px 0;
+}
+.result[data-target='true'] {
+  border-left: 3px solid var(--blue);
+  padding-left: 13px;
+}
+.basis a {
+  color: var(--blue-dark);
+}
+.basis a:hover {
+  text-decoration: underline;
+}
+.result + .result {
+  border-top: 1px solid var(--line);
+}
+.basis {
+  color: var(--subtle);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+}
+.variant {
+  padding: 15px;
+  border: 1px solid #e4e6f0;
+  border-radius: 12px;
+  background: var(--wash);
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.variant[data-result='true'] {
+  background: #edfaf2;
+  border-color: #d2efdf;
+  color: var(--green);
+}
+.variant[data-result='false'] {
+  background: #fff5f3;
+  border-color: #ffdfdc;
+  color: var(--red);
+}
+.variant span,
+.variant a {
+  font-size: 13px;
+}
+.variant strong {
+  font-size: 17px;
+}
+.variant a {
+  width: fit-content;
+  color: var(--blue-dark);
+  font-weight: 550;
+}
+.variant a:hover {
+  text-decoration: underline;
+}
+.result details {
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+.result summary {
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--subtle);
+}
+.run {
+  background: var(--wash);
+  padding: 8px 16px;
+  border-radius: 11px;
+}
+@media (max-width: 480px) {
+  .variant {
+    padding: 12px;
+  }
+  .variant a,
+  .variant span {
+    font-size: 12px;
+  }
+}

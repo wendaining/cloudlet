@@ -1,19 +1,92 @@
+@import '@fontsource-variable/manrope';
 :root {
-  font-family: system-ui, sans-serif;
-  background: #f5f7fb;
-  color: #172335;
+  --text: #17223b;
+  --subtle: #636d84;
+  --quiet: #778198;
+  --line: #e8eaf1;
+  --wash: #f7f8fc;
+  --blue: #5052d8;
+  --blue-dark: #3f41bb;
+  --blue-light: #eeefff;
+  --green: #08785e;
+  --amber: #a25b0a;
+  --red: #ba383d;
+  --font:
+    'Manrope Variable', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC',
+    system-ui, sans-serif;
+  font: 14px/1.55 var(--font);
+  color: var(--text);
+  background: white;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
-
 * {
   box-sizing: border-box;
 }
-
-body {
+body,
+h1,
+h2,
+h3,
+h4,
+p,
+figure {
   margin: 0;
 }
-
-h1 {
+h1,
+h2,
+h3,
+h4,
+strong {
+  font-weight: 650;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+button {
+  color: inherit;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+:focus-visible {
+  outline: 3px solid #777af6;
+  outline-offset: 3px;
+}
+svg {
+  flex-shrink: 0;
+}
+::selection {
+  background: #d8dbff;
+}
+code,
+pre {
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  font-size: 0.92em;
+}
+p,
+pre,
+code,
+h1,
+h2,
+h3,
+h4 {
   overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

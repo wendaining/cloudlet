@@ -6,11 +6,12 @@ import (
 )
 
 var (
-	ErrInvalidInput   = errors.New("invalid evolution input")
-	ErrNotFound       = errors.New("evolution resource not found")
-	ErrGitUnavailable = errors.New("git executable is not available")
-	ErrGitOperation   = errors.New("git operation failed")
-	ErrCommitNotFound = errors.New("commit not found in repository")
+	ErrInvalidInput        = errors.New("invalid evolution input")
+	ErrNotFound            = errors.New("evolution resource not found")
+	ErrGitUnavailable      = errors.New("git executable is not available")
+	ErrGitOperation        = errors.New("git operation failed")
+	ErrCommitNotFound      = errors.New("commit not found in repository")
+	ErrVerifierUnavailable = errors.New("隔离验证环境不可用")
 )
 
 const (

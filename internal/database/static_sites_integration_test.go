@@ -96,7 +96,7 @@ func TestStaticSiteVersionHTTP(t *testing.T) {
 	first := upload(ownerAPI, owner.ID, siteName, "application/zip", bytes.NewReader(zipBytes), http.StatusCreated)
 	version := first.JSON201
 	digest := fmt.Sprintf("%x", sha256.Sum256(zipBytes))
-	if version == nil || version.Id == uuid.Nil || version.SiteId == uuid.Nil || version.ArtifactDigest != digest || version.Status != apigen.Ready || version.CreatedAt.IsZero() {
+	if version == nil || version.Id == uuid.Nil || version.SiteId == uuid.Nil || version.ArtifactDigest != digest || version.Status != apigen.StaticSiteVersionStatusReady || version.CreatedAt.IsZero() {
 		t.Fatalf("wrong version metadata: %+v", version)
 	}
 	wantLocation := "/api/v1/projects/" + owner.ID + "/sites/" + siteName + "/versions/" + version.Id.String()
@@ -170,7 +170,7 @@ func TestStaticSiteVersionHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded := assertAPIVersion(t, ownerAPI, owner.ID, siteName, version.Id, http.StatusOK)
-	if loaded.SiteId != version.SiteId || loaded.ArtifactDigest != digest || loaded.Status != apigen.Ready {
+	if loaded.SiteId != version.SiteId || loaded.ArtifactDigest != digest || loaded.Status != apigen.StaticSiteVersionStatusReady {
 		t.Fatalf("metadata changed after restart: %+v", loaded)
 	}
 	record, err := sites.Version(ctx, owner.ID, siteName, version.Id)

@@ -30,6 +30,7 @@ type Config struct {
 	Environment            string            `json:"environment,omitempty"`
 	Instance               string            `json:"instance,omitempty"`
 	PublicOrigin           string            `json:"public_origin,omitempty"`
+	EvolutionGitHosts      []string          `json:"evolution_git_hosts,omitempty"`
 	SecretKey              []byte            `json:"-"`
 	WebhookEndpoints       string            `json:"-"`
 	BrowserImage           string            `json:"-"`
@@ -52,10 +53,11 @@ type ResourceBudget struct {
 
 // WorkerRuntime explicitly configures runtime storage and admission budgets.
 type WorkerRuntime struct {
-	Directory    string         `json:"directory"`
-	HostID       string         `json:"host_id"`
-	HostBudget   ResourceBudget `json:"host_budget"`
-	ProjectQuota ResourceBudget `json:"project_quota"`
+	Directory             string         `json:"directory"`
+	HostID                string         `json:"host_id"`
+	HostBudget            ResourceBudget `json:"host_budget"`
+	ProjectQuota          ResourceBudget `json:"project_quota"`
+	ServiceGatewayAddress string         `json:"service_gateway_address"`
 }
 
 func (w WorkerRuntime) Validate() error {
@@ -66,6 +68,22 @@ func (w WorkerRuntime) Validate() error {
 		if budget.CPUMillis < 1000 || budget.MemoryBytes < 256<<20 || budget.Instances < 1 {
 			return errors.New("Worker budgets must provide at least 1000 CPU millicores, 256 MiB memory and one instance")
 		}
+	}
+	host, port, err := net.SplitHostPort(w.ServiceGatewayAddress)
+	if err != nil || host == "" || strings.TrimSpace(w.ServiceGatewayAddress) != w.ServiceGatewayAddress ||
+		strings.ContainsAny(host, `/\`) || strings.ContainsAny(w.ServiceGatewayAddress, "\"'\\") ||
+		strings.ContainsFunc(w.ServiceGatewayAddress, unicode.IsControl) {
+		return fmt.Errorf("Worker runtime requires a container-reachable service gateway address in host:port form, got %q", w.ServiceGatewayAddress)
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || number == 0 {
+		return fmt.Errorf("Worker runtime service gateway address %q must use a port from 1 to 65535", w.ServiceGatewayAddress)
+	}
+	if host == "localhost" {
+		return fmt.Errorf("Worker runtime service gateway address %q must not use a container loopback host", w.ServiceGatewayAddress)
+	}
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+		return fmt.Errorf("Worker runtime service gateway address %q must not use a container loopback or unspecified address", w.ServiceGatewayAddress)
 	}
 	return nil
 }
@@ -185,6 +203,19 @@ func (cfg Config) Validate() error {
 		}
 		if err := cfg.Workers.Validate(); err != nil {
 			return err
+		}
+		_, servicePort, err := net.SplitHostPort(cfg.Workers.ServiceGatewayAddress)
+		if err != nil {
+			return fmt.Errorf("parse Worker service gateway address: %w", err)
+		}
+		for _, address := range []string{cfg.APIAddress, cfg.GatewayAddress} {
+			_, port, err := net.SplitHostPort(address)
+			if err != nil {
+				continue
+			}
+			if port == servicePort {
+				return fmt.Errorf("Worker service gateway port %s must differ from the management API and public Gateway ports", servicePort)
+			}
 		}
 	}
 	if cfg.Containers != nil {

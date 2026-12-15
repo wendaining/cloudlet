@@ -72,7 +72,7 @@ make dev 检查配置与端口，使用 compose.yaml 和 compose.dev.yaml 启动
 | 配置 | 用途 |
 | --- | --- |
 | CLOUDLET_INSTANCE | 实例名称，默认 default |
-| CLOUDLET_API_PORT、CLOUDLET_GATEWAY_PORT、CLOUDLET_WEB_PORT | 本机服务端口，默认 8080、8081、5173 |
+| CLOUDLET_API_PORT、CLOUDLET_GATEWAY_PORT、CLOUDLET_SERVICE_GATEWAY_PORT、CLOUDLET_WEB_PORT | 本机服务端口，默认 8080、8081、8082、5173。Worker 服务网关端口省略时使用公开 Gateway 端口加一 |
 | CLOUDLET_DEBUG_PORT | Delve 监听端口，默认 2345 |
 | CLOUDLET_DATABASE_URL | PostgreSQL 地址，包含数据库账号、密码与端口 |
 | CLOUDLET_SECRET_KEY | 64 个十六进制字符的平台密钥，用于加密项目凭据版本 |
@@ -167,7 +167,9 @@ bridge_ip=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gat
 node --env-file=.env.local scripts/browser-acceptance.mjs "$project_id" "$bridge_ip"
 ```
 
-脚本在本机 Docker 网桥地址启动临时测试页，使用开发账号调用管理 API，点击按钮，
+当 Docker 网桥位于虚拟机内时，将示例中的 bridge_ip 设置为容器可以访问的本机非回环 IPv4 地址。只在受信任的开发网络运行临时测试页。浏览器不解析 Docker 与 Lima 的宿主别名。
+
+脚本在指定地址启动临时测试页，使用开发账号调用管理 API，点击按钮，
 保存整页截图并核对摘要和字节数，查询控制台消息，最后关闭会话。它会打印结果目录和产物信息。
 
 打开结果目录中的 screenshot.png，核对按钮显示 `Click verified` 且图片包含页尾

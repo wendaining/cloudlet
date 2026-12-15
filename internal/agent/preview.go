@@ -1,0 +1,185 @@
+package agent
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"regexp"
+	"strings"
+	"syscall"
+	"unicode/utf8"
+
+	"github.com/wendaining/cloudlet/internal/apigen"
+)
+
+type Preview struct {
+	Directory string
+	Site      string
+	Contains  string
+}
+
+var previewName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+func (p Preview) enabled() bool { return p != (Preview{}) }
+
+func (p Preview) validate() error {
+	if !p.enabled() {
+		return nil
+	}
+	if !fs.ValidPath(p.Directory) || p.Directory == "." || strings.ContainsAny(p.Directory, "\\\x00") {
+		return errors.New("preview directory must be a relative child of the workspace")
+	}
+	for part := range strings.SplitSeq(p.Directory, "/") {
+		if strings.HasPrefix(part, ".") {
+			return errors.New("hidden paths cannot be published")
+		}
+	}
+	if !previewName.MatchString(p.Site) || len(p.Site) > 63 {
+		return errors.New("invalid preview site name")
+	}
+	if p.Contains == "" || strings.TrimSpace(p.Contains) != p.Contains || utf8.RuneCountInString(p.Contains) > 500 {
+		return errors.New("preview needs 1 to 500 characters of expected text")
+	}
+	return nil
+}
+
+// Package a single, explicitly selected document. Other files in the checkout
+// and in the output directory never enter the upload.
+func (p Preview) archive(workspace string) ([]byte, string, error) {
+	if err := p.validate(); err != nil {
+		return nil, "", err
+	}
+	return archiveIndex(workspace, p.Directory, p.Contains)
+}
+
+func archiveIndex(workspace, directory, contains string) ([]byte, string, error) {
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return nil, "", err
+	}
+	defer root.Close()
+	dir := "."
+	for part := range strings.SplitSeq(directory, "/") {
+		dir = path.Join(dir, part)
+		info, err := root.Lstat(dir)
+		if err != nil {
+			return nil, "", err
+		}
+		if !info.IsDir() {
+			return nil, "", fmt.Errorf("preview directory %s must not be a symbolic link", dir)
+		}
+	}
+	filename := path.Join(directory, "index.html")
+	info, err := root.Lstat(filename)
+	if err != nil {
+		return nil, "", err
+	}
+	if !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+		return nil, "", errors.New("preview index must be a regular file without links")
+	}
+	file, err := root.Open(filename)
+	if err != nil {
+		return nil, "", err
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil {
+		return nil, "", err
+	}
+	if !os.SameFile(info, opened) {
+		return nil, "", errors.New("preview changed while opening")
+	}
+	const limit = 2 << 20
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if len(data) == 0 || len(data) > limit || !utf8.Valid(data) || !bytes.Contains(data, []byte(contains)) {
+		return nil, "", errors.New("preview must be a UTF-8 page up to 2 MiB containing the expected text")
+	}
+	var archive bytes.Buffer
+	w := zip.NewWriter(&archive)
+	item, err := w.Create("index.html")
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := item.Write(data); err != nil {
+		return nil, "", err
+	}
+	if err := w.Close(); err != nil {
+		return nil, "", err
+	}
+	return archive.Bytes(), fmt.Sprintf("%x", sha256.Sum256(data)), nil
+}
+
+func (r *runner) preparePreview(ctx context.Context, c apigen.WorkClaim) (*apigen.StaticSiteActivePublication, error) {
+	p := r.cfg.Preview
+	if !p.enabled() {
+		return nil, nil
+	}
+	if check := c.Detail.Check; check != nil && (check.SiteName != p.Site || check.ExpectedText != p.Contains) {
+		return nil, errors.New("local preview settings conflict with this task's saved acceptance criteria")
+	}
+	previous, err := r.api.SitePublication(ctx, r.cfg.ProjectID, p.Site)
+	if err != nil {
+		return nil, err
+	}
+	if previous != nil && previous.Hostname != p.Site+".localhost" {
+		return nil, fmt.Errorf("site %s already serves a different host", p.Site)
+	}
+	return previous, nil
+}
+
+func (r *runner) publishPreview(ctx context.Context, c apigen.WorkClaim, previous *apigen.StaticSiteActivePublication) error {
+	p := r.cfg.Preview
+	project := r.cfg.ProjectID
+	data, indexDigest, err := p.archive(r.programs.directory)
+	if err != nil {
+		return fmt.Errorf("package preview: %w", err)
+	}
+	if _, err := r.api.RenewWorkRun(ctx, project, c.Run.Id.String(), apigen.RenewWorkRunRequest{LeaseToken: c.LeaseToken}); err != nil {
+		return err
+	}
+	version, err := r.api.UploadPreview(ctx, project, p.Site, data)
+	if err != nil {
+		return err
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(data)) != version.ArtifactDigest {
+		return errors.New("stored preview digest differs from the local archive")
+	}
+	if _, err := r.api.AttachWorkResource(ctx, project, c.Run.TaskId.String(), apigen.AttachWorkResourceRequest{
+		Kind: "file", Reference: version.Id.String(), Reason: "保存本轮预览的交付物与验收依据",
+	}); err != nil {
+		return fmt.Errorf("record preview ownership: %w", err)
+	}
+	if _, err := r.api.RenewWorkRun(ctx, project, c.Run.Id.String(), apigen.RenewWorkRunRequest{LeaseToken: c.LeaseToken}); err != nil {
+		return err
+	}
+	link, err := r.api.ActivatePreview(ctx, project, p.Site, version, previous)
+	if err != nil {
+		return err
+	}
+	evidence := fmt.Sprintf("%s\n版本 %s\nSHA-256 %s", link, version.Id, version.ArtifactDigest)
+	if err := r.report(ctx, c, apigen.ReportWorkRunRequest{Kind: "artifact", Summary: "预览已发布", Detail: &evidence}); err != nil {
+		return err
+	}
+	current, err := r.api.GetWorkTask(ctx, project, c.Run.TaskId.String())
+	if err != nil {
+		return err
+	}
+	check, err := r.api.CheckWorkSite(ctx, project, c.Run.TaskId.String(), apigen.CheckWorkSiteRequest{ExpectedVersion: current.Task.Version, SiteName: p.Site, ExpectedText: p.Contains})
+	if err != nil {
+		return err
+	}
+	if !check.Passed || check.ResponseDigest != indexDigest || check.ArtifactDigest != version.ArtifactDigest || check.VersionId != version.Id {
+		return errors.New("the Gateway did not serve the verified local preview")
+	}
+	return nil
+}

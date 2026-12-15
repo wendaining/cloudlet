@@ -1,0 +1,158 @@
+# 任务协作
+
+一项任务保留原始要求、负责人、下一步、检查项、依赖、决策和结果。每次交接先读取任务详情。先核实已经完成的检查，再处理下一步。把能复用的结论写入知识库，并关联来源任务。目标页按已完成的关联任务计数，评审记录单独说明目标是否达成。
+
+## 从同一项任务继续
+
+在已登录的管理会话中设置 CLOUDLET_COOKIE 和项目编号。命令中的任务 ID 使用创建结果里的 id。项目内编号只供阅读。
+
+```sh
+cloudlet tasks create --project "$PROJECT" --title '核对预览页' \
+  --description '匿名访问预览页可以看见本次发布版本' --next-step '检查首页' --output json
+cloudlet tasks get "$TASK" --project "$PROJECT" --output json
+cloudlet tasks transition "$TASK" --project "$PROJECT" --action start --expected-version 1
+cloudlet tasks checklist add "$TASK" '核对公开页面的版本' --project "$PROJECT"
+cloudlet inbox --output json
+```
+
+每次提交任务、目标或知识条目的修改都带上读取到的版本。收到 HTTP 409 后重新读取，检查他人已经提交的变化。详情中的 available_actions 根据权限、依赖和检查项计算。项目所有者和开发者可以修改任务，查看者只能读取并答复发给自己的请求。非成员访问项目资源返回 404。
+
+## 任务如何继续
+
+| 事件 | 结果 |
+| --- | --- |
+| 增加尚未完成的前置任务 | 下游进入等待。系统拒绝循环依赖 |
+| 完成或移除最后一个前置任务 | 只等待依赖的任务恢复就绪。人工等待原因继续保留 |
+| 提交评审或发起阻塞请求 | 请求进入接收人的收件箱。最后一项阻塞请求解决后，系统再次检查依赖和等待原因 |
+| 完成检查并提交结果 | 任务进入完成状态，目标进度随之更新 |
+| 关闭任务 | 保存关闭原因。关闭的任务无法满足下游的完成条件 |
+| 重新打开任务 | 保留历史活动，重新计算上下游任务的等待状态 |
+
+任务活动按事件编号倒序读取。每次操作记录操作者和时间。重复提交内容相同的答复只保留一份。已处理的请求拒绝不同的答复。
+
+## 接口
+
+项目资源使用 `/api/v1/projects/{projectID}` 前缀。完整参数见 [OpenAPI](../api/openapi.yaml)。CLI 和 MCP 通过 pkg/client 使用同一管理 API。MCP 地址为 `/mcp`，使用调用人的管理会话。
+
+| 工作 | HTTP 资源 | MCP 工具 |
+| --- | --- | --- |
+| 任务 | tasks、transitions | list_tasks、get_task、create_task、update_task、transition_task |
+| 活动 | activity | list_task_activity、add_task_activity |
+| 检查项 | checklist | add_checklist_item、update_checklist_item、remove_checklist_item |
+| 依赖 | dependencies | add_task_dependency、remove_task_dependency |
+| 决策与评审 | requests | request_decision、answer_request、withdraw_request |
+| 个人收件箱 | /api/v1/inbox | list_inbox |
+| 目标 | goals、reviews | list_goals、get_goal、create_goal、update_goal、record_goal_review、link_goal_task、unlink_goal_task |
+| 知识库 | knowledge | list_knowledge、get_knowledge、create_knowledge、update_knowledge |
+
+知识条目支持标签、文本搜索、来源任务和归档。归档后仍能通过原 ID 查询。活动、答复和知识条目对项目成员可见，避免写入凭据及含有敏感信息的终端输出。
+
+## 执行与接手
+
+负责人给任务选择一个本地执行端名称。执行端只领取同一账号、项目和名称下的工作。未分配的任务在首次分派时归当前账号。等待依赖、定时暂缓和等待答复的任务可以排队，满足条件后才可领取。
+
+服务按优先级、截止时间和入队时间选择任务。PostgreSQL 行锁和唯一索引保证一项任务最多有一个排队或执行中的记录。每次领取返回独立的执行凭据，服务只存储其摘要。执行端在 45 秒内续约。服务启动时和运行期间每两秒检查到期记录，失联后按任务的剩余次数重新排队。默认允许恢复一次，最多五次。主动取消或报告失败会停止本轮自动执行。
+
+执行端报告事件时携带 replay_key。同一执行、同一编号、同一内容只写入一次。相同编号与不同内容返回 409。服务拒绝失效凭据提交的新事件。接手的会话读取上次保存的下一步、检查项、请求和活动。人工决策会结束当前执行并保留下一次排队记录。被指派的人作答后才可继续。
+
+| 管理 API | 用途 |
+| --- | --- |
+| POST tasks/{taskID}/runs | 按任务版本分派执行，指定 agent 和可选的 retries |
+| GET runs | 按 task_id 筛选，使用 next_before 分页 |
+| POST runs/claim | 领取一个任务和执行凭据，无可用任务时返回空对象 |
+| POST runs/{runID}/heartbeat | 续约并读取到期时间 |
+| POST runs/{runID}/events | 提交检查点、工具活动、产物、决策、成功或失败 |
+| POST runs/{runID}/cancel | 分派人或项目所有者取消执行 |
+
+执行管理复用项目路径。MCP 提供 queue_run、list_runs 和 cancel_run。领取和续约由执行端完成。任务详情保留最近 20 次执行和 50 条活动，完整历史可分页读取。
+
+完成任务需要本地执行端提交验收程序名称、零退出码和输出的 SHA-256 摘要。该记录由获授权的执行端提供，适用于团队信任的执行环境。任务执行权只约束 Cloudlet 内的结果提交。外部写入需要调用方使用稳定的幂等键，并在接手时核对实际状态。
+
+## 站点验收与重验
+
+项目成员可以把一个任务关联到本站已发布的静态站点。项目所有者或开发者指定站点名、预期出现的正文和当前任务版本。管理服务访问本机 Gateway 的站点首页，只在 HTTP 200 且响应正文包含指定文本时记录通过。检查不跟随重定向，响应上限为 2 MiB。它验证响应正文，动态渲染结果需要用浏览器另行检查。
+
+```sh
+cloudlet tasks check-site "$TASK" --project "$PROJECT" --expected-version "$VERSION" \
+  --site courses --contains '课程目录'
+```
+
+每次验收保留当时的任务要求摘要、站点与发布版本、产物摘要、主域名、发布修订时间、运行实例、数据库结构版本、验收程序版本、HTTP 状态和响应摘要。正文与凭据不保存。后续读取时，changes 逐项列出变化的条件。历史 passed 只表示当次结果。当前依据发生变化或上次验收未通过时，完成操作返回 409。已经结束的任务保留原结果和重验提示。
+
+使用 `POST tasks/{taskID}/checks` 发起验收。使用 `GET checks` 查看每个任务最近一次验收，传入 task_id 时查看该任务的历史记录。两个接口使用项目路径。MCP 工具为 check_site 和 list_checks。本地执行端在任务已有站点验收条件时，会先执行本地程序，再复验已发布的站点。
+
+## 浏览器工作台
+
+登录后进入上次访问的项目。没有可用项目时，先在全部项目中创建一个项目。项目工具集中提供成员与设置、静态站点、操作历史和 Browser Run。
+
+| 页面 | 操作 |
+| --- | --- |
+| 任务板 | 切换列表与看板，筛选状态、负责人和关键词。打开任务后可编辑说明、分派执行、手动推进或发起决策 |
+| 任务详情 | 按执行时间选择轮次，查看工具记录、检查点、依赖、答复和验收历史。已通过验收的活动站点可直接打开 |
+| 收件箱 | 处理发给自己的跨项目请求，查看负责的任务和活跃目标 |
+| 执行记录 | 追踪每次分派、取消、中断和恢复，定位需要重验的站点 |
+| 目标 | 关联已有任务，查看完成数，记录评审依据与下一步 |
+| 知识库 | 编辑并查找复用方法、返回来源任务或归档条目 |
+
+项目入口为 `/projects/{projectID}`。分享任务时使用 `/projects/{projectID}/tasks/{taskID}`。收件箱位于 `/inbox`。用户重新登录后仍需通过项目授权。
+
+执行轨迹按各轮的起止时间绘制。区间长度表示从领取到提交结束记录或判定失联的时间，包含服务等待租约到期的时间。间隔表示前一轮结束到下一轮开始的时间，可能包括等待决策和等待执行端。点击时间段可以筛选关联事件。
+
+## 让目标定期复查
+
+目标负责人填写验收标准后，可以在目标详情中选择复查间隔、首次时间和本地执行端。首次时间留空表示立即安排。使用 CLI 时，下面的命令按 1440 分钟的间隔复查。修改前先读取目标的最新版本。
+
+```sh
+cloudlet goals update "$GOAL" --project "$PROJECT" --expected-version "$VERSION" \
+  --review-agent codex --review-minutes 1440
+cloudlet goals get "$GOAL" --project "$PROJECT" --output json
+cloudlet goals update "$GOAL" --project "$PROJECT" --expected-version "$CURRENT" --stop-reviews
+```
+
+MCP 的 update_goal 和管理 API 的 PATCH goals/{goalID} 接受 review_plan，其中 agent 为执行端名称，minutes 是 1 到 525600 的整数，next_at 是可选的首次复查时间。设置 stop_reviews 停止后续分派。
+
+计划按数据库时间运行。到期后调度器在同一事务中创建并关联任务、排队、登记轮次和更新目标版本。任务保留本次验收标准、上一轮结果摘要和下一步。每次复查使用独立的任务和执行记录。服务停机期间错过多个周期时只补一次，之后仍按原计划计算。负责人必须保有项目写入权限。
+
+上一轮等待答复、失败后待处理或仍有其他未完成工作时，计划等待该任务完成或关闭。暂停、达成、关闭目标或转交负责人时，计划停止，已有任务保留。每轮结果在关联任务中查看，目标达成由成员根据证据评审。
+
+## 资源归属与释放
+
+所有项目成员可查看任务资源。项目所有者在任务详情的资源页签登记用途。资源须已存在于本项目。登记保留来源任务，移交只改变当前归属。借用任务结束或归还时该借用结束，借用期间可以查看资源与用途。
+
+| 资源 | 登记标识 | 结束时的处理 |
+| --- | --- | --- |
+| 应用容器 | 容器 ID | 声明临时使用时，只停止登记的那次执行。新执行和数据卷保留 |
+| 浏览器 | 会话 ID | 声明临时使用时关闭会话。借用不延长浏览器自身的有效期限 |
+| PostgreSQL | 项目绑定名称 | 记录绑定的验证时间。解除关联保留绑定和外部数据库 |
+| 文件 | 站点版本 ID | 保留站点版本和归档。解除关联后按照原有版本过期策略清理 |
+
+临时运行资源在所属任务完成、关闭、取消执行或执行失联且没有后续接手时，由调度器核对。仍有活跃借用时继续保留。回收前锁定归属，登记正在回收，确认实际运行状态后记录结果。平台重启会继续处理未完成的回收。重新启动过的容器记录为实际资源已变更。失联后新登记或新移交的资源不受先前执行影响。
+
+自动发布的预览在上传后登记为任务文件。已完成或关闭的任务可以保留原验收记录涉及的文件。核对资源可检查容器实际状态、会话可用性、数据库绑定登记时间或站点归档是否仍可打开。数据库绑定的登记状态不代表外部数据库实时健康状态。
+
+```sh
+cloudlet tasks resources list "$TASK" --project "$PROJECT"
+cloudlet tasks resources attach "$TASK" file "$VERSION_ID" --reason '保留验收文件' --project "$PROJECT"
+cloudlet tasks resources manage "$RESOURCE" borrow --task "$BORROWER" \
+  --reason '下一项任务需要复查' --expected-version "$VERSION" --project "$PROJECT"
+```
+
+管理 API 在项目路径下提供 GET task-resources、POST tasks/{taskID}/resources 和 POST task-resources/{resourceID}/actions。操作包括 borrow、return、transfer、retain、inspect 和 release。MCP 提供 list_task_resources、attach_task_resource 和 manage_task_resource。
+
+## 从纠正记录建立对照评测
+
+例如，接手人指出构建报告只写了版本号，缺少复查命令。项目所有者可以用同一份报告比较两条提示词。先打开有实际执行记录的来源任务，在活动中保存纠正内容，或使用已答复的请求。在资源页签确认对应的站点版本已登记。归档只包含一个 UTF-8 编码的 index.html，首页最大 2 MiB。
+
+在验收页签选择新建评测，确认起始文件、纠正记录、共同要求和交付文件中必须包含的文本。提交后，执行端按[对照评测命令](agent-runner.md#运行对照评测)处理两项独立任务。
+
+| 内容 | 原始组 | 纠正组 |
+| --- | --- | --- |
+| 共同要求 | 为构建档案补充复验方法 | 为构建档案补充复验方法 |
+| 额外要求 | 无 | 给出 git rev-parse HEAD 命令，说明如何核对完整编号 |
+| 验收条件 | 文件包含 git rev-parse HEAD | 文件包含 git rev-parse HEAD |
+
+预期文本只交给验收程序。选中的纠正本身可能包含预期文本。两组禁止追加检查项、人工答复和其他提示。执行结束后，管理服务核对文件归属、起始摘要、实际输出摘要与指定文本。校验针对文件中的连续字节，区分大小写。可见性、样式和语义需要另行验证。
+
+验收页签保留两组的执行轨迹、纠正来源、原件和输出下载。已评测文件会保留，避免历史结果失去依据。反复执行会增加归档占用。重跑创建新任务，不覆盖历史结果。预期文本缺失判为未通过，无法获得输出时没有得分。
+
+管理 API 在项目路径下提供 POST 和 GET tasks/{taskID}/evaluations，以及 GET evaluations/{evaluationID}。对应 MCP 工具为 create_evaluation 和 get_evaluation。任务板单列对照评测。GET tasks 的 trial 参数为 true 时只列出评测任务，为 false 时只列出普通任务，省略则包含两者。CLI 通过 `cloudlet tasks list --trial --project "$PROJECT"` 查询评测任务。

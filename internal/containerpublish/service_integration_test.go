@@ -696,6 +696,20 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	plainRequest.DataVolume = nil
 	_, plainData := request(owner, http.MethodPost, path, "plain-key", plainRequest, http.StatusCreated)
 	plain := decode(plainData)
+	if plain.Target == "" || plain.Target == created.Target || plain.Target == reader.Target || created.Target == reader.Target {
+		t.Fatalf("three services on port 8080 need distinct published endpoints: %q %q %q", created.Target, reader.Target, plain.Target)
+	}
+	collision := plainRequest
+	collision.Name = "duplicate-endpoint"
+	_, occupied := request(owner, http.MethodPost, path, "duplicate-endpoint", collision, http.StatusConflict)
+	if !strings.Contains(string(occupied), database.ErrRouteConflict.Error()) {
+		t.Fatalf("expected an explicit route conflict for %s: %s", collision.Hostname, occupied)
+	}
+	_, retained := request(viewer, http.MethodGet, itemPath(project.ID, plain.Id), "", nil, http.StatusOK)
+	if saved := decode(retained); saved.Target != plain.Target || saved.ActualState == nil || *saved.ActualState != "running" {
+		t.Fatalf("endpoint conflict disturbed the running service: %+v", saved)
+	}
+	t.Logf("distinct endpoints %s, %s, %s; duplicate hostname rejected with HTTP 409", created.Target, reader.Target, plain.Target)
 	noVolumeSource := valid
 	noVolumeSource.Name, noVolumeSource.Hostname = "no-volume-reader", "no-volume-reader.localhost"
 	noVolumeSource.DataVolume = &containerpublish.DataVolumeRequest{
@@ -937,9 +951,25 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatalf("tail=2 returned older logs: %q", tailText)
 	}
 
-	time.Sleep(time.Second)
-	sinceWindow := time.Now().UTC()
+	// Docker timestamps log records on the daemon side. On a virtualized
+	// engine the test process and the daemon may use different clocks.
+	logTime := func() time.Time {
+		t.Helper()
+		info, err := docker.Info(ctx, client.InfoOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		now, err := time.Parse(time.RFC3339Nano, info.Info.SystemTime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return now.UTC()
+	}
+	sinceWindow := logTime()
 	getPublicPath("/?since-marker")
+	// A bounded request is only valid once the management API's current
+	// window includes the marker timestamp from the engine.
+	waitForAPILogs(logsPath, func(text string) bool { return strings.Contains(text, "/?since-marker") })
 	sinceText := waitForAPILogs(logQuery(url.Values{
 		"since": {sinceWindow.Format(time.RFC3339Nano)},
 		"tail":  {"100"},
@@ -948,8 +978,7 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatalf("since filter returned older logs: %q", sinceText)
 	}
 
-	untilWindow := time.Now().UTC()
-	time.Sleep(time.Second)
+	untilWindow := logTime()
 	getPublicPath("/?until-marker")
 	waitForAPILogs(logQuery(url.Values{
 		"since": {untilWindow.Add(-time.Minute).Format(time.RFC3339Nano)},
@@ -961,8 +990,8 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		"tail":  {"100"},
 	}), "", nil, http.StatusOK)
 	untilText := logText(decodeLogs(untilBody))
-	if strings.Contains(untilText, "/?until-marker") {
-		t.Fatalf("until filter returned logs written after the cutoff: %q", untilText)
+	if !strings.Contains(untilText, "/?since-marker") || strings.Contains(untilText, "/?until-marker") {
+		t.Fatalf("until filter must keep the preceding request only: %q", untilText)
 	}
 
 	request(developer, http.MethodGet, logsPath, "", nil, http.StatusOK)

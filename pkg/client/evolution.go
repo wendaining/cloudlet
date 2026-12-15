@@ -11,7 +11,9 @@ import (
 
 func (c *Client) evolutionAPI() (*apigen.ClientWithResponses, error) {
 	transport := *c.apiHTTP
-	transport.Timeout = 120 * time.Second
+	// Verification can spend 90 seconds preparing a pinned image before a
+	// two-minute run, followed by log collection and container removal.
+	transport.Timeout = 5 * time.Minute
 	return apigen.NewClientWithResponses(c.endpoint.String(), apigen.WithHTTPClient(&transport), apigen.WithRequestEditorFn(c.addSessionCookie))
 }
 
@@ -114,7 +116,16 @@ func (c *Client) RunEvolutionAction(ctx context.Context, projectID string, runID
 		return apigen.EvolutionActionResult{}, fmt.Errorf("run evolution action %s: %w", body.Action, err)
 	}
 	if resp.JSON200 != nil {
-		return *resp.JSON200, nil
+		result := *resp.JSON200
+		if result.Action != body.Action ||
+			(body.Action == "history" && result.History == nil) ||
+			(body.Action == "checkout" && result.Checkout == nil) ||
+			(body.Action == "inspect" && result.Inspect == nil) ||
+			(body.Action == "verify" && result.Verification == nil) ||
+			(body.Action == "cleanup" && result.CleanedCount == nil) {
+			return apigen.EvolutionActionResult{}, fmt.Errorf("missing result for evolution action %s", body.Action)
+		}
+		return result, nil
 	}
 	return apigen.EvolutionActionResult{}, responseError("run evolution action", resp.StatusCode(), resp.JSONDefault)
 }

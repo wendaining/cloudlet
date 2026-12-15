@@ -123,7 +123,7 @@ func setupHTTPGitRepo(t *testing.T) (string, []string) {
 	return srv.URL, []string{c1, c2, c3}
 }
 
-func TestGitMirrorHistoryWorktreeInspectVerifyAndCleanup(t *testing.T) {
+func TestGitMirrorHistoryWorktreeInspectAndCleanup(t *testing.T) {
 	ctx := context.Background()
 	repoURL, commits := setupHTTPGitRepo(t)
 	root := t.TempDir()
@@ -164,26 +164,6 @@ func TestGitMirrorHistoryWorktreeInspectVerifyAndCleanup(t *testing.T) {
 	}
 	if diffRes.Mode != "diff" || !strings.Contains(diffRes.Content, "+	fmt.Println(\"validation\")") {
 		t.Fatalf("unexpected diff result: %+v", diffRes)
-	}
-
-	t.Setenv("CLOUDLET_SECRET_KEY", "should-not-leak")
-	passRes, err := RunVerification(ctx, wt1, filepath.Join(root, "tmp"), []string{"go", "run", "router.go"}, 30)
-	if err != nil {
-		t.Fatalf("RunVerification pass: %v", err)
-	}
-	if passRes.Status != VerificationPassed || passRes.ExitCode != 0 || !strings.Contains(passRes.Output, "minimal") {
-		t.Fatalf("unexpected pass verify result: %+v", passRes)
-	}
-	if strings.Contains(passRes.Output, "should-not-leak") {
-		t.Fatalf("expected CLOUDLET_SECRET_KEY not to leak to verification subprocess, output: %q", passRes.Output)
-	}
-
-	failRes, err := RunVerification(ctx, wt2, filepath.Join(root, "tmp"), []string{"go", "run", "fail.go"}, 30)
-	if err != nil {
-		t.Fatalf("RunVerification fail: %v", err)
-	}
-	if failRes.Status != VerificationFailed || failRes.ExitCode != 1 || !strings.Contains(failRes.Output, "boom") {
-		t.Fatalf("unexpected fail verify result: %+v", failRes)
 	}
 
 	if err := CleanupWorktree(ctx, mirrorDir, wt1); err != nil {

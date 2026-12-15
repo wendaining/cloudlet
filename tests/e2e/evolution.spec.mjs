@@ -1,379 +1,391 @@
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import http from "node:http";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { loadConfig } from "../../scripts/development/config.mjs";
 import { capture } from "../../scripts/development/process.mjs";
+import { login, navigate } from "./navigation.mjs";
 
-function createLocalHTTPGitRepo() {
-  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "cloudlet-evo-e2e-"));
-  const workDir = path.join(tmpDir, "work");
-  const bareDir = path.join(tmpDir, "repo.git");
-  const gitEnv = {
-    ...process.env,
-    GIT_AUTHOR_NAME: "Cloudlet E2E",
-    GIT_AUTHOR_EMAIL: "e2e@cloudlet.local",
-    GIT_COMMITTER_NAME: "Cloudlet E2E",
-    GIT_COMMITTER_EMAIL: "e2e@cloudlet.local",
+async function localRepository() {
+  const repo = mkdtempSync(path.join(os.tmpdir(), "cloudlet-evolution-"));
+  const work = path.join(repo, "source");
+  const bare = path.join(repo, "router.git");
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: repo,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Cloudlet",
+        GIT_AUTHOR_EMAIL: "e2e@cloudlet.local",
+        GIT_COMMITTER_NAME: "Cloudlet",
+        GIT_COMMITTER_EMAIL: "e2e@cloudlet.local",
+      },
+    }).trim();
+  git("init", "-q", "-b", "main", work);
+  const commits = [];
+  const commit = (title, name, body) => {
+    writeFileSync(path.join(work, name), body);
+    git("-C", work, "add", name);
+    git("-C", work, "-c", "commit.gpgsign=false", "commit", "-qm", title);
+    commits.push(git("-C", work, "rev-parse", "HEAD"));
   };
-  const git = (args, cwd = tmpDir) =>
-    execFileSync("git", args, { cwd, env: gitEnv, encoding: "utf8" }).trim();
-
-  git(["init", "-b", "main", workDir]);
-  writeFileSync(
-    path.join(workDir, "router.mjs"),
-    'console.log("minimal-router-ok");\n',
+  commit(
+    "feat(router): 提供健康检查路径",
+    "router.mjs",
+    'export function route(path) { return path === "/health" ? 200 : 404 }\n',
   );
-  git(["add", "router.mjs"], workDir);
-  git(["commit", "-m", "feat(router): minimal prototype"], workDir);
-  const c1 = git(["rev-parse", "HEAD"], workDir);
-
-  writeFileSync(
-    path.join(workDir, "router.mjs"),
-    'console.log("minimal-router-ok");\nconsole.log("validation-ok");\n',
+  commit(
+    "test(router): 覆盖未知路径与健康检查",
+    "router.test.mjs",
+    'import assert from "node:assert/strict"\nimport test from "node:test"\nimport {route} from "./router.mjs"\n' +
+      'test("health route",()=>assert.equal(route("/health"),200))\n' +
+      'test("unknown route",()=>assert.equal(route("/admin"),404))\n',
   );
-  git(["add", "router.mjs"], workDir);
-  git(["commit", "-m", "fix(router): add input validation"], workDir);
-  const c2 = git(["rev-parse", "HEAD"], workDir);
-
-  writeFileSync(path.join(workDir, "README.md"), "# Router Feature\n");
-  git(["add", "README.md"], workDir);
-  git(["commit", "-m", "docs(router): document behavior"], workDir);
-  const c3 = git(["rev-parse", "HEAD"], workDir);
-
-  git(["clone", "--bare", workDir, bareDir]);
-  git(["--git-dir=" + bareDir, "update-server-info"]);
-
-  const server = http.createServer((req, res) => {
-    const clean = (req.url || "/").split("?")[0].replace(/^\/+/, "");
-    const target = path.resolve(bareDir, clean);
-    if (!target.startsWith(bareDir + path.sep)) {
-      res.writeHead(403).end();
-      return;
-    }
+  commit(
+    "feat(router): 支持带查询参数的请求",
+    "router.mjs",
+    'export function route(path) { return new URL(path, "https://example.test").pathname === "/health" ? 200 : 404 }\n',
+  );
+  commit(
+    "test(router): 验证查询参数不会影响匹配",
+    "router.test.mjs",
+    readFileSync(path.join(work, "router.test.mjs"), "utf8") +
+      'test("query string",()=>assert.equal(route("/health?detail=1"),200))\n',
+  );
+  git("clone", "-q", "--bare", work, bare);
+  git("--git-dir=" + bare, "update-server-info");
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    const filename = path.resolve(bare, "." + url.pathname);
+    if (req.method !== "GET" || !filename.startsWith(bare + path.sep))
+      return res.writeHead(403).end();
     try {
-      const st = statSync(target);
-      if (!st.isFile()) {
-        res.writeHead(404).end();
-        return;
-      }
-      res.writeHead(200);
-      res.end(readFileSync(target));
-    } catch {
-      res.writeHead(404).end();
+      const file = readFileSync(filename);
+      res.writeHead(200).end(file);
+    } catch (error) {
+      if (["ENOENT", "EISDIR"].includes(error.code))
+        return res.writeHead(404).end();
+      throw error;
     }
   });
-
-  return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => {
-      const addr = server.address();
-      resolve({
-        repoURL: `http://127.0.0.1:${addr.port}/`,
-        commits: [c1, c2, c3],
-        close: () =>
-          new Promise((done) => {
-            server.close(() => {
-              rmSync(tmpDir, { recursive: true, force: true });
-              done();
-            });
-          }),
-      });
-    });
-  });
-}
-
-async function loginCookie(apiBase, email, password) {
-  const res = await fetch(`${apiBase}/api/v1/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  expect(res.status).toBe(200);
-  const setCookie = res.headers.get("set-cookie") || "";
-  const cookie = setCookie.split(";")[0];
-  expect(cookie).toContain("=");
-  return cookie;
-}
-
-async function callMCP(apiBase, cookie, id, method, params) {
-  const res = await fetch(`${apiBase}/mcp`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-      Cookie: cookie,
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return {
+    repoURL: `http://127.0.0.1:${server.address().port}/`,
+    commits,
+    async close() {
+      await new Promise((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      rmSync(repo, { recursive: true, force: true });
     },
-    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-  });
-  expect(res.status).toBe(200);
-  const payload = await res.json();
-  expect(payload.error).toBeUndefined();
-  if (method === "tools/call") {
-    expect(payload.result?.isError).not.toBe(true);
-    return payload.result?.structuredContent;
-  }
-  return payload.result;
+  };
 }
 
-test("MCP 直连写入双轨演化 DAG 并在独立前端页面联动展示与清理", async ({
+function mcpSession(api, request) {
+  let id = 0;
+  async function invoke(method, params) {
+    const result = await request.post(api + "/mcp", {
+      headers: { Accept: "application/json, text/event-stream" },
+      data: { jsonrpc: "2.0", id: ++id, method, params },
+      timeout: 95000,
+    });
+    expect(result.status(), await result.text()).toBe(200);
+    const body = await result.json();
+    expect(body.error).toBeUndefined();
+    expect(body.result.isError, JSON.stringify(body.result.content)).not.toBe(
+      true,
+    );
+    return body.result.structuredContent;
+  }
+  return {
+    init: () =>
+      invoke("initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "cloudlet-e2e", version: "1.0" },
+      }),
+    call: (name, args) => invoke("tools/call", { name, arguments: args }),
+  };
+}
+
+async function writeAnalysis(api, request, project_id, repo) {
+  const mcp = mcpSession(api, request);
+  await mcp.init();
+  const run = await mcp.call("create_evolution_run", {
+    project_id,
+    title: "健康检查路由的演化",
+    repo_url: repo.repoURL,
+    feature_query: "路由如何处理查询参数？",
+    default_verify_command: ["node", "--test", "router.test.mjs"],
+  });
+  expect(run.source).toBe("mcp");
+  const ids = { project_id, run_id: run.id };
+  const history = await mcp.call("search_evolution_history", {
+    ...ids,
+    query: "提供健康检查",
+  });
+  expect(history.entries.map((e) => e.commit_sha)).toEqual([repo.commits[0]]);
+  const original = await mcp.call("checkout_evolution_commit", {
+    ...ids,
+    commit_ref: repo.commits[0],
+  });
+  expect(original.state).toBe("active");
+  const inspected = await mcp.call("inspect_evolution_commit", {
+    ...ids,
+    commit_ref: repo.commits[2],
+    base_ref: repo.commits[0],
+    path: "router.mjs",
+  });
+  expect(inspected.content).toContain("new URL(path");
+  const verified = await mcp.call("verify_evolution_commit", {
+    ...ids,
+    commit_ref: repo.commits[3],
+  });
+  expect(verified.status).toBe("passed");
+  expect(verified.output).toContain("query string");
+  const mapping = [
+    ["basic", "minimal_intro", "最初只允许精确匹配 /health。"],
+    ["basic", "evolution", "检查已知路径和未知路径的状态码。"],
+    ["query", "evolution", "使用 URL 读取路径，忽略查询参数。"],
+    ["query", "current", "对包含查询参数的健康检查请求执行回归测试。"],
+  ];
+  const record = await mcp.call("save_evolution_graph", {
+    ...ids,
+    summary: "从精确匹配到按路径解析，健康检查开始支持带查询参数的请求。",
+    stages: [
+      {
+        stage_key: "basic",
+        title: "最初的路由",
+        goal: "提供健康检查端点",
+        summary: "匹配健康检查路径，其他路径返回 404。",
+      },
+      {
+        stage_key: "query",
+        title: "兼容查询参数",
+        goal: "按路径匹配请求",
+        summary: "提取请求路径并用回归测试验证含查询参数的请求。",
+      },
+    ],
+    commits: mapping.map(([stage_key, role, change_summary], i) => ({
+      stage_key,
+      role,
+      change_summary,
+      commit_ref: repo.commits[i],
+    })),
+  });
+  expect(record.commits.map((c) => c.commit_sha)).toEqual(repo.commits);
+  return record;
+}
+
+test("从 Git 和 MCP 创建功能演化记录，联动阶段、提交和验证证据", async ({
   page,
   browser,
-}) => {
-  test.setTimeout(120_000);
+}, info) => {
+  test.setTimeout(180000);
   const config = await loadConfig();
-  const gitRepo = await createLocalHTTPGitRepo();
-  const projectName = `Evo E2E ${process.pid}-${Date.now()}`;
-  const viewerEmail = `evo-viewer-${process.pid}-${Date.now()}@cloudlet.local`;
-  const viewerPassword = "viewer-integration-password";
-
+  const repo = await localRepository();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" && message.text().includes("same key"))
+      errors.push(message.text());
+  });
   try {
-    await page.goto("/");
+    await login(page, config);
+    await navigate(page, "全部项目");
     await page
-      .getByRole("textbox", { name: "邮箱" })
-      .fill(config.env.CLOUDLET_DEV_EMAIL);
-    await page
-      .getByLabel("密码", { exact: true })
-      .fill(config.env.CLOUDLET_DEV_PASSWORD);
-    await page.getByRole("button", { name: "登录", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "环境概览" })).toBeVisible();
-    await page.getByRole("button", { name: "进入项目控制台" }).click();
-    await page.getByRole("textbox", { name: "项目名称" }).fill(projectName);
+      .getByRole("textbox", { name: "项目名称" })
+      .fill("演化验收 " + randomUUID().slice(0, 8));
     await page.getByRole("button", { name: "创建项目", exact: true }).click();
-    await expect(page.getByText("项目标识")).toBeVisible();
-
-    const projectID = page.url().split("/projects/")[1];
-    expect(projectID).toMatch(/^[0-9a-f-]{36}$/i);
-
-    const cookie = await loginCookie(
+    await expect(page.locator("header h1")).toHaveText("任务板");
+    const projectID = new URL(page.url()).pathname.split("/")[2];
+    const root = `/projects/${projectID}/evolution`;
+    await navigate(page, "功能演化");
+    const guide = page.getByRole("button", { name: "MCP 指引" });
+    await expect(page.getByText("这里还没有分析记录")).toBeVisible();
+    await guide.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("create_evolution_run");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    const { run, commits } = await writeAnalysis(
       config.api,
-      config.env.CLOUDLET_DEV_EMAIL,
-      config.env.CLOUDLET_DEV_PASSWORD,
+      page.request,
+      projectID,
+      repo,
     );
-
-    await callMCP(config.api, cookie, 1, "initialize", {
-      protocolVersion: "2025-03-26",
-      capabilities: {},
-      clientInfo: { name: "e2e-mcp", version: "1.0.0" },
-    });
-
-    const createdRun = await callMCP(config.api, cookie, 2, "tools/call", {
-      name: "create_evolution_run",
-      arguments: {
-        project_id: projectID,
-        title: "MCP 路由演化拆解",
-        repo_url: gitRepo.repoURL,
-        feature_query: "router",
-        default_verify_command: ["node", "router.mjs"],
-      },
-    });
-    expect(createdRun.source).toBe("mcp");
-    const runID = createdRun.id;
-
-    const history = await callMCP(config.api, cookie, 3, "tools/call", {
-      name: "search_evolution_history",
-      arguments: { project_id: projectID, run_id: runID, query: "minimal" },
-    });
-    expect(history.entries).toHaveLength(1);
-    expect(history.entries[0].commit_sha).toBe(gitRepo.commits[0]);
-
-    await callMCP(config.api, cookie, 4, "tools/call", {
-      name: "checkout_evolution_commit",
-      arguments: {
-        project_id: projectID,
-        run_id: runID,
-        commit_ref: gitRepo.commits[0],
-      },
-    });
-
-    const inspected = await callMCP(config.api, cookie, 5, "tools/call", {
-      name: "inspect_evolution_commit",
-      arguments: {
-        project_id: projectID,
-        run_id: runID,
-        commit_ref: gitRepo.commits[1],
-        base_ref: gitRepo.commits[0],
-        path: "router.mjs",
-      },
-    });
-    expect(inspected.content).toContain('+console.log("validation-ok");');
-
-    const verified = await callMCP(config.api, cookie, 6, "tools/call", {
-      name: "verify_evolution_commit",
-      arguments: {
-        project_id: projectID,
-        run_id: runID,
-        commit_ref: gitRepo.commits[0],
-      },
-    });
-    expect(verified.status).toBe("passed");
-
-    await callMCP(config.api, cookie, 7, "tools/call", {
-      name: "save_evolution_graph",
-      arguments: {
-        project_id: projectID,
-        run_id: runID,
-        summary: "从最小原型演化到边界校验与文档",
-        stages: [
-          {
-            stage_key: "stage-minimal",
-            title: "最小核心原型",
-            summary: "引入最简路由主流程",
-            goal: "跑通核心路径",
-          },
-          {
-            stage_key: "stage-hardening",
-            title: "校验与文档完善",
-            summary: "增加输入校验与说明文档",
-            goal: "提升可维护性",
-          },
-        ],
-        commits: [
-          {
-            commit_ref: gitRepo.commits[0],
-            stage_key: "stage-minimal",
-            role: "minimal_intro",
-            change_summary: "首次引入最小路由脚本",
-          },
-          {
-            commit_ref: gitRepo.commits[1],
-            stage_key: "stage-hardening",
-            role: "evolution",
-            change_summary: "新增输入校验逻辑",
-          },
-          {
-            commit_ref: gitRepo.commits[2],
-            stage_key: "stage-hardening",
-            role: "current",
-            change_summary: "补充文档说明",
-          },
-        ],
-      },
-    });
-
-    const evoSection = page.getByTestId("evolution-section");
-    await expect(evoSection).toBeVisible();
-    await evoSection.getByRole("button", { name: "刷新" }).click();
-    await expect(evoSection).toContainText("MCP 路由演化拆解");
-    await evoSection.getByRole("link", { name: "MCP 路由演化拆解" }).click();
-    await expect(page).toHaveURL(
-      new RegExp(`/projects/${projectID}/evolution\\?run=${runID}$`),
-    );
-
+    await page.getByRole("button", { name: "刷新分析" }).click();
+    const graph = page.getByRole("region", { name: "双轨演化图" });
+    await expect(graph).toBeVisible();
+    expect(errors).toEqual([]);
     await expect(page.getByTestId("evolution-run-meta")).toContainText("MCP");
-    await expect(page.getByTestId("dual-track-graph")).toBeVisible();
-    await expect(page.getByTestId("evolution-links-svg")).toBeVisible();
-    await expect(page.getByTestId("evolution-stage-stage-minimal")).toBeVisible();
-    await expect(
-      page.getByTestId("evolution-stage-stage-hardening"),
-    ).toBeVisible();
-    // Detail panel starts collapsed for high information density
-    await expect(page.getByTestId("evolution-detail-panel")).toHaveCount(0);
-
-    // Verify SVG width covers the rightmost commit node (no clipped lines)
-    const svgWidth = Number(
-      await page.getByTestId("evolution-links-svg").getAttribute("width"),
+    const stage = page.getByTestId("evolution-stage-query");
+    const current = page.getByTestId(
+      "evolution-commit-" + commits[3].short_sha,
     );
-    const s3 = gitRepo.commits[2].slice(0, 7);
-    const commitBox = await page
-      .getByTestId(`evolution-commit-${s3}`)
-      .boundingBox();
+    const previous = page.getByTestId(
+      "evolution-commit-" + commits[2].short_sha,
+    );
+    const panel = page.getByTestId("evolution-detail-panel");
+    await expect(panel).toHaveCount(0);
     const canvasBox = await page
       .getByTestId("evolution-links-svg")
       .boundingBox();
-    expect(svgWidth).toBeGreaterThanOrEqual(680);
+    const commitBox = await current.boundingBox();
     expect(canvasBox.x + canvasBox.width).toBeGreaterThanOrEqual(
       commitBox.x + commitBox.width,
     );
+    await stage.click();
+    await expect(page).toHaveURL(new RegExp(`run=${run.id}&stage=query`));
+    await expect(stage).toHaveAttribute("aria-pressed", "true");
+    await expect(previous).toHaveAttribute("data-highlighted", "true");
+    await expect(current).toHaveAttribute("data-highlighted", "true");
+    await expect(
+      page.getByTestId("evolution-commit-" + commits[1].short_sha),
+    ).toHaveAttribute("data-highlighted", "false");
+    await expect(panel).toContainText("按路径匹配请求");
+    await page.screenshot({
+      path: info.outputPath("stage.png"),
+      fullPage: true,
+    });
+    await stage.press("ArrowDown");
+    await expect(previous).toBeFocused();
+    await previous.press("ArrowRight");
+    await expect(current).toBeFocused();
+    await current.press("Enter");
+    await expect(page).toHaveURL(new RegExp("commit=" + repo.commits[3]));
+    await expect(
+      page.getByTestId("evolution-link-query-" + commits[3].short_sha),
+    ).toHaveAttribute("data-highlighted", "true");
+    await expect(panel).toContainText("query string");
+    await expect(panel).toContainText("退出码 0");
+    await expect(panel).toContainText(repo.commits[3]);
+    await expect(panel).toContainText("兼容查询参数");
+    await page.reload();
+    await expect(panel).toContainText("query string");
+    const hash = current.locator("code");
+    expect(
+      await hash.evaluate(
+        (el) =>
+          el.getBoundingClientRect().height /
+          parseFloat(getComputedStyle(el).lineHeight),
+      ),
+    ).toBeLessThan(1.5);
+    await page.screenshot({
+      path: info.outputPath("commit.png"),
+      fullPage: true,
+    });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await panel.getByRole("button", { name: "兼容查询参数" }).click();
+    await expect(panel).toContainText("按路径匹配请求");
+    await panel.getByRole("button", { name: /支持带查询参数的请求/ }).click();
+    await expect(panel).toContainText(repo.commits[2]);
+    await expect(panel).toContainText("尚未验证");
+    await page.getByRole("button", { name: "收起详情" }).click();
+    await expect(panel).toHaveCount(0);
+    await guide.click();
+    await expect(dialog).toContainText(run.id);
+    await expect(dialog).toContainText("save_evolution_graph");
+    await expect(dialog).toContainText("router.test.mjs");
+    await page.keyboard.press("Escape");
 
-    const s1 = gitRepo.commits[0].slice(0, 7);
-    const s2 = gitRepo.commits[1].slice(0, 7);
-
-    // Clicking stage expands detail and highlights mapped commits
-    await page.getByTestId("evolution-stage-stage-hardening").click();
-    await expect(page.getByTestId("evolution-detail-panel")).toBeVisible();
-    await expect(page.getByTestId(`evolution-commit-${s2}`)).toHaveAttribute(
-      "data-highlighted",
-      "true",
-    );
-    await expect(page.getByTestId(`evolution-commit-${s3}`)).toHaveAttribute(
-      "data-highlighted",
-      "true",
-    );
-    await expect(page.getByTestId(`evolution-commit-${s1}`)).toHaveAttribute(
-      "data-highlighted",
-      "false",
-    );
-
-    // Clicking commit shows real verification output, and collapse button hides detail
-    await page.getByTestId(`evolution-commit-${s1}`).click();
-    await expect(page.getByTestId("evolution-detail-panel")).toContainText(
-      "minimal-router-ok",
-    );
-    await page.getByRole("button", { name: "收起", exact: true }).click();
-    await expect(page.getByTestId("evolution-detail-panel")).toHaveCount(0);
-
-    // MCP guide modal opens on demand
-    await page.getByRole("button", { name: "MCP 指引", exact: true }).click();
-    await expect(page.getByText("create_evolution_run")).toBeVisible();
-    await page.getByRole("button", { name: "关闭", exact: true }).last().click();
-
-    // Cleanup active worktrees
-    await page.getByRole("button", { name: /清理检出/ }).click();
+    await page.getByRole("button", { name: "清理工作区" }).click();
+    await page.getByRole("button", { name: "确认清理" }).click();
     await expect(page.getByRole("status")).toContainText("已清理");
-    await expect(page.getByRole("button", { name: "清理检出 (0)" })).toBeVisible();
+    const checked = await page.request.get(
+      `/api/v1/projects/${projectID}/evolutions/${run.id}`,
+    );
+    const detail = await checked.json();
+    expect(detail.run.active_checkout_count).toBe(0);
+    expect(detail.verifications[0].exit_code).toBe(0);
+    await page.goto(root + "?run=" + run.id + "&stage=missing");
+    await expect(page.getByRole("alert")).toContainText("不在这份分析中");
+    await expect(panel).toHaveCount(0);
 
-    // Create a second run from Web UI
-    await page.getByRole("button", { name: "新建任务", exact: true }).click();
-    await page.getByLabel("任务标题").fill("Web 演化任务示例");
-    await page.getByLabel("Git 仓库地址").fill(gitRepo.repoURL);
-    await page.getByLabel("目标功能主题（可选）").fill("router");
-    await page.getByRole("button", { name: "创建并克隆镜像" }).click();
+    await page.getByRole("button", { name: "新建分析" }).click();
+    await dialog.getByLabel("分析名称").fill("检查路由输入");
+    await dialog.getByLabel("Git 仓库地址").fill(repo.repoURL);
+    await dialog.getByLabel("关注的功能").fill("健康检查");
+    await dialog.getByLabel("默认验证命令").fill("node --test");
+    await dialog.getByRole("button", { name: "创建分析" }).click();
+    await expect(dialog).toContainText("请使用 JSON 数组");
+    await dialog.getByLabel("默认验证命令").fill('["node","--test"]');
+    await dialog.getByRole("button", { name: "创建分析" }).click();
+    await expect(page.getByRole("dialog", { name: "MCP 指引" })).toContainText(
+      "健康检查",
+    );
+    await page.keyboard.press("Escape");
     await expect(page.getByTestId("evolution-run-meta")).toContainText("Web");
+    await expect(page.getByText("等待分析结果")).toBeVisible();
+    const newID = new URL(page.url()).searchParams.get("run");
+    expect(newID).not.toBe(run.id);
+    await page.goto(root + "?run=" + randomUUID());
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(graph).toHaveCount(0);
+    await page.getByRole("button", { name: "返回最新记录" }).click();
+    await expect(
+      page.getByRole("heading", { name: "检查路由输入" }),
+    ).toBeVisible();
 
-    // Viewer can read dual-track graph but cannot create or cleanup
+    const email = `evo-${randomUUID()}@cloudlet.local`;
+    const password = randomUUID();
     await capture("go", ["run", "./cmd/admin", "seed-development"], {
       ...config.env,
       CLOUDLET_ENV: "development",
-      CLOUDLET_DEV_EMAIL: viewerEmail,
-      CLOUDLET_DEV_PASSWORD: viewerPassword,
+      CLOUDLET_DEV_EMAIL: email,
+      CLOUDLET_DEV_PASSWORD: password,
     });
-    await page.goto(`/projects/${projectID}`);
-    await page.getByRole("textbox", { name: "成员邮箱" }).fill(viewerEmail);
+    await navigate(page, "项目工具");
+    await page.getByRole("textbox", { name: "成员邮箱" }).fill(email);
     const role = page.getByRole("combobox", { name: "成员角色" });
     await role.click();
     await role.press("ArrowDown");
     await role.press("Enter");
     await page.getByRole("button", { name: "保存成员" }).click();
     await expect(
-      page.getByRole("row", { name: new RegExp(viewerEmail) }),
+      page.getByRole("row", { name: new RegExp(email) }),
     ).toContainText("观察者");
-
-    const viewerContext = await browser.newContext();
-    const viewerPage = await viewerContext.newPage();
-    await viewerPage.goto("/");
-    await viewerPage.getByRole("textbox", { name: "邮箱" }).fill(viewerEmail);
-    await viewerPage.getByLabel("密码", { exact: true }).fill(viewerPassword);
-    await viewerPage.getByRole("button", { name: "登录", exact: true }).click();
-    await expect(
-      viewerPage.getByRole("heading", { name: "环境概览" }),
-    ).toBeVisible();
-    await viewerPage.goto(`/projects/${projectID}/evolution`);
-    await viewerPage.getByTestId("evolution-run-select").click();
-    await viewerPage
-      .locator(".ant-select-item-option")
-      .filter({ hasText: "MCP 路由演化拆解" })
-      .click();
-    await expect(viewerPage.getByTestId("dual-track-graph")).toBeVisible();
-    await expect(
-      viewerPage.getByRole("button", { name: "新建任务", exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      viewerPage.getByRole("button", { name: /清理检出/ }),
-    ).toHaveCount(0);
-    await viewerContext.close();
+    const viewer = await browser.newContext();
+    try {
+      const guest = await viewer.newPage();
+      await login(guest, {
+        env: { CLOUDLET_DEV_EMAIL: email, CLOUDLET_DEV_PASSWORD: password },
+      });
+      await guest.goto(root);
+      await guest.getByTestId("evolution-run-select").click();
+      await guest
+        .locator(".ant-select-item-option")
+        .filter({ hasText: run.title })
+        .click();
+      await expect(guest.getByTestId("dual-track-graph")).toBeVisible();
+      await expect(guest.getByRole("button", { name: "新建分析" })).toHaveCount(
+        0,
+      );
+      await expect(
+        guest.getByRole("button", { name: "清理工作区" }),
+      ).toHaveCount(0);
+      await guest.getByRole("button", { name: "MCP 指引" }).click();
+      await expect(guest.getByRole("dialog")).toContainText(
+        "get_evolution_run",
+      );
+      await expect(guest.getByRole("dialog")).not.toContainText(
+        "save_evolution_graph",
+      );
+    } finally {
+      await viewer.close();
+    }
+    expect(errors).toEqual([]);
   } finally {
-    await gitRepo.close();
+    await repo.close();
   }
 });

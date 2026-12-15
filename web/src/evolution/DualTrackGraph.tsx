@@ -1,416 +1,362 @@
-import { useMemo, useState } from 'react';
 import {
-  Button,
-  Card,
-  Descriptions,
-  Empty,
-  Space,
-  Tag,
-  Typography,
-} from 'antd';
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
+import { Button } from 'antd';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  GitCommitHorizontal,
+  GitFork,
+  Layers,
+  PanelBottomClose,
+  PanelBottomOpen,
+  X,
+} from 'lucide-react';
+import { useSearchParams } from 'react-router';
+import { EmptyState } from '../work/Shared';
 import type { EvolutionCommit, EvolutionRunDetail } from './evolution.client';
 import {
   buildDualTrackModel,
   computeDualTrackLayout,
   roleLabel,
-  type StageMetrics,
 } from './evolution.rules';
-import styles from './evolution.module.css';
+import { CommitDetail, StageDetail, LineChanges } from './Details';
+import s from './evolution.module.css';
 
-type Props = {
-  detail: EvolutionRunDetail;
-};
+type Model = ReturnType<typeof buildDualTrackModel>;
+type Props = { detail: EvolutionRunDetail; model: Model };
+type Selection = { stage: string } | { commit: string };
 
-function verificationTag(commit: EvolutionCommit) {
-  const v = commit.latest_verification;
-  if (!v) return null;
-  if (v.status === 'passed')
-    return <Tag color="success">验证通过 (exit 0)</Tag>;
-  if (v.status === 'timed_out') return <Tag color="warning">验证超时</Tag>;
-  return <Tag color="error">验证失败 (exit {v.exit_code})</Tag>;
-}
-
-function verificationDotClass(commit: EvolutionCommit): string | null {
-  const v = commit.latest_verification;
-  if (!v) return null;
-  if (v.status === 'passed') return styles.verifyPassed;
-  if (v.status === 'timed_out') return styles.verifyTimedOut;
-  return styles.verifyFailed;
-}
-
-export function DualTrackGraph({ detail }: Props) {
-  const model = useMemo(() => buildDualTrackModel(detail), [detail]);
-  const layout = useMemo(() => computeDualTrackLayout(model), [model]);
-  const [selectedStageKey, setSelectedStageKey] = useState<string | null>(null);
-  const [selectedCommitSHA, setSelectedCommitSHA] = useState<string | null>(
-    null,
+function Verification({ commit }: { commit: EvolutionCommit }) {
+  const result = commit.latest_verification;
+  if (!result) return null;
+  const [Icon, label] =
+    result.status === 'passed'
+      ? [Check, '验证通过']
+      : result.status === 'timed_out'
+        ? [Clock, '验证超时']
+        : [X, '验证未通过'];
+  return (
+    <span
+      className={s.verification}
+      data-result={result.status}
+      aria-label={label}
+      title={label}
+    >
+      <Icon size={12} strokeWidth={2.6} />
+    </span>
   );
-  const [detailExpanded, setDetailExpanded] = useState(false);
+}
 
-  const activeStageKey =
-    selectedStageKey && model.stageByKey[selectedStageKey]
-      ? selectedStageKey
-      : (model.stages[0]?.stage.stage_key ?? null);
-
-  const activeCommit = selectedCommitSHA
-    ? (model.commits.find((c) => c.commit_sha === selectedCommitSHA) ??
-      model.commits[0] ??
-      null)
-    : (model.commits[0] ?? null);
-
-  const highlightedStageKey = selectedCommitSHA
-    ? (activeCommit?.stage_key ?? activeStageKey)
-    : activeStageKey;
-
-  const highlightedCommitSet = useMemo(() => {
-    if (selectedCommitSHA) return new Set([selectedCommitSHA]);
-    if (activeStageKey && model.stageByKey[activeStageKey]) {
-      return new Set(model.stageByKey[activeStageKey].commitSHAs);
-    }
-    return new Set<string>();
-  }, [activeStageKey, model.stageByKey, selectedCommitSHA]);
-
-  if (model.stages.length === 0 || model.commits.length === 0) {
+export function DualTrackGraph(props: Props) {
+  if (!props.model.stages.length)
     return (
-      <Card className={styles.graphCard} size="small">
-        <Empty description="尚未写入双轨演化图，可通过右上角「MCP 指引」让 Agent 写入数据。" />
-      </Card>
+      <EmptyState
+        icon={<GitFork size={23} />}
+        title="等待分析结果"
+        body="Agent 保存阶段和提交后，演化图会自动显示在这里。"
+      />
     );
+  return <Chart {...props} />;
+}
+
+function Chart({ detail, model }: Props) {
+  const [params, setParams] = useSearchParams();
+  const stageKey = params.get('stage');
+  const sha = params.get('commit');
+  const commit = sha ? model.commitBySHA.get(sha) : undefined;
+  const selected = commit
+    ? model.stageByKey.get(commit.stage_key)
+    : stageKey
+      ? model.stageByKey.get(stageKey)
+      : undefined;
+  const invalid =
+    (!!stageKey && !!sha) || (!!sha && !commit) || (!!stageKey && !selected);
+  const active = invalid ? undefined : (selected ?? model.stages[0]);
+  const [width, setWidth] = useState(0);
+  const scroll = useRef<HTMLDivElement>(null);
+  const layout = useMemo(
+    () => computeDualTrackLayout(model, width),
+    [model, width],
+  );
+  const activeIndex = active ? model.stages.indexOf(active) : -1;
+  const pick = (selection?: Selection) =>
+    setParams({ run: detail.run.id, ...selection }, { replace: true });
+  const isLinked = (c: EvolutionCommit) =>
+    commit
+      ? commit.commit_sha === c.commit_sha
+      : c.stage_key === active?.stage.stage_key;
+
+  useEffect(() => {
+    const pane = scroll.current!;
+    const observer = new ResizeObserver(([entry]) =>
+      setWidth(Math.floor(entry.contentRect.width)),
+    );
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    const pane = scroll.current!;
+    const button = pane.querySelector<HTMLButtonElement>(
+      'button[aria-pressed=true]',
+    );
+    if (!button) return;
+    const x = button.offsetLeft;
+    if (
+      x < pane.scrollLeft + 8 ||
+      x + button.offsetWidth > pane.scrollLeft + pane.clientWidth - 8
+    ) {
+      pane.scrollLeft = x - (pane.clientWidth - button.offsetWidth) / 2;
+    }
+  }, [sha, stageKey, width]);
+
+  function move(
+    event: KeyboardEvent<HTMLButtonElement>,
+    row: 'stage' | 'commit',
+    i: number,
+  ) {
+    let index = i;
+    let track = row;
+    switch (event.key) {
+      case 'ArrowLeft':
+        index--;
+        break;
+      case 'ArrowRight':
+        index++;
+        break;
+      case 'Home':
+        index = 0;
+        break;
+      case 'End':
+        index = layout[row === 'stage' ? 'stages' : 'commits'].length - 1;
+        break;
+      case 'ArrowDown': {
+        if (row !== 'stage') return;
+        track = 'commit';
+        index = model.commits.indexOf(model.stages[i].commits[0]);
+        break;
+      }
+      case 'ArrowUp': {
+        if (row !== 'commit') return;
+        track = 'stage';
+        index = model.stages.findIndex(
+          (group) => group.stage.stage_key === model.commits[i].stage_key,
+        );
+        break;
+      }
+      default:
+        return;
+    }
+    event.preventDefault();
+    const buttons = scroll.current?.querySelectorAll<HTMLButtonElement>(
+      `button[data-track="${track}"]`,
+    );
+    buttons?.[index]?.focus();
   }
 
-  const activeStageMetrics: StageMetrics | null = highlightedStageKey
-    ? (model.stageByKey[highlightedStageKey] ?? null)
-    : null;
-
+  const overflow = layout.canvasWidth > width && width > 0;
   return (
-    <div data-testid="dual-track-graph">
-      <Card
-        size="small"
-        className={styles.graphCard}
-        title={`双轨演化 DAG（${model.stages.length} 阶段 · ${model.commits.length} 提交）`}
-        extra={
-          <Space size={8}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              点击节点可展开详情
-            </Typography.Text>
-            {detailExpanded ? (
-              <Button size="small" onClick={() => setDetailExpanded(false)}>
-                收起详情
-              </Button>
-            ) : (
-              <Button size="small" onClick={() => setDetailExpanded(true)}>
-                展开详情
-              </Button>
-            )}
-          </Space>
-        }
-      >
-        <div className={styles.graphWrapper}>
-          <div
-            className={styles.graphCanvas}
-            style={{ width: layout.canvasWidth, height: layout.canvasHeight }}
+    <section
+      data-testid="dual-track-graph"
+      aria-label="双轨演化图"
+      className={s.diagram}
+    >
+      <header className={s.chartHeader}>
+        <div className={s.tracks}>
+          <span>
+            <Layers size={16} />
+            {model.stages.length} 个阶段
+          </span>
+          <span>
+            <GitCommitHorizontal size={18} />
+            {model.commits.length} 次提交
+          </span>
+        </div>
+        <div className={s.controls}>
+          {overflow && (
+            <>
+              <Button
+                type="text"
+                size="small"
+                aria-label="查看前面的节点"
+                title="向前浏览"
+                icon={<ChevronLeft size={17} />}
+                onClick={() =>
+                  scroll.current?.scrollBy({
+                    left: -Math.max(180, width * 0.75),
+                  })
+                }
+              />
+              <Button
+                type="text"
+                size="small"
+                aria-label="查看后面的节点"
+                title="向后浏览"
+                icon={<ChevronRight size={17} />}
+                onClick={() =>
+                  scroll.current?.scrollBy({
+                    left: Math.max(180, width * 0.75),
+                  })
+                }
+              />
+            </>
+          )}
+          <Button
+            type="text"
+            size="small"
+            aria-label={selected ? '收起详情' : '展开详情'}
+            aria-expanded={!!selected}
+            icon={
+              selected ? (
+                <PanelBottomClose size={15} />
+              ) : (
+                <PanelBottomOpen size={15} />
+              )
+            }
+            onClick={() =>
+              pick(
+                selected
+                  ? undefined
+                  : { stage: model.stages[0].stage.stage_key },
+              )
+            }
           >
-            <div className={styles.trackLabelStage}>抽象阶段工作线</div>
-            <div className={styles.trackLabelCommit}>提交实际变更线</div>
-
-            <svg
-              width={layout.canvasWidth}
-              height={layout.canvasHeight}
-              viewBox={`0 0 ${layout.canvasWidth} ${layout.canvasHeight}`}
-              className={styles.svgLayer}
-              aria-label="双轨演化有向图连线"
-              data-testid="evolution-links-svg"
-            >
-              <defs>
-                <marker
-                  id="evo-arrow-muted"
-                  viewBox="0 0 8 8"
-                  refX="7"
-                  refY="4"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto"
-                >
-                  <path d="M0,1 L7,4 L0,7 Z" fill="#bfbfbf" />
-                </marker>
-                <marker
-                  id="evo-arrow-active"
-                  viewBox="0 0 8 8"
-                  refX="7"
-                  refY="4"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto"
-                >
-                  <path d="M0,1 L7,4 L0,7 Z" fill="#722ed1" />
-                </marker>
-                <marker
-                  id="evo-arrow-stage"
-                  viewBox="0 0 8 8"
-                  refX="7"
-                  refY="4"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto"
-                >
-                  <path d="M0,1 L7,4 L0,7 Z" fill="#9254de" />
-                </marker>
-                <marker
-                  id="evo-arrow-commit"
-                  viewBox="0 0 8 8"
-                  refX="7"
-                  refY="4"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto"
-                >
-                  <path d="M0,1 L7,4 L0,7 Z" fill="#13c2c2" />
-                </marker>
-              </defs>
-
-              {layout.stageEdges.map((e) => (
-                <line
-                  key={e.id}
-                  x1={e.x1}
-                  y1={e.y1}
-                  x2={e.x2}
-                  y2={e.y2}
-                  stroke="#b37feb"
-                  strokeWidth={1.6}
-                  markerEnd="url(#evo-arrow-stage)"
-                />
-              ))}
-
-              {layout.commitEdges.map((e) => (
-                <line
-                  key={e.id}
-                  x1={e.x1}
-                  y1={e.y1}
-                  x2={e.x2}
-                  y2={e.y2}
-                  stroke="#36cfc9"
-                  strokeWidth={1.6}
-                  markerEnd="url(#evo-arrow-commit)"
-                />
-              ))}
-
-              {layout.linkEdges.map((e) => {
-                const isHighlighted =
-                  e.commitSHA !== undefined &&
-                  highlightedCommitSet.has(e.commitSHA) &&
-                  e.stageKey === highlightedStageKey;
-                const midY = (e.y1 + e.y2) / 2;
-                const d = `M ${e.x1} ${e.y1} C ${e.x1} ${midY}, ${e.x2} ${midY}, ${e.x2} ${e.y2}`;
-                return (
-                  <path
-                    key={e.id}
-                    data-testid={`evolution-link-${e.stageKey}-${e.shortSHA}`}
-                    data-highlighted={isHighlighted ? 'true' : 'false'}
-                    d={d}
-                    fill="none"
-                    stroke={isHighlighted ? '#722ed1' : '#bfbfbf'}
-                    strokeWidth={isHighlighted ? 2.4 : 1.3}
-                    strokeOpacity={isHighlighted ? 0.95 : 0.55}
-                    markerEnd={
-                      isHighlighted
-                        ? 'url(#evo-arrow-active)'
-                        : 'url(#evo-arrow-muted)'
-                    }
-                  />
-                );
-              })}
-            </svg>
-
-            {layout.stages.map((node) => {
-              const item = node.data;
-              const isActive = item.stage.stage_key === highlightedStageKey;
+            {selected ? '收起详情' : '展开详情'}
+          </Button>
+        </div>
+      </header>
+      <div className={s.scroll} ref={scroll}>
+        <div
+          className={s.canvas}
+          style={{ width: layout.canvasWidth, height: layout.canvasHeight }}
+        >
+          <svg
+            data-testid="evolution-links-svg"
+            aria-hidden="true"
+            width={layout.canvasWidth}
+            height={layout.canvasHeight}
+            className={s.connections}
+          >
+            {[...layout.stageEdges, ...layout.commitEdges].map((edge) => (
+              <line
+                key={edge.id}
+                x1={edge.x1}
+                x2={edge.x2}
+                y1={edge.y}
+                y2={edge.y}
+              />
+            ))}
+            {layout.linkEdges.map(({ commit: c, x1, x2, y1, y2 }) => {
+              const y = (y1 + y2) / 2;
               return (
-                <button
-                  key={item.stage.id}
-                  type="button"
-                  title={`${item.stage.title}\n${item.stage.summary || item.stage.goal}`}
-                  data-testid={`evolution-stage-${item.stage.stage_key}`}
-                  style={{
-                    left: node.x,
-                    top: node.y,
-                    width: node.width,
-                    height: node.height,
-                  }}
-                  className={`${styles.nodeButton} ${styles.stageNode} ${isActive ? styles.stageNodeActive : ''}`}
-                  onClick={() => {
-                    setSelectedCommitSHA(null);
-                    setSelectedStageKey(item.stage.stage_key);
-                    setDetailExpanded(true);
-                  }}
-                >
-                  <div className={styles.nodeTitle}>
-                    {item.stage.ordinal + 1}. {item.stage.title}
-                  </div>
-                  <div className={styles.nodeSub}>
-                    <span>{item.commits.length} 提交</span>
-                    <span>
-                      <span className={styles.statsPlus}>
-                        +{item.totalInsertions}
-                      </span>{' '}
-                      <span className={styles.statsMinus}>
-                        -{item.totalDeletions}
-                      </span>
-                    </span>
-                  </div>
-                </button>
+                <path
+                  key={c.id}
+                  data-testid={`evolution-link-${c.stage_key}-${c.short_sha}`}
+                  data-highlighted={isLinked(c)}
+                  d={`M${x1} ${y1} C${x1} ${y},${x2} ${y},${x2} ${y2}`}
+                />
               );
             })}
-
-            {layout.commits.map((node) => {
-              const commit = node.data;
-              const isSelected = activeCommit?.commit_sha === commit.commit_sha;
-              const isHighlighted = highlightedCommitSet.has(commit.commit_sha);
-              const dotClass = verificationDotClass(commit);
+          </svg>
+          <div role="group" aria-label="工作阶段">
+            {layout.stages.map(({ data: group, x, y, width, height }, i) => {
+              const { stage } = group;
               return (
                 <button
-                  key={commit.id}
+                  key={stage.id}
                   type="button"
-                  title={`${commit.short_sha} · ${commit.subject}`}
-                  data-testid={`evolution-commit-${commit.short_sha}`}
-                  data-highlighted={isHighlighted ? 'true' : 'false'}
-                  style={{
-                    left: node.x,
-                    top: node.y,
-                    width: node.width,
-                    height: node.height,
-                  }}
-                  className={`${styles.nodeButton} ${styles.commitNode} ${isSelected ? styles.commitNodeActive : ''} ${!isHighlighted ? styles.dimmed : ''}`}
-                  onClick={() => {
-                    setSelectedCommitSHA(commit.commit_sha);
-                    setSelectedStageKey(commit.stage_key);
-                    setDetailExpanded(true);
-                  }}
+                  data-track="stage"
+                  aria-pressed={selected === group && !commit}
+                  title={stage.title}
+                  data-highlighted={active === group}
+                  data-testid={`evolution-stage-${stage.stage_key}`}
+                  style={{ left: x, top: y, width, height }}
+                  onKeyDown={(e) => move(e, 'stage', i)}
+                  onClick={() => pick({ stage: stage.stage_key })}
+                  className={s.stage}
                 >
-                  <div className={styles.nodeTop}>
-                    <span className={styles.roleBadge}>
-                      {roleLabel(commit.role)}
-                    </span>
-                    <span className={styles.mono}>{commit.short_sha}</span>
-                    {dotClass ? (
-                      <span
-                        className={`${styles.verifyDot} ${dotClass}`}
-                        title={commit.latest_verification?.status}
-                      />
-                    ) : null}
-                  </div>
-                  <div className={styles.nodeTitle}>{commit.subject}</div>
-                  <div className={styles.nodeSub}>
-                    <span>{commit.files_changed} 文件</span>
-                    <span>
-                      <span className={styles.statsPlus}>
-                        +{commit.insertions}
-                      </span>{' '}
-                      <span className={styles.statsMinus}>
-                        -{commit.deletions}
-                      </span>
-                    </span>
-                  </div>
+                  <span className={s.stageIndex}>{i + 1}</span>
+                  <span className={s.stageInfo}>
+                    <strong>{stage.title}</strong>
+                    <small>{group.commits.length} 次提交</small>
+                  </span>
                 </button>
               );
             })}
           </div>
+          <div role="group" aria-label="Git 提交">
+            {layout.commits.map(({ data: c, x, y, width, height }, i) => (
+              <button
+                key={c.id}
+                type="button"
+                data-track="commit"
+                aria-pressed={commit === c}
+                data-highlighted={isLinked(c)}
+                data-testid={`evolution-commit-${c.short_sha}`}
+                style={{ left: x, top: y, width, height }}
+                title={c.subject}
+                onKeyDown={(e) => move(e, 'commit', i)}
+                onClick={() => pick({ commit: c.commit_sha })}
+                className={s.commit}
+              >
+                <span className={s.pin} />
+                <span className={s.entry}>
+                  <span className={s.topLine}>
+                    <code>{c.short_sha}</code>
+                    {c.role !== 'evolution' && (
+                      <small>{roleLabel(c.role)}</small>
+                    )}
+                    <Verification commit={c} />
+                  </span>
+                  <strong>{c.subject}</strong>
+                  <span className={s.stat}>
+                    {c.files_changed} 个文件
+                    <LineChanges
+                      insertions={c.insertions}
+                      deletions={c.deletions}
+                    />
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
-      </Card>
-
-      {detailExpanded ? (
-        <Card
-          size="small"
-          data-testid="evolution-detail-panel"
-          title={
-            selectedCommitSHA && activeCommit
-              ? `提交详情 · ${activeCommit.short_sha}`
-              : `阶段详情 · ${activeStageMetrics?.stage.title ?? ''}`
-          }
-          extra={
-            <Button size="small" onClick={() => setDetailExpanded(false)}>
-              收起
-            </Button>
-          }
-        >
-          {activeStageMetrics && !selectedCommitSHA ? (
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="阶段目标">
-                {activeStageMetrics.stage.goal || '未填写'}
-              </Descriptions.Item>
-              <Descriptions.Item label="工作摘要">
-                {activeStageMetrics.stage.summary || '未填写'}
-              </Descriptions.Item>
-              <Descriptions.Item label="关联提交">
-                <Space wrap size={4}>
-                  {activeStageMetrics.commits.map((c) => (
-                    <Tag
-                      key={c.id}
-                      color="cyan"
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => setSelectedCommitSHA(c.commit_sha)}
-                    >
-                      {c.short_sha} · {c.subject}
-                    </Tag>
-                  ))}
-                </Space>
-              </Descriptions.Item>
-            </Descriptions>
-          ) : null}
-
-          {activeCommit && selectedCommitSHA ? (
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="提交信息">
-                <Typography.Text code>
-                  {activeCommit.commit_sha}
-                </Typography.Text>{' '}
-                · {activeCommit.subject}
-              </Descriptions.Item>
-              <Descriptions.Item label="所属阶段">
-                {model.stageByKey[activeCommit.stage_key]?.stage.title ??
-                  activeCommit.stage_key}
-              </Descriptions.Item>
-              <Descriptions.Item label="演进解读">
-                {activeCommit.change_summary || '未填写'}
-              </Descriptions.Item>
-              <Descriptions.Item label="变更文件">
-                {activeCommit.diff_files.length > 0 ? (
-                  <Space orientation="vertical" size={2}>
-                    {activeCommit.diff_files.map((f) => (
-                      <div key={f.path} className={styles.mono}>
-                        {f.path}{' '}
-                        <span className={styles.statsPlus}>
-                          +{f.insertions}
-                        </span>{' '}
-                        <span className={styles.statsMinus}>
-                          -{f.deletions}
-                        </span>
-                      </div>
-                    ))}
-                  </Space>
-                ) : (
-                  '无文件变更记录'
+      </div>
+      {invalid ? (
+        <p role="alert" className={s.invalid}>
+          指定的阶段或提交不在这份分析中。
+          <Button type="link" onClick={() => pick()}>
+            查看完整记录
+          </Button>
+        </p>
+      ) : (
+        selected && (
+          <div data-testid="evolution-detail-panel" className={s.details}>
+            {commit ? (
+              <CommitDetail
+                commit={commit}
+                group={selected}
+                showStage={() => pick({ stage: selected.stage.stage_key })}
+                history={detail.verifications.filter(
+                  (v) => v.commit_sha === commit.commit_sha,
                 )}
-              </Descriptions.Item>
-              {activeCommit.latest_verification ? (
-                <Descriptions.Item label="隔离验证">
-                  <Space orientation="vertical" style={{ width: '100%' }}>
-                    <div>
-                      {verificationTag(activeCommit)}{' '}
-                      <Typography.Text code>
-                        {activeCommit.latest_verification.command.join(' ')}
-                      </Typography.Text>{' '}
-                      ({activeCommit.latest_verification.duration_ms} ms)
-                    </div>
-                    <pre className={styles.logPre}>
-                      {activeCommit.latest_verification.output || '(无输出)'}
-                    </pre>
-                  </Space>
-                </Descriptions.Item>
-              ) : null}
-            </Descriptions>
-          ) : null}
-        </Card>
-      ) : null}
-    </div>
+              />
+            ) : (
+              <StageDetail
+                group={selected}
+                index={activeIndex}
+                showCommit={(value) => pick({ commit: value })}
+              />
+            )}
+          </div>
+        )
+      )}
+    </section>
   );
 }

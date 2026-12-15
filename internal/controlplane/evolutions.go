@@ -25,12 +25,18 @@ func (h *handler) evolutionAvailable(c *gin.Context) bool {
 
 func (h *handler) evolutionError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, evolution.ErrInvalidInput), errors.Is(err, evolution.ErrCommitNotFound), errors.Is(err, evolution.ErrGitOperation):
+	case errors.Is(err, evolution.ErrInvalidInput), errors.Is(err, evolution.ErrCommitNotFound):
 		c.JSON(http.StatusBadRequest, apigen.Error{Message: err.Error()})
+	case errors.Is(err, evolution.ErrGitOperation):
+		h.logger.ErrorContext(c.Request.Context(), "功能演化 Git 操作失败", "error", err)
+		c.JSON(http.StatusBadRequest, apigen.Error{Message: "Git 操作失败，请核对仓库地址、访问权限和提交编号"})
 	case errors.Is(err, evolution.ErrNotFound):
 		c.JSON(http.StatusNotFound, apigen.Error{Message: err.Error()})
 	case errors.Is(err, evolution.ErrGitUnavailable):
 		c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: "Git 运行时不可用"})
+	case errors.Is(err, evolution.ErrVerifierUnavailable):
+		h.logger.ErrorContext(c.Request.Context(), "启动演化验证环境失败", "error", err)
+		c.JSON(http.StatusServiceUnavailable, apigen.Error{Message: evolution.ErrVerifierUnavailable.Error()})
 	default:
 		h.failure(c, err)
 	}

@@ -2,36 +2,71 @@ package evolution
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/google/uuid"
 	"github.com/wendaining/cloudlet/internal/database"
 	"gorm.io/gorm"
 )
 
 type Service struct {
-	store      *database.Store
-	storageDir string
+	store        *database.Store
+	storageDir   string
+	repositories repositoryPolicy
+	active       sync.Map
 }
 
-func NewService(store *database.Store, storageDir string) (*Service, error) {
+func NewService(store *database.Store, storageDir string, development bool, extraGitHosts []string) (*Service, error) {
 	if store == nil || store.DB == nil {
 		return nil, errors.New("evolution service requires a database store")
 	}
 	if !filepath.IsAbs(storageDir) {
 		return nil, errors.New("evolution storage directory must be an absolute path")
 	}
-	if err := os.MkdirAll(storageDir, 0o755); err != nil {
+	policy, err := newRepositoryPolicy(development, extraGitHosts)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(storageDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create evolution storage directory: %w", err)
 	}
-	return &Service{store: store, storageDir: storageDir}, nil
+	return &Service{store: store, storageDir: storageDir, repositories: policy}, nil
+}
+
+// A single controller owns the instance's checkout directory. Serialize
+// access to one run without holding a database connection while Docker runs.
+func (s *Service) lockRun(ctx context.Context, projectID, runID string) (func(), error) {
+	if !canonicalUUID(projectID) || !canonicalUUID(runID) {
+		return nil, ErrNotFound
+	}
+	key := projectID + "/" + runID
+	for {
+		done := make(chan struct{})
+		previous, loaded := s.active.LoadOrStore(key, done)
+		if !loaded {
+			return func() { s.active.Delete(key); close(done) }, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-previous.(chan struct{}):
+		}
+	}
+}
+
+func canonicalUUID(raw string) bool {
+	id, err := uuid.Parse(raw)
+	return err == nil && id != uuid.Nil && raw == id.String()
 }
 
 type runRow struct {
@@ -70,6 +105,9 @@ func (s *Service) tmpRootDir(projectID, runID string) string {
 }
 
 func (s *Service) ListRuns(ctx context.Context, projectID string) ([]RunSummary, error) {
+	if !canonicalUUID(projectID) {
+		return nil, ErrNotFound
+	}
 	var rows []runRow
 	err := s.store.DB.WithContext(ctx).Raw(`
 		SELECT r.id, r.project_id, r.title, r.repo_url, r.feature_query, r.default_verify_command,
@@ -96,11 +134,14 @@ func (s *Service) ListRuns(ctx context.Context, projectID string) ([]RunSummary,
 }
 
 func (s *Service) CreateRun(ctx context.Context, projectID string, input CreateRunInput) (RunSummary, error) {
+	if !canonicalUUID(projectID) {
+		return RunSummary{}, ErrNotFound
+	}
 	title := strings.TrimSpace(input.Title)
 	if title == "" || utf8.RuneCountInString(title) > 120 || strings.ContainsRune(title, '\x00') {
 		return RunSummary{}, fmt.Errorf("%w: 任务标题长度必须在 1 到 120 字符之间", ErrInvalidInput)
 	}
-	repoURL, err := ValidateRepoURL(input.RepoURL)
+	repoURL, err := s.repositories.repositoryURL(input.RepoURL)
 	if err != nil {
 		return RunSummary{}, err
 	}
@@ -126,20 +167,18 @@ func (s *Service) CreateRun(ctx context.Context, projectID string, input CreateR
 	default:
 		return RunSummary{}, fmt.Errorf("%w: 无效的创建来源", ErrInvalidInput)
 	}
-	if _, err := uuid.Parse(input.CreatedBy); err != nil {
+	if !canonicalUUID(input.CreatedBy) {
 		return RunSummary{}, fmt.Errorf("%w: 创建者标识无效", ErrInvalidInput)
 	}
 
 	runID := uuid.NewString()
 	mirrorDir := s.mirrorDir(projectID, runID)
-	if err := CloneMirror(ctx, repoURL, mirrorDir); err != nil {
-		_ = os.RemoveAll(s.runRootDir(projectID, runID))
-		return RunSummary{}, err
-	}
-
 	cmdJSON, err := json.Marshal(verifyCmd)
 	if err != nil {
 		return RunSummary{}, err
+	}
+	if err := CloneMirror(ctx, repoURL, mirrorDir); err != nil {
+		return RunSummary{}, errors.Join(err, os.RemoveAll(s.runRootDir(projectID, runID)))
 	}
 	now := time.Now().UTC()
 	err = s.store.DB.WithContext(ctx).Exec(`
@@ -149,14 +188,13 @@ func (s *Service) CreateRun(ctx context.Context, projectID string, input CreateR
 			(?, ?, ?, ?, ?, ?::jsonb, ?, ?, '', TRUE, ?, ?, ?)
 	`, runID, projectID, title, repoURL, featureQuery, string(cmdJSON), source, StatusInProgress, input.CreatedBy, now, now).Error
 	if err != nil {
-		_ = os.RemoveAll(s.runRootDir(projectID, runID))
-		return RunSummary{}, err
+		return RunSummary{}, errors.Join(err, os.RemoveAll(s.runRootDir(projectID, runID)))
 	}
 	return s.getRunSummary(ctx, projectID, runID)
 }
 
 func (s *Service) getRunSummary(ctx context.Context, projectID, runID string) (RunSummary, error) {
-	if _, err := uuid.Parse(runID); err != nil {
+	if !canonicalUUID(projectID) || !canonicalUUID(runID) {
 		return RunSummary{}, ErrNotFound
 	}
 	var row runRow
@@ -179,6 +217,17 @@ func (s *Service) getRunSummary(ctx context.Context, projectID, runID string) (R
 }
 
 func (s *Service) GetRun(ctx context.Context, projectID, runID string) (RunDetail, error) {
+	var detail RunDetail
+	err := s.store.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		view := Service{store: &database.Store{DB: tx}}
+		var err error
+		detail, err = view.getDetail(ctx, projectID, runID)
+		return err
+	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	return detail, err
+}
+
+func (s *Service) getDetail(ctx context.Context, projectID, runID string) (RunDetail, error) {
 	summary, err := s.getRunSummary(ctx, projectID, runID)
 	if err != nil {
 		return RunDetail{}, err
@@ -221,6 +270,11 @@ func (s *Service) GetRun(ctx context.Context, projectID, runID string) (RunDetai
 }
 
 func (s *Service) DeleteRun(ctx context.Context, projectID, runID string) error {
+	release, err := s.lockRun(ctx, projectID, runID)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if _, err := s.getRunSummary(ctx, projectID, runID); err != nil {
 		return err
 	}
@@ -231,6 +285,11 @@ func (s *Service) DeleteRun(ctx context.Context, projectID, runID string) error 
 }
 
 func (s *Service) SearchHistory(ctx context.Context, projectID, runID string, input SearchHistoryInput) ([]HistoryEntry, error) {
+	release, err := s.lockRun(ctx, projectID, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	if _, err := s.getRunSummary(ctx, projectID, runID); err != nil {
 		return nil, err
 	}
@@ -238,6 +297,15 @@ func (s *Service) SearchHistory(ctx context.Context, projectID, runID string, in
 }
 
 func (s *Service) CheckoutCommit(ctx context.Context, projectID, runID, commitRef string) (Checkout, error) {
+	release, err := s.lockRun(ctx, projectID, runID)
+	if err != nil {
+		return Checkout{}, err
+	}
+	defer release()
+	return s.checkout(ctx, projectID, runID, commitRef)
+}
+
+func (s *Service) checkout(ctx context.Context, projectID, runID, commitRef string) (Checkout, error) {
 	if _, err := s.getRunSummary(ctx, projectID, runID); err != nil {
 		return Checkout{}, err
 	}
@@ -246,8 +314,7 @@ func (s *Service) CheckoutCommit(ctx context.Context, projectID, runID, commitRe
 	if err != nil {
 		return Checkout{}, err
 	}
-	shortSHA := fullSHA[:12]
-	worktreeRel := filepath.ToSlash(filepath.Join("checkouts", shortSHA))
+	worktreeRel := filepath.ToSlash(filepath.Join("checkouts", fullSHA))
 	worktreeDir := filepath.Join(s.runRootDir(projectID, runID), filepath.FromSlash(worktreeRel))
 	if err := CheckoutWorktree(ctx, mirrorDir, worktreeDir, fullSHA); err != nil {
 		return Checkout{}, err
@@ -260,6 +327,7 @@ func (s *Service) CheckoutCommit(ctx context.Context, projectID, runID, commitRe
 		ON CONFLICT (run_id, commit_sha) DO UPDATE
 		SET worktree_rel = EXCLUDED.worktree_rel,
 		    state = EXCLUDED.state,
+		    created_at = CASE WHEN evolution_checkouts.state='cleaned' THEN EXCLUDED.created_at ELSE evolution_checkouts.created_at END,
 		    cleaned_at = NULL
 	`, id, projectID, runID, fullSHA, worktreeRel, CheckoutActive, now).Error
 	if err != nil {
@@ -269,7 +337,23 @@ func (s *Service) CheckoutCommit(ctx context.Context, projectID, runID, commitRe
 }
 
 func (s *Service) InspectCommit(ctx context.Context, projectID, runID string, input InspectInput) (InspectResult, error) {
-	checkout, err := s.CheckoutCommit(ctx, projectID, runID, input.CommitRef)
+	release, err := s.lockRun(ctx, projectID, runID)
+	if err != nil {
+		return InspectResult{}, err
+	}
+	defer release()
+	if _, err := validateRelPath(input.Path); err != nil {
+		return InspectResult{}, err
+	}
+	if input.BaseRef != "" {
+		if _, err := s.getRunSummary(ctx, projectID, runID); err != nil {
+			return InspectResult{}, err
+		}
+		if _, err := ResolveCommit(ctx, s.mirrorDir(projectID, runID), input.BaseRef); err != nil {
+			return InspectResult{}, err
+		}
+	}
+	checkout, err := s.checkout(ctx, projectID, runID, input.CommitRef)
 	if err != nil {
 		return InspectResult{}, err
 	}
@@ -279,6 +363,11 @@ func (s *Service) InspectCommit(ctx context.Context, projectID, runID string, in
 }
 
 func (s *Service) VerifyCommit(ctx context.Context, projectID, runID string, input VerifyInput) (Verification, error) {
+	release, err := s.lockRun(ctx, projectID, runID)
+	if err != nil {
+		return Verification{}, err
+	}
+	defer release()
 	summary, err := s.getRunSummary(ctx, projectID, runID)
 	if err != nil {
 		return Verification{}, err
@@ -290,7 +379,10 @@ func (s *Service) VerifyCommit(ctx context.Context, projectID, runID string, inp
 	if len(cmd) == 0 {
 		return Verification{}, fmt.Errorf("%w: 未提供验证命令且任务未配置默认验证命令", ErrInvalidInput)
 	}
-	checkout, err := s.CheckoutCommit(ctx, projectID, runID, input.CommitRef)
+	if _, _, err := verificationOptions(cmd, input.TimeoutSeconds); err != nil {
+		return Verification{}, err
+	}
+	checkout, err := s.checkout(ctx, projectID, runID, input.CommitRef)
 	if err != nil {
 		return Verification{}, err
 	}
@@ -330,6 +422,11 @@ func (s *Service) VerifyCommit(ctx context.Context, projectID, runID string, inp
 }
 
 func (s *Service) SaveGraph(ctx context.Context, projectID, runID string, input SaveGraphInput) (RunDetail, error) {
+	release, err := s.lockRun(ctx, projectID, runID)
+	if err != nil {
+		return RunDetail{}, err
+	}
+	defer release()
 	if _, err := s.getRunSummary(ctx, projectID, runID); err != nil {
 		return RunDetail{}, err
 	}
@@ -373,7 +470,11 @@ func (s *Service) SaveGraph(ctx context.Context, projectID, runID string, input 
 	mirrorDir := s.mirrorDir(projectID, runID)
 	seenSHA := make(map[string]struct{}, len(input.Commits))
 	commits := make([]CommitNode, 0, len(input.Commits))
-	var prevSHA string
+	repo, err := openMirror(mirrorDir)
+	if err != nil {
+		return RunDetail{}, err
+	}
+	var previous *object.Commit
 	for idx, c := range input.Commits {
 		stageKey := strings.TrimSpace(c.StageKey)
 		if _, ok := stageKeys[stageKey]; !ok {
@@ -394,15 +495,15 @@ func (s *Service) SaveGraph(ctx context.Context, projectID, runID string, input 
 		}
 		seenSHA[fullSHA] = struct{}{}
 
-		meta, err := readCommitMetadata(ctx, mirrorDir, fullSHA)
+		current, meta, err := commitInfo(repo, fullSHA)
 		if err != nil {
 			return RunDetail{}, err
 		}
-		filesChanged, ins, del, diffFiles, err := ComputeCommitStats(ctx, mirrorDir, prevSHA, fullSHA)
+		stats, err := commitStats(ctx, previous, current)
 		if err != nil {
 			return RunDetail{}, err
 		}
-		prevSHA = fullSHA
+		previous = current
 		committedAt := meta.CommittedAt
 		commits = append(commits, CommitNode{
 			ID:            uuid.NewString(),
@@ -417,16 +518,16 @@ func (s *Service) SaveGraph(ctx context.Context, projectID, runID string, input 
 			Author:        meta.Author,
 			CommittedAt:   &committedAt,
 			ChangeSummary: strings.TrimSpace(c.ChangeSummary),
-			FilesChanged:  filesChanged,
-			Insertions:    ins,
-			Deletions:     del,
-			DiffFiles:     diffFiles,
+			FilesChanged:  stats.files,
+			Insertions:    stats.additions,
+			Deletions:     stats.deletions,
+			DiffFiles:     stats.details,
 		})
 	}
 
 	summaryText := strings.TrimSpace(input.Summary)
 	now := time.Now().UTC()
-	err := s.store.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.store.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(`DELETE FROM evolution_commits WHERE project_id = ? AND run_id = ?`, projectID, runID).Error; err != nil {
 			return err
 		}
@@ -468,6 +569,11 @@ func (s *Service) SaveGraph(ctx context.Context, projectID, runID string, input 
 }
 
 func (s *Service) CleanupCheckouts(ctx context.Context, projectID, runID string) (CleanupResult, error) {
+	release, err := s.lockRun(ctx, projectID, runID)
+	if err != nil {
+		return CleanupResult{}, err
+	}
+	defer release()
 	if _, err := s.getRunSummary(ctx, projectID, runID); err != nil {
 		return CleanupResult{}, err
 	}
@@ -495,8 +601,12 @@ func (s *Service) CleanupCheckouts(ctx context.Context, projectID, runID string)
 		}
 		cleanedCount++
 	}
-	_ = os.RemoveAll(s.checkoutsRootDir(projectID, runID))
-	_ = os.RemoveAll(s.tmpRootDir(projectID, runID))
+	if err := os.RemoveAll(s.checkoutsRootDir(projectID, runID)); err != nil {
+		return CleanupResult{}, err
+	}
+	if err := os.RemoveAll(s.tmpRootDir(projectID, runID)); err != nil {
+		return CleanupResult{}, err
+	}
 	return CleanupResult{RunID: runID, CleanedCount: cleanedCount}, nil
 }
 

@@ -153,6 +153,7 @@ func TestEvolutionEndToEndViaMCPAndPermissions(t *testing.T) {
 	endpoint := "http://" + srv.Listener.Addr().String()
 	handler, closeSessions, err := controlplane.NewHandlerWithMCP(store, nil, nil, config.Config{
 		Instance:             "evolution-integration",
+		Environment:          "development",
 		PublicOrigin:         "http://localhost",
 		SiteStorageDirectory: storageDir,
 	}, slog.Default(), endpoint)

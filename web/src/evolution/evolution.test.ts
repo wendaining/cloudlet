@@ -28,13 +28,28 @@ describe('evolution rules', () => {
     expect(validateEvolutionRepoURL('http://example.com/repo.git')).toBe(
       '非本地回环地址必须使用 HTTPS',
     );
+    expect(
+      validateEvolutionRepoURL('https://example.com/path.git?token=secret'),
+    ).not.toBeNull();
+    expect(
+      validateEvolutionRepoURL('https://example.com/\npath.git'),
+    ).not.toBeNull();
+    expect(
+      validateEvolutionRepoURL('https://user:secret@example.com/repo.git'),
+    ).not.toBeNull();
   });
 
   it('builds dual-track 1-to-N model and deterministic non-overlapping DAG layout', () => {
-    expect(parseVerifyCommand('  sh   router.sh  ')).toEqual([
-      'sh',
-      'router.sh',
+    expect(parseVerifyCommand('["node", "files/test router.mjs"]')).toEqual([
+      'node',
+      'files/test router.mjs',
     ]);
+    expect(() => parseVerifyCommand('["node", ""]')).toThrow();
+    expect(() => parseVerifyCommand('["node", 2]')).toThrow();
+    expect(() => parseVerifyCommand('node test')).toThrow();
+    expect(() =>
+      parseVerifyCommand(JSON.stringify(Array(33).fill('node'))),
+    ).toThrow();
     expect(parseVerifyCommand('')).toEqual([]);
 
     const model = buildDualTrackModel({
@@ -116,6 +131,34 @@ describe('evolution rules', () => {
     });
 
     const layout = computeDualTrackLayout(model);
+    const wide = computeDualTrackLayout(model, 960);
+    expect(wide.canvasWidth).toBe(960);
+    expect(wide.commits[2].x).toBeGreaterThan(620);
+    const dense = computeDualTrackLayout(model, 310);
+    expect(dense.commits[0].x).toBeLessThan(32);
+    expect(dense.stages[0].x + dense.stages[0].width).toBeLessThan(310);
+    const updated = buildDualTrackModel({
+      stages: [model.stages[1].stage],
+      commits: [model.commits[1]],
+    });
+    expect(updated.stages[0].commits[0].commit_sha).toBe(
+      model.commits[1].commit_sha,
+    );
+    expect(() =>
+      buildDualTrackModel({ stages: [], commits: model.commits }),
+    ).toThrow('找不到所属阶段');
+    expect(() =>
+      buildDualTrackModel({
+        stages: [model.stages[0].stage, model.stages[0].stage],
+        commits: [],
+      }),
+    ).toThrow('阶段标识重复');
+    expect(() =>
+      buildDualTrackModel({
+        stages: [model.stages[0].stage],
+        commits: [model.commits[0], model.commits[0]],
+      }),
+    ).toThrow('提交编号重复');
     expect(layout.stages).toHaveLength(2);
     expect(layout.commits).toHaveLength(3);
     expect(layout.stageEdges).toHaveLength(1);

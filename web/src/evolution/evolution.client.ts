@@ -1,5 +1,5 @@
-import createClient from 'openapi-fetch';
-import type { components, paths } from '../api.gen';
+import { client } from '../client';
+import type { components } from '../api.gen';
 
 export type EvolutionRunSummary = components['schemas']['EvolutionRunSummary'];
 export type EvolutionRunDetail = components['schemas']['EvolutionRunDetail'];
@@ -8,8 +8,6 @@ export type EvolutionCommit = components['schemas']['EvolutionCommit'];
 export type CreateEvolutionRunRequest =
   components['schemas']['CreateEvolutionRunRequest'];
 
-const client = createClient<paths>();
-
 export async function listEvolutionRuns(projectID: string) {
   const { data, error, response } = await client.GET(
     '/api/v1/projects/{projectID}/evolutions',
@@ -17,7 +15,8 @@ export async function listEvolutionRuns(projectID: string) {
   );
   const status = response.status;
   if (error) throw new Error(error.message);
-  if (!data) throw new Error(`功能演化任务列表查询失败，状态码 ${status}`);
+  if (!data || data.some((r) => r.project_id !== projectID))
+    throw new Error(`无法读取项目的分析记录，HTTP ${status}`);
   return data;
 }
 
@@ -31,7 +30,8 @@ export async function createEvolutionRun(
   );
   const status = response.status;
   if (error) throw new Error(error.message);
-  if (!data) throw new Error(`创建功能演化任务失败，状态码 ${status}`);
+  if (!data || data.project_id !== projectID)
+    throw new Error(`无法创建分析记录，HTTP ${status}`);
   return data;
 }
 
@@ -42,7 +42,8 @@ export async function getEvolutionRun(projectID: string, runID: string) {
   );
   const status = response.status;
   if (error) throw new Error(error.message);
-  if (!data) throw new Error(`功能演化详情查询失败，状态码 ${status}`);
+  if (!data || data.run.project_id !== projectID || data.run.id !== runID)
+    throw new Error(`无法读取分析详情，HTTP ${status}`);
   return data;
 }
 
@@ -59,6 +60,7 @@ export async function cleanupEvolutionCheckouts(
   );
   const status = response.status;
   if (error) throw new Error(error.message);
-  if (!data) throw new Error(`清理临时检出失败，状态码 ${status}`);
-  return { cleaned_count: data.cleaned_count ?? 0 };
+  if (data?.action !== 'cleanup' || data.cleaned_count === undefined)
+    throw new Error(`无法确认清理结果，HTTP ${status}`);
+  return data.cleaned_count;
 }

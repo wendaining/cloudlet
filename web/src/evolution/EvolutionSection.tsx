@@ -1,213 +1,190 @@
-import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Space, Table, Tag, Typography } from 'antd';
-import type { TableProps } from 'antd';
-import { Link } from 'react-router';
-import styles from '../app.module.css';
+import { useMutation } from '@tanstack/react-query';
+import { Button, Form, Input, Modal } from 'antd';
+import { Check, Copy, GitBranch } from 'lucide-react';
+import { useWorkspace } from '../work/hooks';
+import { Hint } from '../work/Shared';
+import forms from '../work/forms.module.css';
+import s from './evolution.module.css';
 import {
-  listEvolutionRuns,
+  createEvolutionRun,
   type EvolutionRunSummary,
 } from './evolution.client';
-import { runStatusLabel, sourceLabel } from './evolution.rules';
+import {
+  buildAgentPrompt,
+  parseVerifyCommand,
+  validateEvolutionRepoURL,
+  validateEvolutionTitle,
+} from './evolution.rules';
 
-function timestamp(value: string) {
-  return new Intl.DateTimeFormat('zh-CN', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(value));
+type Values = {
+  title: string;
+  repo_url: string;
+  feature_query?: string;
+  verify_command?: string;
+};
+function check(value: string, validate: (raw: string) => string | null) {
+  const issue = validate(value ?? '');
+  if (issue) throw new Error(issue);
 }
 
-type Props = {
-  projectID: string;
-  accountID?: string;
-  sessionPending: boolean;
-  sessionError: Error | null;
-};
-
-export function EvolutionSection({
-  projectID,
-  accountID,
-  sessionPending,
-  sessionError,
-}: Props) {
-  const runsQuery = useQuery({
-    queryKey: ['evolution-runs', accountID, projectID],
-    queryFn: () => listEvolutionRuns(projectID),
-    enabled: Boolean(accountID),
+export function CreateAnalysis({
+  close,
+  saved,
+}: {
+  close: () => void;
+  saved: (run: EvolutionRunSummary) => void;
+}) {
+  const { project } = useWorkspace();
+  const create = useMutation({
+    mutationFn: (values: Values) =>
+      createEvolutionRun(project.id, {
+        title: values.title.trim(),
+        repo_url: values.repo_url.trim(),
+        feature_query: values.feature_query?.trim() || undefined,
+        default_verify_command: parseVerifyCommand(values.verify_command ?? ''),
+        source: 'web',
+      }),
+    onSuccess: saved,
   });
-
-  const runs = [...(runsQuery.data ?? [])].sort(
-    (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
-  );
-  const latestRun = runs[0];
-
-  const columns: TableProps<EvolutionRunSummary>['columns'] = [
-    {
-      title: '任务',
-      dataIndex: 'title',
-      key: 'title',
-      render: (title: string, row) => (
-        <Link to={`/projects/${projectID}/evolution?run=${row.id}`}>
-          {title}
-        </Link>
-      ),
-    },
-    {
-      title: '来源',
-      dataIndex: 'source',
-      key: 'source',
-      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
-      render: (source: string) => (
-        <Tag color={source === 'mcp' ? 'geekblue' : 'default'}>
-          {sourceLabel(source)}
-        </Tag>
-      ),
-    },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      key: 'status',
-      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
-      render: (status: string) => (
-        <Tag
-          color={
-            status === 'ready'
-              ? 'success'
-              : status === 'failed'
-                ? 'error'
-                : 'processing'
-          }
-        >
-          {runStatusLabel(status)}
-        </Tag>
-      ),
-    },
-    {
-      title: '规模',
-      key: 'scale',
-      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
-      render: (_, row) => `${row.stage_count} 阶段 · ${row.commit_count} 提交`,
-    },
-    {
-      title: '仓库',
-      dataIndex: 'repo_url',
-      key: 'repo_url',
-      render: (repoURL: string) => (
-        <Typography.Text
-          code
-          ellipsis={{ tooltip: repoURL }}
-          style={{
-            maxWidth: 260,
-            display: 'inline-block',
-            verticalAlign: 'bottom',
-          }}
-        >
-          {repoURL}
-        </Typography.Text>
-      ),
-    },
-    {
-      title: '更新时间',
-      dataIndex: 'updated_at',
-      key: 'updated_at',
-      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
-      render: timestamp,
-    },
-  ];
-
-  if (sessionPending) {
-    return (
-      <Card
-        title="功能演化"
-        data-testid="evolution-section"
-        loading
-        className={styles.section}
-      />
-    );
-  }
-  if (sessionError || !accountID) {
-    return (
-      <Card
-        title="功能演化"
-        data-testid="evolution-section"
-        className={styles.section}
-      >
-        <Alert
-          role="alert"
-          type="error"
-          title={sessionError?.message ?? '登录状态已失效，请重新登录'}
-        />
-      </Card>
-    );
-  }
-
   return (
-    <Card
-      title="功能演化"
-      data-testid="evolution-section"
-      loading={runsQuery.isPending}
-      className={styles.section}
-      extra={
-        <Space size="small">
-          <Button size="small" onClick={() => void runsQuery.refetch()}>
-            刷新
-          </Button>
-          <Link to={`/projects/${projectID}/evolution`}>进入演化视图</Link>
-        </Space>
-      }
+    <Modal
+      open
+      title="新建功能分析"
+      onCancel={close}
+      footer={null}
+      width={532}
+      closable={!create.isPending}
+      keyboard={!create.isPending}
+      mask={{ closable: !create.isPending }}
     >
-      {runsQuery.error ? (
-        <Alert
-          role="alert"
-          type="error"
-          title={runsQuery.error.message}
-          action={
-            <Button onClick={() => void runsQuery.refetch()}>重新加载</Button>
-          }
-        />
-      ) : (
-        <Table<EvolutionRunSummary>
-          size="small"
-          columns={columns}
-          dataSource={latestRun ? [latestRun] : []}
-          rowKey="id"
-          pagination={false}
-          scroll={{ x: true }}
-          locale={{
-            emptyText: (
-              <Typography.Text type="secondary">暂无演化记录</Typography.Text>
-            ),
-          }}
-          summary={
-            latestRun
-              ? () => (
-                  <Table.Summary.Row>
-                    <Table.Summary.Cell
-                      index={0}
-                      colSpan={columns.length}
-                      align="center"
-                    >
-                      <Link
-                        to={`/projects/${projectID}/evolution`}
-                        style={{
-                          display: 'block',
-                          padding: '4px 12px',
-                          background: 'rgba(0, 0, 0, 0.02)',
-                          borderRadius: 4,
-                        }}
-                      >
-                        <Typography.Text type="secondary">
-                          {runs.length > 1
-                            ? `查看全部 ${runs.length} 条演化记录 →`
-                            : '查看全部演化记录 →'}
-                        </Typography.Text>
-                      </Link>
-                    </Table.Summary.Cell>
-                  </Table.Summary.Row>
-                )
-              : undefined
-          }
-        />
-      )}
-    </Card>
+      <Form<Values>
+        name="evolution"
+        className={forms.form}
+        onFinish={(v) => create.mutate(v)}
+        layout="vertical"
+        requiredMark={false}
+        disabled={create.isPending}
+      >
+        <p className={forms.note}>
+          Cloudlet 会保存仓库镜像。创建后，将分析指引交给已连接 MCP 的 Agent。
+        </p>
+        <Form.Item
+          name="title"
+          label="分析名称"
+          rules={[
+            {
+              validator: async (_, value) =>
+                check(value, validateEvolutionTitle),
+            },
+          ]}
+        >
+          <Input placeholder="例如，网关路由的演化" autoFocus />
+        </Form.Item>
+        <Form.Item
+          name="repo_url"
+          label="Git 仓库地址"
+          rules={[
+            {
+              validator: async (_, value) =>
+                check(value, validateEvolutionRepoURL),
+            },
+          ]}
+        >
+          <Input
+            prefix={<GitBranch size={15} />}
+            autoComplete="off"
+            placeholder="https://github.com/wendaining/cloudlet.git"
+          />
+        </Form.Item>
+        <Form.Item
+          name="feature_query"
+          label="关注的功能（可选）"
+          rules={[{ max: 200, message: '功能说明最多 200 个字符' }]}
+        >
+          <Input.TextArea
+            rows={2}
+            placeholder="例如，路由何时开始支持路径前缀，如何处理冲突？"
+          />
+        </Form.Item>
+        <Form.Item
+          name="verify_command"
+          label="默认验证命令（可选）"
+          extra="按 JSON 数组填写程序和参数。创建时不会执行命令。"
+          rules={[
+            {
+              validator: async (_, value) => {
+                try {
+                  parseVerifyCommand(value ?? '');
+                } catch (error) {
+                  if (error instanceof SyntaxError)
+                    throw new Error(
+                      '请使用 JSON 数组，例如 ["node", "--test"]',
+                      { cause: error },
+                    );
+                  throw error;
+                }
+              },
+            },
+          ]}
+        >
+          <Input placeholder='["node", "--test"]' autoComplete="off" />
+        </Form.Item>
+        <Hint error={create.error} />
+        <footer className={forms.footer}>
+          <Button onClick={close}>取消</Button>
+          <Button htmlType="submit" type="primary" loading={create.isPending}>
+            {create.isPending ? '正在克隆仓库' : '创建分析'}
+          </Button>
+        </footer>
+      </Form>
+    </Modal>
+  );
+}
+
+export function Guide({
+  run,
+  close,
+}: {
+  run?: EvolutionRunSummary;
+  close: () => void;
+}) {
+  const { project, canWrite } = useWorkspace();
+  const text = buildAgentPrompt({
+    projectID: project.id,
+    runID: run?.id,
+    repoURL: run?.repo_url,
+    featureQuery: run?.feature_query,
+    title: run?.title,
+    command: run?.default_verify_command,
+    readOnly: !canWrite,
+  });
+  const copy = useMutation({
+    mutationFn: async () => {
+      if (!navigator.clipboard)
+        throw new Error('浏览器无法访问剪贴板。请选中上方内容手动复制。');
+      await navigator.clipboard.writeText(text);
+    },
+  });
+  return (
+    <Modal open width={620} title="MCP 指引" onCancel={close} footer={null}>
+      <p className={forms.note}>
+        {canWrite
+          ? '将以下内容复制给已连接 Cloudlet 的 Agent。分析结果会自动显示在本页。'
+          : '你可以让已连接 Cloudlet 的 Agent 阅读现有记录。'}
+      </p>
+      <pre className={s.prompt}>{text}</pre>
+      <Hint error={copy.error} />
+      <footer className={forms.footer}>
+        <Button onClick={close}>关闭</Button>
+        <Button
+          type="primary"
+          loading={copy.isPending}
+          icon={copy.isSuccess ? <Check size={16} /> : <Copy size={16} />}
+          onClick={() => copy.mutate()}
+        >
+          {copy.isSuccess ? '已复制' : '复制指引'}
+        </Button>
+      </footer>
+    </Modal>
   );
 }

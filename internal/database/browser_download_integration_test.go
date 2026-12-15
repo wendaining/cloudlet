@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"os/exec"
@@ -27,10 +26,7 @@ func verifyBrowserDownloads(t *testing.T, ctx context.Context, store *database.S
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort(original.Hostname(), "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener, baseURL := listenBrowserFixture(t, original.Hostname())
 	source := []byte("actual browser download\x00\x01\x02")
 	cancelled := make(chan struct{}, 1)
 	server := &http.Server{
@@ -67,7 +63,7 @@ func verifyBrowserDownloads(t *testing.T, ctx context.Context, store *database.S
 	}
 	go server.Serve(listener)
 	t.Cleanup(func() { server.Close() })
-	page, err := owner.NavigateBrowserSessionWithResponse(ctx, project, id, apigen.NavigateBrowserSessionJSONRequestBody{Url: "http://" + listener.Addr().String() + "/"})
+	page, err := owner.NavigateBrowserSessionWithResponse(ctx, project, id, apigen.NavigateBrowserSessionJSONRequestBody{Url: baseURL + "/"})
 	if err != nil || page.StatusCode() != http.StatusOK {
 		t.Fatalf("navigate download fixture: %v (%v)", page, err)
 	}

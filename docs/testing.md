@@ -8,7 +8,7 @@
 | npm run lint:config | JSON、YAML、Issue 表单与 Actions 约定 |
 | npm run lint:tooling | 脚本语法、ShellCheck、配置文件与真实端口检查 |
 | make test | Go race 测试、真实 HTTP、Gateway 转发与服务停止 |
-| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行、管理 API 容器创建、配置更新、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、只读卷共享、Docker 事件观测与断线对账、异常退出恢复预算以及容器日志读取与跟随，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除、取消尚未就绪的启动与清理确认 |
+| make test-integration | Docker 中的 PostgreSQL 迁移、账号、会话、项目与成员角色、操作记录、项目凭据、路由快照、容量预留、容器容量准入、项目容量查询与额度调整、就绪检查、workerd 执行与中断恢复、管理 API 容器创建、配置更新、Gateway 访问、停止/再次启动/删除、控制器重启接管、可写数据卷持久化、只读卷共享、Docker 事件观测与断线对账、异常退出恢复预算以及容器日志读取与跟随，以及容器启动、观测、HTTP 就绪探测、配额触发、停止与删除、取消尚未就绪的启动与清理确认 |
 | make web-check | TypeScript、ESLint、Prettier、Vite 构建与接口生成一致性 |
 | make dev-check | 真实本机进程、数据库、热重载、完整停止、多实例与失败清理 |
 | make test-e2e | 真实 Chromium 在桌面和手机尺寸下完成登录、刷新和退出 |
@@ -250,11 +250,44 @@ go test -race -count=1 -tags=integration -run TestWorkerPublicationHTTP -v ./int
 
 用例通过项目会话发布真实 ES Module，核对公开 HTTP 响应、不可变产物摘要、容器归属与资源限制。验证所有者与开发者发布、查看者只读、跨项目拒绝、共享客户端调用和并发幂等。项目凭据用例在真实 PostgreSQL 中创建同一名称的两个版本，分别绑定到两个 Worker 并通过 Gateway 读取各自的值；候选版本绑定新版本并激活后，旧部署仍保留原版本引用。用例同时验证幂等重放、跨项目与未知版本返回 404、重名和与 `environment` 冲突返回 400、超过 Worker 绑定上限的凭据值返回 400，以及响应和拒绝信息不包含凭据明文。未完成发布的 409 响应提供已登记版本的 `Location`。另一项目在候选 Worker 准备期间实际发布同域路由，验证激活冲突的 409 响应可通过 `Location` 查询失败版本，容器与容量已经释放，已发布的项目路由继续响应。版本登记前的冲突省略查询地址。语法、初始化、就绪、容量与真实存储权限错误保留原始原因，确认失败执行停止后释放容量。重建控制器后查询原版本并访问原执行。真实终止 PostgreSQL 控制连接后，新发布被拒绝，已有 Worker 继续响应。
 
+## Worker 历史版本恢复验收
+
+恢复使用真实 PostgreSQL、Docker、workerd、管理 HTTP 接口与 Gateway 验证。
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+go test -race -count=1 -tags=integration -run TestWorkerDeploymentRestoreHTTP -v ./internal/workerpublish
+```
+
+用例发布带环境变量和项目凭据版本的历史版本 A，再发布并激活版本 B。恢复 A 后，用例核对公开响应恢复为 A，旧版本 B 容器被删除，项目只占用一个实例，历史查询的活动版本指向新版本，相同幂等键返回原版本且不增加执行记录。用例继续验证查看者返回 403，非项目成员返回 404，未认证返回 401，无效幂等键返回 400，活动版本和幂等键冲突返回 409。删除历史环境变量产物或项目凭据绑定后，恢复返回 422，当前活动版本继续提供响应且不创建新执行。升级前没有部署清单的版本在配置可重新生成时仍能恢复。共享客户端调用恢复接口并验证重试复用结果。
+
 通过管理 API 发布一个带 SQLite Durable Object 的 Worker，用 Gateway 分别写入和读取两个对象，验证对象隔离与事务回滚。通过 Docker 重启同一执行后，从 Docker 观测到的实际回环端点读取对象，验证对象标识和已提交值保持一致。
+
+`TestWorkerServiceBindingHTTP` 使用真实 PostgreSQL、Docker、workerd 与 Gateway 部署同项目目标 Worker 和调用方。调用方通过 `env.BACKEND.fetch()` 访问固定目标域名，验证路径、查询、方法、请求体和目标版本响应。目标 Worker 激活候选版本后，不重新部署调用方即可返回新版本。测试还验证跨项目目标返回 404、不可用目标返回 409、绑定名称冲突返回 400，以及公开部署元数据不暴露内网 Gateway 地址或令牌。
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+go test -race -count=1 -tags=integration -run '^TestWorkerServiceBindingHTTP$' -v ./internal/workerpublish
+go test -race -count=1 -tags=integration -run '^TestWorkerdServiceBindingForcesTargetHost$' -v ./internal/workers
+```
 
 使用当前 Docker 连接单独验证 Worker 运行配置。
 
 预检用例使用真实 workerd 验证模块成功、语法错误、初始化错误和缺失静态依赖。顶层输出超过 5 MiB 后，成功模块仍返回 ready，初始化错误保留对应阶段和末尾诊断。
+
+## Worker 多副本验收
+
+无状态 Worker 的副本扩缩容使用真实 PostgreSQL、Docker、workerd、管理 HTTP 接口与 Gateway 验证。
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+go test -race -count=1 -tags=integration -run TestWorkerReplicaScalingHTTP -v ./internal/workerpublish
+```
+
+用例把同一活动版本扩到两个真实 workerd 容器并确认 Gateway 向两个副本都分发请求。缩容时先让两个副本各持有流式请求，核对被移除副本的既有请求完成后容器才退出。容量不足返回 429，就绪检查失败返回 422，两种情况都保留原活动副本和路由并释放本次新增容量。多副本活动版本切换时，核对旧副本全部排空后删除，新版本只保留一个活动副本。部署与查询响应包含 `desired_replicas` 与 `replicas`，幂等重放返回原操作结果且不推进路由快照。
 
 ```sh
 export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
@@ -267,6 +300,16 @@ go test -race -count=1 -tags=integration -v ./internal/workers
 同一入口中的 `TestWorkerdPersistsDurableObjectSQLite` 通过 HTTP 调用名为 `alpha` 和 `beta` 的两个对象。两个对象使用相同的 SQL 表和键保存各自的值。测试停止第一个容器，用原数据卷启动新容器，然后确认两个对象的标识和各自的值都保持不变。
 
 `TestWorkerPreflightReportsRuntimePhase` 使用真实 workerd 分别载入可运行模块、语法错误模块和初始化报错模块，检查返回阶段为 `ready`、`load` 和 `initialize`。
+
+## Worker 中断恢复验收
+
+`TestWorkerDeploymentRecoveryAfterProcessTermination` 构建实际管理服务并启动真实 PostgreSQL、Docker、workerd 与 Gateway。用例在候选执行启动后终止管理进程，再用同一配置重启进程，覆盖候选接管、候选清理、已提交激活收尾和未提交激活重试。候选容器通过核对时，测试确认部署恢复为 `ready`，原操作进入成功终态，活动版本继续响应。候选容器缺失时，测试确认控制器清理执行、释放容量并把部署与操作记录为失败。已提交的激活在重启后完成旧容器排空与停止，尚未提交的激活在候选核对通过后完成切换。
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+go test -race -count=1 -tags=integration -run '^TestWorkerDeploymentRecoveryAfterProcessTermination$' -v ./internal/workerpublish
+```
 
 ## Worker 流式响应与断开验证
 
@@ -297,7 +340,7 @@ Node 测试验证不同调用目录的产物字节一致，配置外入口在写
 
 ## Browser Run 验证
 
-Docker Desktop 的网桥地址可能位于独立虚拟机内。在 WSL 运行数据库包的 Browser Run 测试时，可设置 `CLOUDLET_BROWSER_TEST_HOST=host.docker.internal`，让 Chromium 通过 Docker Desktop 的主机名访问本次启动的测试页面。
+Browser Run 测试使用容器可以访问的本机 IPv4 地址。Linux 默认选择 Docker 网桥地址，macOS 选择一个本机非回环 IPv4 地址。WSL 或具有多个网络接口的开发机可以通过 `CLOUDLET_BROWSER_TEST_HOST` 指定监听的本机 IPv4 地址。临时测试页只应在受信任的开发网络运行。测试同时检查公开页可达，管理网桥、宿主回环和 Docker 宿主别名不可达。
 
 在 Node.js 24 和本机 Linux Docker Engine 下执行：
 
@@ -407,3 +450,53 @@ go test -race -count=1 -tags=integration -run '^TestBrowserCookieAndDownloadIsol
 升级验收使用 `TestLegacyWorkerTakeoverPreservesDurableStorage`。该测试先在 Docker 默认网桥上运行真实 Worker 并写入 Durable Object，再启动新控制器。旧域名应返回 404，旧执行和容量预留应释放。用新幂等键重新发布同名 Worker 后，应只加入所属项目网桥，并能通过原域名读取升级前写入的值。
 
 在 PR 记录环境、执行步骤、HTTP 状态和可核对的结果。记录 Secret 版本标识即可。
+
+## 任务协作
+
+在已连接 Docker 的开发环境运行以下检查。完整集成流程也会执行这些测试。
+
+```sh
+go test -race -count=1 ./internal/workboard ./cmd/cloudlet ./internal/mcpserver
+go test -race -count=1 -tags=integration -run '^TestWork(board|Review|Run)' ./internal/controlplane
+```
+
+测试创建独立 PostgreSQL 数据库并执行迁移。通过实际管理服务验证并发编号、项目隔离、依赖环、检查项、评审送达、人工等待、标签、目标进度和归档。客户端测试编译 CLI 并连接真实 MCP 服务，跨两个账号核对同一任务的决策结果。
+
+TestWorkRunHandoff 使用真实的 45 秒租约，两个客户端竞争一项任务，两个调度器核对失联状态。检查接手次数、旧凭据、重复提交、人工答复和验收记录。TestWorkRunWakeCancel 检查到期恢复和取消执行。TestWorkRunEvidence 使用实际进程的退出码和输出摘要检查验收失败后的任务状态。
+
+## 本地 Codex 执行端
+
+用 `go test -race ./internal/agent ./pkg/client` 检查真实进程退出、摘要、超时、工作目录独占和连接地址。已登录 Codex 的本机可以运行下列测试，会调用真实模型。
+
+```sh
+go test -v -count=1 -tags=integration,codex -run '^TestCodexExecution$' ./internal/controlplane
+```
+
+测试创建独立的 Git 仓库与 PostgreSQL 项目。第一次执行请求用户选择版本文件名，检查答复前工作目录干净。提交答复后，第二个 CLI 进程接手任务。本地 cmp 核实文件内容与 git rev-parse HEAD 的完整输出一致。
+
+## 站点验收依据
+
+执行 `go test -race -count=1 -tags=integration -run '^TestWorkAcceptance$' ./internal/database`。使用两个真实静态站点、PostgreSQL、Gateway 和管理 API，验证切换其中一个版本只影响对应任务，HTTP 200 但内容不符时拒绝完成，正确版本通过后仍可以读取历史记录。
+
+## 工作台界面
+
+运行 `make web-check` 验证执行时间、工具事件分组和验收有效性，以及接口类型与前端构建。运行 `make test-e2e` 在桌面和手机尺寸下验证任务创建、检查项、分派与取消、收件箱答复、目标评审、知识来源、状态筛选、站点切换、证据过期及重新验收。浏览器使用实际管理 API、PostgreSQL 和 Gateway。
+
+## 定期复查
+
+TestWorkReviewPlan 在真实 PostgreSQL 和 HTTP 上并发调度、重新创建调度器、等待决策并完成一轮任务。核对未解决请求期间无重复任务、过期目标版本返回 409、到期轮次保持唯一以及暂停后的计划状态。工作台浏览器测试在桌面与手机验证负责人启用、查看来源任务和停用计划。
+
+## 任务资源
+
+```sh
+go test -race -count=1 -tags=integration -run '^TestTaskResourceCleanup$' ./internal/containerpublish
+go test -race -count=1 -tags=integration -run '^Test(TaskResourceLedger|WorkAcceptance|StaticSiteVersionCleanup)$' ./internal/database
+```
+
+用真实容器验证临时执行释放、借用、移交、保留、失联超时、后续执行与重复回收。通过 Chromium 验证归还浏览器会话后的资源释放，通过独立 PostgreSQL 验证数据库绑定的保留，通过真实站点归档验证版本保留与清理。
+
+## 纠正与对照评测
+
+运行 `go test -race -count=1 -tags=integration -run '^TestWorkEvaluation$' ./internal/database`。实际写入两个独立文件，上传归档后再由管理服务读取。检查跨项目访问、来源追溯、错误起始摘要、其他任务的输出、缺少预期文本、重复报告、取消、未计分状态和历史文件保留。执行端提示词与单页文件限制由 `go test -race ./internal/agent ./internal/siteartifact` 验证。
+
+真实模型调用按[现场演示](demo.md#检验一条纠正是否有用)执行。评测可以出现两组都通过、两组都失败或结果不同。判断平台是否正确的依据是下载文件的实际内容和各自的得分是否一致。

@@ -1,0 +1,98 @@
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  margin: 14px 0;
+  border-radius: 12px;
+  background: #fff7e7;
+  color: var(--amber);
+}
+.bar[data-ok='true'] {
+  background: #ebf8f3;
+  color: var(--green);
+}
+.bar button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  text-align: left;
+}
+.bar button span {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.bar small {
+  font-size: 12px;
+}
+.bar a,
+.evidence h3,
+.buttons,
+.receipt summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bar a {
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+  margin-left: auto;
+}
+.bar button:hover strong,
+.bar a:hover {
+  text-decoration: underline;
+}
+.evidence h3 {
+  font-size: 15px;
+  margin: 21px 0 10px;
+}
+.evidence p {
+  line-height: 1.7;
+  color: var(--subtle);
+  margin-bottom: 12px;
+}
+.evidence form :global(.ant-form-item) {
+  margin-bottom: 14px;
+}
+.receipt {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.receipt summary {
+  cursor: pointer;
+  justify-content: space-between;
+  list-style: none;
+}
+.receipt summary::before {
+  content: '+';
+  color: var(--subtle);
+}
+.receipt[open] summary::before {
+  content: '−';
+}
+.receipt time {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--subtle);
+}
+.receipt dl {
+  display: grid;
+  grid-template-columns: 75px minmax(0, 1fr);
+  gap: 12px;
+  margin: 18px 0 0;
+  font-size: 13px;
+}
+.receipt dt {
+  color: var(--subtle);
+}
+.receipt dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

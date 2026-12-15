@@ -66,8 +66,9 @@ export default { async fetch(request, env) {
 	projectID := uuid.MustParse(project.ID)
 	cfg := config.WorkerRuntime{
 		Directory: t.TempDir(), HostID: "worker-takeover-" + uuid.NewString(),
-		HostBudget:   config.ResourceBudget{CPUMillis: 1000, MemoryBytes: 256 << 20, Instances: 1},
-		ProjectQuota: config.ResourceBudget{CPUMillis: 1000, MemoryBytes: 256 << 20, Instances: 1},
+		HostBudget:            config.ResourceBudget{CPUMillis: 1000, MemoryBytes: 256 << 20, Instances: 1},
+		ProjectQuota:          config.ResourceBudget{CPUMillis: 1000, MemoryBytes: 256 << 20, Instances: 1},
+		ServiceGatewayAddress: freeServiceGatewayAddress(t),
 	}
 	runtime, err := containers.New(ctx, docker)
 	if err != nil {

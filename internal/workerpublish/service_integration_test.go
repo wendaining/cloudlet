@@ -147,7 +147,7 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 	defer cancel()
 	store, docker := openWorkerIntegrationRuntime(t, ctx)
 	// Keep a host slot for the second project in the Durable Object isolation case.
-	configuration := config.WorkerRuntime{Directory: t.TempDir(), HostID: "publication-" + uuid.NewString(), HostBudget: config.ResourceBudget{CPUMillis: 15000, MemoryBytes: 6 << 30, Instances: 15}, ProjectQuota: config.ResourceBudget{CPUMillis: 3000, MemoryBytes: 1 << 30, Instances: 3}}
+	configuration := config.WorkerRuntime{Directory: t.TempDir(), HostID: "publication-" + uuid.NewString(), HostBudget: config.ResourceBudget{CPUMillis: 15000, MemoryBytes: 6 << 30, Instances: 15}, ProjectQuota: config.ResourceBudget{CPUMillis: 3000, MemoryBytes: 1 << 30, Instances: 3}, ServiceGatewayAddress: freeServiceGatewayAddress(t)}
 	secretKey := make([]byte, 32)
 	newFront := func() *gateway.Handler {
 		front, err := gateway.NewHandler(config.Config{APIAddress: "127.0.0.1:0", GatewayAddress: "127.0.0.1:0"}, slog.Default())
@@ -295,6 +295,9 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 	request(owner, http.MethodPost, path, "", valid, http.StatusBadRequest)
 	request(owner, http.MethodPost, path, "unknown-fields", map[string]any{"module": module, "compatibility_date": "2026-10-12", "hostname": "worker.localhost", "bindings": []string{"secret"}}, http.StatusBadRequest)
 	initial := decode(request(owner, http.MethodPost, path, "first-publication", valid, http.StatusCreated))
+	request(viewer, http.MethodPost, metadataPath(project.ID, initial.Id)+"/stop", "", nil, http.StatusForbidden)
+	request(outsider, http.MethodPost, metadataPath(project.ID, initial.Id)+"/stop", "", nil, http.StatusNotFound)
+	request(owner, http.MethodPost, metadataPath(project.ID, uuid.New())+"/stop", "", nil, http.StatusNotFound)
 	if initial.State != "active" || initial.OperationOutcome != "succeeded" || initial.RuntimeVersion != workers.RuntimeVersion || initial.ArtifactDigest != fmt.Sprintf("%x", sha256.Sum256([]byte(module))) || initial.ContainerId == "" {
 		t.Fatalf("publication result: %+v", initial)
 	}
@@ -721,6 +724,27 @@ export default {
 			namespace.ProjectID != ownership.ProjectID || namespace.WorkerID != ownership.WorkerID || namespace.ClassName != "ObjectStore" || namespace.ID == uuid.Nil {
 			t.Fatalf("Durable Object registration: %+v %+v", ownership, namespace)
 		}
+		// The status API must return the identity persisted by the real
+		// deployment, which follows the documented derivation for every version.
+		namespacePath := "/api/v1/projects/" + otherProject.ID + "/workers/objects/durable-object-namespaces"
+		var listed apigen.WorkerDurableObjectNamespaceList
+		if err := json.Unmarshal(request(outsider, http.MethodGet, namespacePath, "", nil, http.StatusOK), &listed); err != nil {
+			t.Fatal(err)
+		}
+		expectedNamespaceID := uuid.NewSHA1(uuid.MustParse(otherProject.ID), []byte("cloudlet/durable-object/objects/ObjectStore"))
+		if len(listed.Namespaces) != 1 {
+			t.Fatalf("namespace status list: %+v", listed.Namespaces)
+		}
+		listedNamespace := listed.Namespaces[0]
+		if listedNamespace.Id != expectedNamespaceID || listedNamespace.Id != namespace.ID || listedNamespace.ClassName != "ObjectStore" {
+			t.Fatalf("namespace identity = %s, stored %s, expected %s", listedNamespace.Id, namespace.ID, expectedNamespaceID)
+		}
+		if listedNamespace.MigrationStatus != apigen.WorkerDurableObjectNamespaceMigrationStatus("active") ||
+			listedNamespace.OwnerExecutionId == nil || *listedNamespace.OwnerExecutionId != published.ExecutionId ||
+			listedNamespace.OwnerDeploymentId == nil || *listedNamespace.OwnerDeploymentId != published.Id {
+			t.Fatalf("namespace owner status: %+v", listedNamespace)
+		}
+		request(owner, http.MethodGet, namespacePath, "", nil, http.StatusNotFound)
 		// Exercise the storage guard directly. The first-publication API rejects
 		// another deployment before it reaches the storage claim.
 		competingOperation, _, err := operationStore.Register(ctx, operations.Registration{
@@ -752,6 +776,11 @@ export default {
 		}
 		if ownership.OwnerExecutionID == nil || *ownership.OwnerExecutionID != published.ExecutionId {
 			t.Fatalf("competing claim changed the storage owner: %+v", ownership)
+		}
+		// Retire the simulated competing deployment so later publications are not
+		// blocked by its pending state.
+		if err := store.DB.Model(&database.WorkerDeployment{}).Where("id = ?", competingDeployment.ID).Update("state", "failed").Error; err != nil {
+			t.Fatal(err)
 		}
 		worker, err := docker.ContainerInspect(ctx, published.ContainerId, client.ContainerInspectOptions{})
 		if err != nil {
@@ -818,6 +847,40 @@ export default {
 		}
 		beta := call(public.URL, http.MethodPut, "beta", "second")
 		assertValue(call(public.URL, http.MethodPatch, "alpha", "rolled back"), alpha.ID, "first")
+		// A staged candidate that drops an existing namespace must be rejected
+		// before it can take the storage owner away from the serving version.
+		incompatible := input
+		incompatible.Stage = true
+		incompatible.DurableObjects = []workerpublish.DurableObjectBinding{{ClassName: "OtherStore", Bindings: []string{"STORE"}}}
+		rejected := decode(request(outsider, http.MethodPost, path, "dropped-class", incompatible, http.StatusUnprocessableEntity))
+		if rejected.State != "failed" || rejected.OperationOutcome != "failed" ||
+			!strings.Contains(rejected.Failure, "ObjectStore") || !strings.Contains(rejected.Failure, "missing") {
+			t.Fatalf("incompatible Durable Object declaration was not rejected: %+v", rejected)
+		}
+		var failedDeployment database.WorkerDeployment
+		if err := store.DB.Where("id = ?", rejected.Id).Take(&failedDeployment).Error; err != nil {
+			t.Fatal(err)
+		}
+		var servingWorker database.Worker
+		if err := store.DB.Where("id = ?", published.WorkerId).Take(&servingWorker).Error; err != nil {
+			t.Fatal(err)
+		}
+		var servingExecution database.WorkerExecution
+		if err := store.DB.Where("id = ?", published.ExecutionId).Take(&servingExecution).Error; err != nil {
+			t.Fatal(err)
+		}
+		if failedDeployment.State != "failed" || servingWorker.ActiveDeploymentID == nil || *servingWorker.ActiveDeploymentID != published.Id ||
+			servingExecution.State != "running" {
+			t.Fatalf("rejected migration changed the serving version: %+v %+v %+v", failedDeployment, servingWorker, servingExecution)
+		}
+		if err := store.DB.Where("worker_id = ?", published.WorkerId).Take(&ownership).Error; err != nil {
+			t.Fatal(err)
+		}
+		if ownership.OwnerExecutionID == nil || *ownership.OwnerExecutionID != published.ExecutionId {
+			t.Fatalf("rejected migration changed the storage owner: %+v", ownership)
+		}
+		assertValue(call(public.URL, http.MethodGet, "alpha", ""), alpha.ID, "first")
+		assertValue(call(public.URL, http.MethodGet, "beta", ""), beta.ID, "second")
 		if _, err := docker.ContainerRestart(ctx, published.ContainerId, client.ContainerRestartOptions{}); err != nil {
 			t.Fatal(err)
 		}
@@ -844,6 +907,7 @@ export default {
 		assertValue(call(endpoint, http.MethodGet, "alpha", ""), alpha.ID, "first")
 		assertValue(call(endpoint, http.MethodGet, "beta", ""), beta.ID, "second")
 		t.Logf("Durable Object namespace %s preserved separate SQLite values and rejected rolled-back writes after restarting container %s", namespace.ID, published.ContainerId)
+		t.Logf("incompatible declaration rejected with %q while deployment %s kept the storage owner", rejected.Failure, published.Id)
 	})
 	t.Run("activate ready version without interrupting requests", func(t *testing.T) {
 		activationProject, err := store.CreateProject(ctx, outsiderUser.ID, "Worker activation")
@@ -1519,7 +1583,16 @@ export default {
 			}
 			call(viewerMCP, "get_operation", input, true)
 		}
-		t.Logf("MCP published Worker %s, deployed at %s, same terminal operation %s in the management API", published.WorkerID, hostname, published.OperationID)
+		input := map[string]any{"project_id": otherProject.ID, "deployment_id": published.DeploymentID.String()}
+		call(anonymousMCP, "stop_worker_deployment", input, true)
+		call(viewerMCP, "stop_worker_deployment", input, true)
+		var stop, stopReplay apigen.Operation
+		decode(call(ownerMCP, "stop_worker_deployment", input, false), &stop)
+		decode(call(ownerMCP, "stop_worker_deployment", input, false), &stopReplay)
+		if stop.Action != "worker.stop" || stop.Outcome != "succeeded" || stop.Id != stopReplay.Id {
+			t.Fatalf("unexpected stop via MCP: %+v %+v", stop, stopReplay)
+		}
+		t.Logf("MCP published Worker %s at %s and stopped it with operation %s", published.WorkerID, hostname, stop.Id)
 	})
 	if err := os.Chmod(configuration.Directory, 0o500); err != nil {
 		t.Fatal(err)
@@ -1548,6 +1621,35 @@ export default {
 	metadata = decode(request(owner, http.MethodGet, metadataPath(project.ID, initial.Id), "", nil, http.StatusOK))
 	if metadata.ContainerId != initial.ContainerId || metadata.OperationOutcome != "succeeded" {
 		t.Fatalf("restart lost deployment: %+v", metadata)
+	}
+	reconnected, err := sharedclient.New(api.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reconnected.Login(ctx, "worker-viewer@cloudlet.local", password); err != nil {
+		t.Fatal(err)
+	}
+	view, err := reconnected.GetProjectResources(ctx, project.ID)
+	if err != nil || view.ProjectId.String() != project.ID || view.ObservedAt.IsZero() {
+		t.Fatalf("project state after restart: %v %v", view.ProjectId, err)
+	}
+	var restored bool
+	for _, item := range view.Workers {
+		if item.Id != initial.WorkerId {
+			continue
+		}
+		restored = true
+		if item.ActiveDeploymentId == nil || *item.ActiveDeploymentId != initial.Id || item.DesiredState != "active" ||
+			item.DesiredReplicas != 1 || item.RunningReplicas != 1 || item.ActualState != "running" || len(item.Replicas) != 1 ||
+			item.Replicas[0].ExecutionId != initial.ExecutionId || item.Replicas[0].ActualState != "running" {
+			t.Fatalf("different Worker resource after restart: %+v", item)
+		}
+	}
+	if !restored {
+		t.Fatal("original Worker missing from restored project")
+	}
+	if _, err := reconnected.GetProjectResources(ctx, otherProject.ID); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("resource query outside the project: %v", err)
 	}
 	t.Run("record a real Worker execution exit", func(t *testing.T) {
 		path := metadataPath(project.ID, thirdDeployment.Id)

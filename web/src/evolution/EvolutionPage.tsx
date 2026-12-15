@@ -1,370 +1,231 @@
-import { useState } from 'react';
-import {
-  Alert,
-  Button,
-  Card,
-  Empty,
-  Form,
-  Input,
-  Modal,
-  Result,
-  Select,
-  Space,
-  Tag,
-  Typography,
-} from 'antd';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Fragment, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { project, projectMembers, session } from '../client';
+import { Button, Popconfirm, Select } from 'antd';
+import {
+  BookOpen,
+  GitFork,
+  ListTree,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
+import { useSearchParams } from 'react-router';
+import { useWorkspace } from '../work/hooks';
+import { date } from '../work/labels';
+import { EmptyState, Hint, Loading } from '../work/Shared';
 import {
   cleanupEvolutionCheckouts,
-  createEvolutionRun,
   getEvolutionRun,
   listEvolutionRuns,
   type EvolutionRunSummary,
 } from './evolution.client';
+import { CreateAnalysis, Guide } from './EvolutionSection';
 import {
-  buildAgentPrompt,
-  parseVerifyCommand,
+  buildDualTrackModel,
   runStatusLabel,
   sourceLabel,
-  validateEvolutionRepoURL,
-  validateEvolutionTitle,
 } from './evolution.rules';
 import { DualTrackGraph } from './DualTrackGraph';
-import styles from './evolution.module.css';
+import s from './evolution.module.css';
 
-type CreateFormValues = {
-  title: string;
-  repo_url: string;
-  feature_query?: string;
-  verify_command?: string;
-};
-
-export function EvolutionPage() {
-  const { projectID } = useParams<{ projectID: string }>();
+function RunMeta({ run }: { run: EvolutionRunSummary }) {
+  const { session, project, canWrite } = useWorkspace();
   const cache = useQueryClient();
-  const [form] = Form.useForm<CreateFormValues>();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [selectedRunID, setSelectedRunID] = useState<string | null>(null);
-  const queryRunID = searchParams.get('run');
-  const [createOpen, setCreateOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-
-  const account = useQuery({ queryKey: ['session'], queryFn: session });
-  const accountID = account.data?.user.id;
-
-  const projectQuery = useQuery({
-    queryKey: ['project', projectID],
-    queryFn: () => {
-      if (!projectID) throw new Error('项目标识缺失');
-      return project(projectID);
-    },
-    enabled: Boolean(projectID),
+  const cleanup = useMutation({
+    mutationFn: () => cleanupEvolutionCheckouts(project.id, run.id),
+    onSuccess: () =>
+      cache.invalidateQueries({
+        queryKey: ['evolution', session.user.id, project.id],
+      }),
   });
-
-  const membersQuery = useQuery({
-    queryKey: ['project-members', accountID, projectID],
-    queryFn: () => {
-      if (!projectID) throw new Error('项目标识缺失');
-      return projectMembers(projectID);
-    },
-    enabled: Boolean(accountID && projectID),
-  });
-
-  const runsQuery = useQuery({
-    queryKey: ['evolution-runs', accountID, projectID],
-    queryFn: () => {
-      if (!projectID) throw new Error('项目标识缺失');
-      return listEvolutionRuns(projectID);
-    },
-    enabled: Boolean(accountID && projectID && projectQuery.data),
-  });
-
-  const runs = runsQuery.data ?? [];
-  const validQueryRunID =
-    queryRunID && (runs.length === 0 || runs.some((r) => r.id === queryRunID))
-      ? queryRunID
-      : null;
-  const effectiveRunID =
-    selectedRunID ?? validQueryRunID ?? runs[0]?.id ?? null;
-
-  const detailQuery = useQuery({
-    queryKey: ['evolution-run-detail', accountID, projectID, effectiveRunID],
-    queryFn: () => {
-      if (!projectID || !effectiveRunID) throw new Error('演化任务标识缺失');
-      return getEvolutionRun(projectID, effectiveRunID);
-    },
-    enabled: Boolean(accountID && projectID && effectiveRunID),
-  });
-
-  const createMutation = useMutation({
-    mutationFn: async (values: CreateFormValues) => {
-      if (!projectID) throw new Error('项目标识缺失');
-      return createEvolutionRun(projectID, {
-        title: values.title.trim(),
-        repo_url: values.repo_url.trim(),
-        feature_query: values.feature_query?.trim() || undefined,
-        default_verify_command: parseVerifyCommand(values.verify_command ?? ''),
-        source: 'web',
-      });
-    },
-    onSuccess: async (created: EvolutionRunSummary) => {
-      setSelectedRunID(created.id);
-      setSearchParams({ run: created.id }, { replace: true });
-      setCreateOpen(false);
-      form.resetFields();
-      await cache.invalidateQueries({
-        queryKey: ['evolution-runs', accountID, projectID],
-      });
-    },
-  });
-
-  const cleanupMutation = useMutation({
-    mutationFn: async (runID: string) => {
-      if (!projectID) throw new Error('项目标识缺失');
-      return cleanupEvolutionCheckouts(projectID, runID);
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        cache.invalidateQueries({
-          queryKey: ['evolution-runs', accountID, projectID],
-        }),
-        cache.invalidateQueries({
-          queryKey: [
-            'evolution-run-detail',
-            accountID,
-            projectID,
-            effectiveRunID,
-          ],
-        }),
-      ]);
-    },
-  });
-
-  if (!projectID) return <Result status="404" title="页面不存在" />;
-  if (projectQuery.isPending) {
-    return (
-      <main className={styles.page}>
-        <Card loading />
-      </main>
-    );
-  }
-  if (!projectQuery.data) {
-    return (
-      <main className={styles.page}>
-        <Result
-          status="404"
-          title="项目不存在或没有访问权限"
-          extra={<Link to="/projects">返回项目列表</Link>}
-        />
-      </main>
-    );
-  }
-
-  const myRole = membersQuery.data?.find((m) => m.user_id === accountID)?.role;
-  const canWrite = myRole === 'owner' || myRole === 'developer';
-  const currentRun = detailQuery.data?.run;
-  const promptText = buildAgentPrompt({
-    projectID,
-    runID: currentRun?.id,
-    repoURL: currentRun?.repo_url,
-    featureQuery: currentRun?.feature_query,
-  });
-
-  const copyPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(promptText);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
-
+  const count = run.active_checkout_count;
   return (
-    <main className={styles.page}>
-      <div className={styles.toolbar}>
-        <div className={styles.toolbarLeft}>
-          <Typography.Title level={4} style={{ margin: 0 }}>
-            功能演化
-          </Typography.Title>
-          <Select
-            aria-label="选择演化任务"
-            data-testid="evolution-run-select"
-            style={{ minWidth: 300 }}
-            placeholder="选择演化任务"
-            value={effectiveRunID ?? undefined}
-            onChange={(val) => {
-              setSelectedRunID(val);
-              setSearchParams({ run: val }, { replace: true });
-            }}
-            options={runs.map((r) => ({
-              value: r.id,
-              label: `${r.title} (${sourceLabel(r.source)} · ${r.stage_count}/${r.commit_count})`,
-            }))}
-          />
-        </div>
-        <Space wrap size={6}>
-          {canWrite ? (
-            <Button type="primary" onClick={() => setCreateOpen(true)}>
-              新建任务
-            </Button>
-          ) : null}
-          {canWrite && currentRun ? (
-            <Button
-              loading={cleanupMutation.isPending}
-              onClick={() => cleanupMutation.mutate(currentRun.id)}
+    <header className={s.meta} data-testid="evolution-run-meta">
+      <h2>{run.title}</h2>
+      <div className={s.byline}>
+        <span className={s.status} data-status={run.status}>
+          {runStatusLabel(run.status)}
+        </span>
+        <span>{sourceLabel(run.source)} 创建</span>
+        <span>
+          更新于 <time dateTime={run.updated_at}>{date(run.updated_at)}</time>
+        </span>
+        <span className={s.repo} title={run.repo_url}>
+          <GitFork size={14} />
+          {run.repo_url}
+        </span>
+      </div>
+      {(run.summary || run.feature_query) && (
+        <p className={s.summary}>{run.summary || run.feature_query}</p>
+      )}
+      {run.summary && run.feature_query && (
+        <details className={s.brief}>
+          <summary>原始要求</summary>
+          <p>{run.feature_query}</p>
+        </details>
+      )}
+      {(count > 0 ||
+        cleanup.isPending ||
+        cleanup.isSuccess ||
+        cleanup.error) && (
+        <div className={s.storage}>
+          {count > 0 && <span>保留了 {count} 个临时工作区</span>}
+          {canWrite && count > 0 && (
+            <Popconfirm
+              title="清理该分析的临时工作区？"
+              description="演化图和验证记录会保留。"
+              okText="确认清理"
+              cancelText="取消"
+              onConfirm={() => cleanup.mutate()}
             >
-              清理检出 ({currentRun.active_checkout_count})
-            </Button>
-          ) : null}
+              <Button
+                type="text"
+                icon={<Trash2 size={14} />}
+                size="small"
+                loading={cleanup.isPending}
+              >
+                清理工作区
+              </Button>
+            </Popconfirm>
+          )}
+          {cleanup.isSuccess && count === 0 && (
+            <span role="status">已清理 {cleanup.data} 个临时工作区</span>
+          )}
+          <Hint error={cleanup.error} />
+        </div>
+      )}
+    </header>
+  );
+}
+
+export default function EvolutionPage() {
+  const { session, project, canWrite } = useWorkspace();
+  const [params, setParams] = useSearchParams();
+  const cache = useQueryClient();
+  const key = ['evolution', session.user.id, project.id];
+  const [creating, setCreating] = useState(false);
+  const [guide, setGuide] = useState<{ run?: EvolutionRunSummary }>();
+  const runs = useQuery({
+    queryKey: [...key, 'runs'],
+    queryFn: () => listEvolutionRuns(project.id),
+    refetchInterval: 10000,
+  });
+  const runID = params.get('run') ?? runs.data?.[0]?.id;
+  const detail = useQuery({
+    queryKey: [...key, 'detail', runID],
+    queryFn: async () => {
+      if (!runID) throw new Error('缺少分析编号');
+      const record = await getEvolutionRun(project.id, runID);
+      return { record, model: buildDualTrackModel(record) };
+    },
+    enabled: !!runID,
+    refetchInterval: (query) =>
+      query.state.error
+        ? false
+        : query.state.data?.record.run.status === 'in_progress'
+          ? 4000
+          : 12000,
+  });
+  const run = detail.data?.record.run;
+  const open = (id: string) => setParams({ run: id });
+  const onCreated = (created: EvolutionRunSummary) => {
+    setCreating(false);
+    open(created.id);
+    setGuide({ run: created });
+    void cache.invalidateQueries({ queryKey: [...key, 'runs'] });
+  };
+  const refresh = () => void cache.invalidateQueries({ queryKey: key });
+  return (
+    <main className={s.page}>
+      <div className={s.bar}>
+        <Select
+          aria-label="选择分析记录"
+          data-testid="evolution-run-select"
+          className={s.picker}
+          prefix={<ListTree size={16} />}
+          showSearch={{ optionFilterProp: 'label' }}
+          loading={runs.isPending}
+          disabled={!runs.data?.length}
+          placeholder="选择分析记录"
+          value={runs.data?.some((r) => r.id === runID) ? runID : undefined}
+          onChange={open}
+          options={runs.data?.map((r) => ({
+            label: r.title,
+            value: r.id,
+            run: r,
+          }))}
+          optionRender={({ data: { run: r } }) => (
+            <div className={s.option}>
+              <strong>{r.title}</strong>
+              <small>
+                {sourceLabel(r.source)} · {r.stage_count} 个阶段 ·{' '}
+                {r.commit_count} 次提交 · {date(r.created_at)}
+              </small>
+            </div>
+          )}
+        />
+        <Button
+          aria-label="刷新分析"
+          title="刷新分析"
+          icon={<RefreshCw size={15} />}
+          onClick={refresh}
+          loading={runs.isPending}
+        />
+        <div className={s.actions}>
           <Button
-            onClick={() => {
-              setCopied(false);
-              setGuideOpen(true);
-            }}
+            icon={<BookOpen size={15} />}
+            onClick={() => setGuide({ run })}
           >
             MCP 指引
           </Button>
-          <Button onClick={() => void runsQuery.refetch()}>刷新</Button>
-          <Link to={`/projects/${projectID}`}>返回项目</Link>
-        </Space>
-      </div>
-
-      {runsQuery.error ? (
-        <Alert
-          type="error"
-          title={runsQuery.error.message}
-          style={{ marginBottom: 12 }}
-        />
-      ) : null}
-
-      {cleanupMutation.isSuccess ? (
-        <Alert
-          type="success"
-          role="status"
-          style={{ marginBottom: 12 }}
-          title={`已清理 ${cleanupMutation.data.cleaned_count} 个临时检出工作区`}
-        />
-      ) : null}
-
-      {currentRun ? (
-        <div className={styles.runMetaBar} data-testid="evolution-run-meta">
-          <Tag color={currentRun.source === 'mcp' ? 'geekblue' : 'default'}>
-            {sourceLabel(currentRun.source)}
-          </Tag>
-          <Tag color={currentRun.status === 'ready' ? 'success' : 'processing'}>
-            {runStatusLabel(currentRun.status)}
-          </Tag>
-          <Typography.Text code>{currentRun.repo_url}</Typography.Text>
-          {currentRun.summary ? (
-            <Typography.Text type="secondary">
-              {currentRun.summary}
-            </Typography.Text>
-          ) : null}
+          {canWrite && (
+            <Button
+              type="primary"
+              icon={<Plus size={16} />}
+              onClick={() => setCreating(true)}
+            >
+              新建分析
+            </Button>
+          )}
         </div>
-      ) : null}
-
-      {detailQuery.data ? (
-        <DualTrackGraph detail={detailQuery.data} />
+      </div>
+      <Hint error={runs.error} />
+      {runID ? (
+        <>
+          <Hint error={detail.error} />
+          {detail.isPending ? (
+            <Loading />
+          ) : detail.data && run ? (
+            <Fragment key={run.id}>
+              <RunMeta run={run} />
+              <DualTrackGraph
+                detail={detail.data.record}
+                model={detail.data.model}
+              />
+            </Fragment>
+          ) : (
+            <Button onClick={() => setParams({})}>返回最新记录</Button>
+          )}
+        </>
+      ) : runs.isPending ? (
+        <Loading />
       ) : (
-        <Card size="small">
-          <Empty description="暂无演化记录，可通过「新建任务」或本地 Agent 直连 /mcp 创建。" />
-        </Card>
+        !runs.error && (
+          <EmptyState
+            icon={<GitFork size={24} />}
+            title="这里还没有分析记录"
+            body={
+              canWrite
+                ? '新建分析或通过 MCP 接入项目，沿着 Git 提交查看一项功能是如何演进的。'
+                : '项目成员保存分析后，你可以在这里查看各阶段的提交和验证记录。'
+            }
+          />
+        )
       )}
-
-      <Modal
-        title="Agent / MCP 协同指引"
-        open={guideOpen}
-        onCancel={() => setGuideOpen(false)}
-        footer={[
-          <Button key="copy" type="primary" onClick={() => void copyPrompt()}>
-            {copied ? '已复制提示词' : '复制提示词'}
-          </Button>,
-          <Button key="close" onClick={() => setGuideOpen(false)}>
-            关闭
-          </Button>,
-        ]}
-      >
-        <Space orientation="vertical" style={{ width: '100%' }}>
-          <Typography.Paragraph style={{ marginBottom: 4 }}>
-            本地 Agent 连接 Cloudlet{' '}
-            <Typography.Text code>/mcp</Typography.Text> 后可直接调用{' '}
-            <Typography.Text code>create_evolution_run</Typography.Text>{' '}
-            写入结果，无需预先在前端建任务。
-          </Typography.Paragraph>
-          <pre className={styles.promptPre}>{promptText}</pre>
-          {copied ? (
-            <Alert type="success" title="已复制到剪贴板" role="status" />
-          ) : null}
-        </Space>
-      </Modal>
-
-      <Modal
-        title="新建功能演化任务"
-        open={createOpen}
-        onCancel={() => {
-          createMutation.reset();
-          setCreateOpen(false);
-        }}
-        onOk={() => form.submit()}
-        okText="创建并克隆镜像"
-        cancelText="取消"
-        confirmLoading={createMutation.isPending}
-      >
-        <Form<CreateFormValues>
-          form={form}
-          layout="vertical"
-          onFinish={(values) => createMutation.mutate(values)}
-        >
-          <Form.Item
-            name="title"
-            label="任务标题"
-            rules={[
-              {
-                validator: (_, val: string) => {
-                  const msg = validateEvolutionTitle(val ?? '');
-                  return msg
-                    ? Promise.reject(new Error(msg))
-                    : Promise.resolve();
-                },
-              },
-            ]}
-          >
-            <Input placeholder="例如：Gateway 路径前缀路由演化" />
-          </Form.Item>
-          <Form.Item
-            name="repo_url"
-            label="Git 仓库地址"
-            rules={[
-              {
-                validator: (_, val: string) => {
-                  const msg = validateEvolutionRepoURL(val ?? '');
-                  return msg
-                    ? Promise.reject(new Error(msg))
-                    : Promise.resolve();
-                },
-              },
-            ]}
-          >
-            <Input placeholder="https://github.com/wendaining/cloudlet.git" />
-          </Form.Item>
-          <Form.Item name="feature_query" label="目标功能主题（可选）">
-            <Input placeholder="例如：path_prefix routing" />
-          </Form.Item>
-          <Form.Item name="verify_command" label="默认隔离验证命令（可选）">
-            <Input placeholder="例如：go test ./internal/gateway" />
-          </Form.Item>
-          {createMutation.error ? (
-            <Alert
-              type="error"
-              role="alert"
-              title={createMutation.error.message}
-            />
-          ) : null}
-        </Form>
-      </Modal>
+      {creating && canWrite && (
+        <CreateAnalysis close={() => setCreating(false)} saved={onCreated} />
+      )}
+      {guide && <Guide run={guide.run} close={() => setGuide(undefined)} />}
     </main>
   );
 }

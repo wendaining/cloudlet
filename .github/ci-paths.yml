@@ -43,6 +43,11 @@ tooling:
   - '!**/*.md'
 
 database:
+  - 'internal/agent/**'
+  - 'internal/workboard/**'
+  - 'internal/mcpserver/**'
+  - 'pkg/client/**'
+  - 'cmd/cloudlet/**'
   - 'internal/database/**'
   - 'internal/evolution/**'
   - 'internal/browser/**'

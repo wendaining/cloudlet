@@ -19,7 +19,7 @@ type evolutionRunInput struct {
 type createEvolutionRunInput struct {
 	ProjectID            string   `json:"project_id" jsonschema:"ID of the project where the caller is an owner or developer"`
 	Title                string   `json:"title" jsonschema:"Short title for the feature evolution analysis"`
-	RepoURL              string   `json:"repo_url" jsonschema:"HTTPS or loopback HTTP Git repository URL"`
+	RepoURL              string   `json:"repo_url" jsonschema:"Approved HTTPS repository, or loopback HTTP in development"`
 	FeatureQuery         string   `json:"feature_query,omitempty" jsonschema:"Target feature or topic to trace"`
 	DefaultVerifyCommand []string `json:"default_verify_command,omitempty" jsonschema:"Optional default verification command argv"`
 }
@@ -358,11 +358,11 @@ func registerEvolutionTools(server *mcp.Server, endpoint string) {
 			return nil, empty, err
 		}
 		req := apigen.EvolutionActionRequest{Action: "history", Query: optStr(input.Query), PathFilter: optStr(input.PathFilter)}
-		if input.MaxCount > 0 {
+		if input.MaxCount != 0 {
 			req.MaxCount = &input.MaxCount
 		}
 		res, err := api.RunEvolutionAction(ctx, projectUUID.String(), runUUID, req)
-		if err != nil || res.History == nil {
+		if err != nil {
 			return nil, empty, err
 		}
 		out := make([]evolutionHistoryEntryOutput, 0, len(*res.History))
@@ -384,7 +384,7 @@ func registerEvolutionTools(server *mcp.Server, endpoint string) {
 			return nil, evolutionCheckoutOutput{}, err
 		}
 		res, err := api.RunEvolutionAction(ctx, projectUUID.String(), runUUID, apigen.EvolutionActionRequest{Action: "checkout", CommitRef: &input.CommitRef})
-		if err != nil || res.Checkout == nil {
+		if err != nil {
 			return nil, evolutionCheckoutOutput{}, err
 		}
 		return nil, mapEvolutionCheckout(*res.Checkout), nil
@@ -400,7 +400,7 @@ func registerEvolutionTools(server *mcp.Server, endpoint string) {
 		res, err := api.RunEvolutionAction(ctx, projectUUID.String(), runUUID, apigen.EvolutionActionRequest{
 			Action: "inspect", CommitRef: &input.CommitRef, Path: optStr(input.Path), BaseRef: optStr(input.BaseRef),
 		})
-		if err != nil || res.Inspect == nil {
+		if err != nil {
 			return nil, evolutionInspectOutput{}, err
 		}
 		ir := res.Inspect
@@ -421,7 +421,7 @@ func registerEvolutionTools(server *mcp.Server, endpoint string) {
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name: "verify_evolution_commit", Description: "Run a verification command inside an isolated historical commit worktree and record real exit code and output.",
+		Name: "verify_evolution_commit", Description: "Verify a read-only historical checkout in an offline container. Supported tools: node, npm, npx, yarn, go, make, git, python3, cargo. Return the exit status and bounded output.",
 	}, func(ctx context.Context, request *mcp.CallToolRequest, input verifyEvolutionCommitInput) (*mcp.CallToolResult, evolutionVerificationOutput, error) {
 		api, projectUUID, runUUID, err := parseEvolutionIDs(endpoint, request, input.ProjectID, input.RunID)
 		if err != nil {
@@ -432,11 +432,11 @@ func registerEvolutionTools(server *mcp.Server, endpoint string) {
 			cmd := input.Command
 			req.Command = &cmd
 		}
-		if input.TimeoutSeconds > 0 {
+		if input.TimeoutSeconds != 0 {
 			req.TimeoutSeconds = &input.TimeoutSeconds
 		}
 		res, err := api.RunEvolutionAction(ctx, projectUUID.String(), runUUID, req)
-		if err != nil || res.Verification == nil {
+		if err != nil {
 			return nil, evolutionVerificationOutput{}, err
 		}
 		return nil, mapEvolutionVerification(*res.Verification), nil
@@ -481,7 +481,7 @@ func registerEvolutionTools(server *mcp.Server, endpoint string) {
 			return nil, empty, err
 		}
 		res, err := api.RunEvolutionAction(ctx, projectUUID.String(), runUUID, apigen.EvolutionActionRequest{Action: "cleanup"})
-		if err != nil || res.CleanedCount == nil {
+		if err != nil {
 			return nil, empty, err
 		}
 		empty.RunID = runUUID.String()

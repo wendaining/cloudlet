@@ -151,7 +151,7 @@ func serveS3TestApp(t *testing.T, ctx context.Context, image string, options ...
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "s3app")
 	build := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", binary, "./testdata/s3app")
-	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build application fixture: %v: %s", err, output)
 	}
