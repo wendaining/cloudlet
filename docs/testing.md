@@ -353,6 +353,8 @@ npm --prefix runtimes/browser run test:integration
 
 集成测试自行构建镜像，启动非 root Chromium 容器，并使用测试进程提供的真实 HTTP 页面验证导航地址和标题。测试解码截图并检查 1280 × 720 的尺寸与页面像素，也覆盖无效凭据、没有可截图页面和超出 2 MiB 上限的结果。测试让 Chromium 等待未响应的页面或字体，分别验证导航和截图返回 504 并退出，并检查收到 SIGTERM 后正常退出。期限用例验证 RFC 3339 时间边界、纳秒格式下容器自行退出以及 Chromium 启动失败时保留实际错误。容器通过 `host-gateway` 访问测试页面，内部接口只发布至主机回环地址。Docker 主机需支持 Chromium sandbox 使用的用户命名空间。
 
+运行 `go test -race -count=1 -tags=integration -run '^TestBrowserSessionCleanupHTTP$' -v ./internal/database` 核对管理 API 的会话回收。测试先打开页面，再在测试容器内终止 Chromium 主进程。Playwright 断开连接后运行时以退出码 1 终止，Docker 自动移除容器。会话到期前，目标仍为 `ready`，实际状态为 `failed`，再次导航返回 HTTP 409。关闭会话后核对项目和宿主机配额均已释放。
+
 ## 容器执行适配器验收
 
 使用真实 Docker 启动 configs/images.json 中的固定镜像，读取适配器观测到的回环端口并请求预期响应。network 模式通过 `EnsureNetwork` 创建项目网络，核对容器没有发布主机端口，读取容器在该网络中的实际地址与稳定别名，并从同一网络的客户端容器通过 IP 与 DNS 名称分别发起真实 HTTP 请求。Docker Desktop 与 WSL2 中宿主机不能直接访问用户定义网络的容器地址，因此内部端点由同网络客户端验证。网络在创建与启动之间被删除时，启动返回 `ErrNetworkNotFound` 且容器保持 `created`；Docker 把网络 ID 前缀解析为其他网络时同样归类为 `ErrNetworkNotFound`。名称或归属标签不匹配的容器不会被启动、观测、停止或删除。停止和删除后容器、网络端点与端口释放。
