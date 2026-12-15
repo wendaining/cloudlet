@@ -10,6 +10,7 @@
 | [产品范围与验证依据](roadmap.md) | 用户场景、需求变更、使用边界，以及从需求到代码与测试的对应关系 |
 | [任务协作](workboard.md) | 任务交接、收件箱、目标、知识库和 Agent 工具 |
 | [本地执行端](agent-runner.md) | 连接 Codex、分派任务、处理中断和独立验收 |
+| [功能演化](evolution.md) | 检索 Git 历史、在隔离容器中验证提交、查看阶段和提交之间的关系 |
 | [架构概览](architecture.md) | 当前能力、模块边界、接口与运行边界 |
 | [平台资源与部署设计](platform-design.md) | 资源身份、项目权限、不可变部署与恢复规则 |
 | [执行环境设计](runtime-design.md) | Workers、Durable Objects、Containers 与 Browser Run |

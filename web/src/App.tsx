@@ -14,6 +14,7 @@ const Inbox = lazy(() => import('./work/Inbox'));
 const Goals = lazy(() => import('./work/Goals'));
 const Knowledge = lazy(() => import('./work/Knowledge'));
 const Runs = lazy(() => import('./work/Runs'));
+const Evolution = lazy(() => import('./evolution/EvolutionPage'));
 const Tools = lazy(() => import('./ProjectDetail'));
 
 function Connecting() {
@@ -68,6 +69,7 @@ export function App() {
           <Route index element={<Board />} />
           <Route path="tasks/:taskID?" element={<Board />} />
           <Route path="runs" element={<Runs />} />
+          <Route path="evolution" element={<Evolution />} />
           <Route path="goals/:goalID?" element={<Goals />} />
           <Route path="knowledge/:entryID?" element={<Knowledge />} />
           <Route path="tools/:section?" element={<Tools />} />

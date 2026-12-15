@@ -30,6 +30,7 @@ type Config struct {
 	Environment            string            `json:"environment,omitempty"`
 	Instance               string            `json:"instance,omitempty"`
 	PublicOrigin           string            `json:"public_origin,omitempty"`
+	EvolutionGitHosts      []string          `json:"evolution_git_hosts,omitempty"`
 	SecretKey              []byte            `json:"-"`
 	WebhookEndpoints       string            `json:"-"`
 	BrowserImage           string            `json:"-"`

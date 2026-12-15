@@ -3,10 +3,11 @@
 package controlplane_test
 
 import (
-	"github.com/wendaining/cloudlet/internal/apigen"
-	"github.com/wendaining/cloudlet/internal/workboard"
 	"testing"
 	"time"
+
+	"github.com/wendaining/cloudlet/internal/apigen"
+	"github.com/wendaining/cloudlet/internal/workboard"
 )
 
 func TestWorkReviewPlan(t *testing.T) {
@@ -14,7 +15,14 @@ func TestWorkReviewPlan(t *testing.T) {
 	goal := apigen.WorkGoal{}
 	requestJSON(t, b.owner, "POST", b.base+"/goals", map[string]string{"title": "验证前端版本", "outcome": "公开页面包含当前提交编号"}, 201, &goal)
 	url := b.base + "/goals/" + goal.Id.String()
-	plan := map[string]any{"agent": "lab", "minutes": 15, "next_at": time.Now().Add(-time.Hour)}
+	// PostgreSQL owns the schedule. The host and Docker VM can disagree on
+	// which side of a cadence boundary they are on.
+	var databaseNow time.Time
+	if err := b.store.DB.Raw("SELECT clock_timestamp()").Row().Scan(&databaseNow); err != nil {
+		t.Fatal(err)
+	}
+	due := databaseNow.Add(-65 * time.Minute)
+	plan := map[string]any{"agent": "lab", "minutes": 15, "next_at": due}
 	body := map[string]any{"review_plan": plan, "expected_version": 1}
 	requestJSON(t, b.viewer, "PATCH", url, body, 403, nil)
 	requestJSON(t, b.outsider, "PATCH", url, body, 404, nil)
@@ -47,8 +55,18 @@ func TestWorkReviewPlan(t *testing.T) {
 	}
 	reconcile()
 	d := detail()
-	if len(d.Tasks) != 1 || d.Goal.ReviewCount != 1 || d.Goal.ReviewLastTaskId == nil || *d.Goal.ReviewLastTaskId != d.Tasks[0].Id || d.Goal.ReviewPlan.NextAt == nil || d.Goal.ReviewPlan.NextAt.Before(time.Now()) {
+	if len(d.Tasks) != 1 || d.Goal.ReviewCount != 1 || d.Goal.ReviewLastTaskId == nil || *d.Goal.ReviewLastTaskId != d.Tasks[0].Id || d.Goal.ReviewPlan == nil || d.Goal.ReviewPlan.NextAt == nil {
 		t.Fatalf("复查未按期创建 %+v", d)
+	}
+	if want := databaseNow.Add(10 * time.Minute); !d.Goal.ReviewPlan.NextAt.Equal(want) {
+		t.Fatalf("复查应保持原来的十五分钟间隔，下一次时间为 %v，预期 %v", *d.Goal.ReviewPlan.NextAt, want)
+	}
+	var recorded time.Time
+	if err := b.store.DB.Raw("SELECT scheduled_for FROM work_goal_cycles WHERE goal_id = ? AND cycle = 1", goal.Id).Row().Scan(&recorded); err != nil {
+		t.Fatal(err)
+	}
+	if !recorded.Equal(due) {
+		t.Fatalf("登记的复查时间为 %v，预期 %v", recorded, due)
 	}
 	task := d.Tasks[0]
 	requestJSON(t, b.owner, "DELETE", url+"/tasks/"+task.Id.String(), nil, 409, nil)

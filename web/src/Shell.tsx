@@ -27,6 +27,7 @@ import {
   Command,
   FolderKanban,
   Folders,
+  GitFork,
   Inbox,
   ListTodo,
   LogOut,
@@ -89,15 +90,13 @@ export function Shell({ session }: { session: Session }) {
     ? pathname === '/inbox'
       ? '收件箱'
       : '全部项目'
-    : p === 'goals'
-      ? '目标'
-      : p === 'knowledge'
-        ? '知识库'
-        : p === 'runs'
-          ? '执行记录'
-          : p === 'tools'
-            ? '项目工具'
-            : '任务板';
+    : ({
+        goals: '目标',
+        knowledge: '知识库',
+        runs: '执行记录',
+        evolution: '功能演化',
+        tools: '项目工具',
+      }[p] ?? '任务板');
   const close = () => setMenu(false);
   const nav = (
     <div className={styles.navContent}>
@@ -170,6 +169,10 @@ export function Shell({ session }: { session: Session }) {
             <NavLink to={root + '/knowledge'}>
               <BookOpenText size={18} />
               知识库
+            </NavLink>
+            <NavLink to={root + '/evolution'}>
+              <GitFork size={18} />
+              功能演化
             </NavLink>
             <div className={styles.divider} />
             <NavLink to={root + '/tools'}>
