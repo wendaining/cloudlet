@@ -1484,6 +1484,124 @@ export interface paths {
         patch: operations["updateWorkKnowledge"];
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 将自己的任务交给指定执行端，前置条件满足后才能领取。 */
+        post: operations["queueWorkRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 按时间倒序查看执行历史。 */
+        get: operations["listWorkRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/runs/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 按优先级领取当前账号交给该执行端的任务。没有工作时返回空对象。 */
+        post: operations["claimWorkRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/runs/{runID}/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                runID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 在执行权到期前续约。 */
+        post: operations["renewWorkRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/runs/{runID}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                runID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 按唯一事件编号提交进度、决策或结果。完成时须提交验收记录。 */
+        post: operations["reportWorkRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/runs/{runID}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                runID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 取消排队或执行中的任务并撤销本次执行权。 */
+        post: operations["cancelWorkRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2428,6 +2546,8 @@ export interface components {
             /** Format: uuid */
             actor_id?: string;
             actor_email?: string;
+            /** Format: uuid */
+            run_id?: string;
             kind: string;
             summary: string;
             detail: string;
@@ -2502,6 +2622,7 @@ export interface components {
             requests: components["schemas"]["WorkRequest"][];
             activity: components["schemas"]["WorkTaskEvent"][];
             available_actions: components["schemas"]["WorkTaskAction"][];
+            runs: components["schemas"]["WorkRun"][];
         };
         WorkTaskPage: {
             tasks: components["schemas"]["WorkTask"][];
@@ -2727,6 +2848,76 @@ export interface components {
             /** Format: uuid */
             owner_id?: string;
             archived?: boolean;
+        };
+        /** @enum {string} */
+        WorkRunState: "queued" | "running" | "waiting" | "succeeded" | "failed" | "interrupted" | "cancelled";
+        WorkRun: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            task_id: string;
+            /** Format: uuid */
+            requested_by: string;
+            agent: string;
+            attempt: number;
+            retries_left: number;
+            state: components["schemas"]["WorkRunState"];
+            summary: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /** Format: date-time */
+            lease_until?: string;
+        };
+        WorkRuns: {
+            runs: components["schemas"]["WorkRun"][];
+            /** Format: uuid */
+            next_before?: string;
+        };
+        QueueWorkRunRequest: {
+            agent: string;
+            expected_version: number;
+            /** @default 1 */
+            retries: number;
+        };
+        ClaimWorkRunRequest: {
+            agent: string;
+        };
+        WorkClaim: {
+            run?: components["schemas"]["WorkRun"];
+            lease_token?: string;
+            detail?: components["schemas"]["WorkTaskDetail"];
+        };
+        RenewWorkRunRequest: {
+            lease_token: string;
+        };
+        /** @enum {string} */
+        WorkRunEventKind: "checkpoint" | "tool" | "artifact" | "decision" | "complete" | "fail";
+        WorkVerification: {
+            name: string;
+            exit_code: number;
+            sha256: string;
+        };
+        ReportWorkRunRequest: {
+            lease_token: string;
+            /** Format: uuid */
+            replay_key: string;
+            kind: components["schemas"]["WorkRunEventKind"];
+            summary: string;
+            detail?: string;
+            next_step?: string;
+            /** Format: uuid */
+            recipient_id?: string;
+            options?: string[];
+            verification?: components["schemas"]["WorkVerification"];
+        };
+        CancelWorkRunRequest: {
+            reason: string;
         };
     };
     responses: {
@@ -6182,6 +6373,202 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkKnowledgeEntry"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    queueWorkRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueWorkRunRequest"];
+            };
+        };
+        responses: {
+            /** @description 将自己的任务交给指定执行端，前置条件满足后才能领取。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkRun"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkRuns: {
+        parameters: {
+            query?: {
+                task_id?: string;
+                limit?: number;
+                before?: string;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按时间倒序查看执行历史。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkRuns"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    claimWorkRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimWorkRunRequest"];
+            };
+        };
+        responses: {
+            /** @description 按优先级领取当前账号交给该执行端的任务。没有工作时返回空对象。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkClaim"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    renewWorkRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenewWorkRunRequest"];
+            };
+        };
+        responses: {
+            /** @description 在执行权到期前续约。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkRun"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    reportWorkRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportWorkRunRequest"];
+            };
+        };
+        responses: {
+            /** @description 按唯一事件编号提交进度、决策或结果。完成时须提交验收记录。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkTaskEvent"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    cancelWorkRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelWorkRunRequest"];
+            };
+        };
+        responses: {
+            /** @description 取消排队或执行中的任务并撤销本次执行权。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkRun"];
                 };
             };
             400: components["responses"]["Error"];

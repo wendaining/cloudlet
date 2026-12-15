@@ -457,7 +457,9 @@ go test -race -count=1 -tags=integration -run '^TestBrowserCookieAndDownloadIsol
 
 ```sh
 go test -race -count=1 ./internal/workboard ./cmd/cloudlet ./internal/mcpserver
-go test -race -count=1 -tags=integration -run '^TestWork(board|Review)' ./internal/controlplane
+go test -race -count=1 -tags=integration -run '^TestWork(board|Review|Run)' ./internal/controlplane
 ```
 
 测试创建独立 PostgreSQL 数据库并执行迁移。通过实际管理服务验证并发编号、项目隔离、依赖环、检查项、评审送达、人工等待、标签、目标进度和归档。客户端测试编译 CLI 并连接真实 MCP 服务，跨两个账号核对同一任务的决策结果。
+
+TestWorkRunHandoff 使用真实的 45 秒租约，两个客户端竞争一项任务，两个调度器核对失联状态。检查接手次数、旧凭据、重复提交、人工答复和验收记录。TestWorkRunWakeCancel 检查到期恢复和取消执行。TestWorkRunEvidence 使用实际进程的退出码和输出摘要检查验收失败后的任务状态。

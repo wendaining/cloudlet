@@ -112,6 +112,9 @@ type Task struct {
 func (Task) TableName() string { return "work_tasks" }
 
 type TaskEvent struct {
+	RunID      *uuid.UUID
+	ReplayKey  *uuid.UUID `json:"-"`
+	ReplayHash []byte     `json:"-"`
 	ID         int64      `gorm:"column:id;primaryKey"`
 	ProjectID  uuid.UUID  `gorm:"column:project_id"`
 	TaskID     uuid.UUID  `gorm:"column:task_id"`
@@ -173,6 +176,7 @@ type TaskRequest struct {
 func (TaskRequest) TableName() string { return "work_requests" }
 
 type TaskDetail struct {
+	Runs         []Run           `json:"runs"`
 	Task         Task            `json:"task"`
 	Checklist    []ChecklistItem `json:"checklist"`
 	Dependencies []Dependency    `json:"dependencies"`

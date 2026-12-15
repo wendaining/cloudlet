@@ -205,6 +205,10 @@ func (s *Store) GetTask(ctx context.Context, projectID, taskID uuid.UUID) (TaskD
 		return TaskDetail{}, err
 	}
 	detail := TaskDetail{Task: task}
+	detail.Runs, _, err = s.ListRuns(ctx, projectID, &taskID, nil, 20)
+	if err != nil {
+		return TaskDetail{}, err
+	}
 	if err := s.db.WithContext(ctx).Where("project_id = ? AND task_id = ?", projectID, taskID).Order("position, id").Find(&detail.Checklist).Error; err != nil {
 		return TaskDetail{}, fmt.Errorf("读取任务 %s 的清单: %w", taskID, err)
 	}
@@ -349,6 +353,9 @@ func (s *Store) UpdateTask(ctx context.Context, projectID, taskID, actorID uuid.
 		if task.Version != input.ExpectedVersion {
 			return conflict("任务已更新到版本 %d", task.Version)
 		}
+		if err := ensureManual(tx, task); err != nil {
+			return err
+		}
 		if input.OwnerID != nil {
 			if err := ensureProjectMember(tx, projectID, *input.OwnerID); err != nil {
 				return err
@@ -399,6 +406,9 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 			return conflict("任务已更新到版本 %d", task.Version)
 		}
 		before := task
+		if err := ensureManual(tx, task); err != nil {
+			return err
+		}
 		from := before.Status
 		if task.Status == TaskStatusHumanReview {
 			return transitionError("请先回答或撤回阻塞请求")
@@ -919,6 +929,11 @@ func waitForDependency(tx *gorm.DB, task Task, actorID uuid.UUID, now time.Time)
 	if task.Status != TaskStatusReady && task.Status != TaskStatusInProgress {
 		return nil
 	}
+	if task.Status == TaskStatusInProgress {
+		if err := ensureManual(tx, task); err != nil {
+			return err
+		}
+	}
 	if err := tx.Model(&Task{}).Where("project_id = ? AND id = ?", task.ProjectID, task.ID).Updates(map[string]any{
 		"status": TaskStatusWaiting, "version": task.Version + 1, "updated_at": now,
 	}).Error; err != nil {
@@ -1073,6 +1088,11 @@ func (s *Store) CreateTaskRequest(ctx context.Context, projectID, taskID, actorI
 		}
 		if input.Blocking && task.Status == TaskStatusParked {
 			return transitionError("请先恢复暂缓的任务")
+		}
+		if input.Blocking && task.Status == TaskStatusInProgress {
+			if err := ensureManual(tx, task); err != nil {
+				return err
+			}
 		}
 		if err := ensureProjectMember(tx, projectID, input.RecipientID); err != nil {
 			return err
@@ -1234,7 +1254,7 @@ func (s *Store) releaseTaskAfterRequest(tx *gorm.DB, task Task, actorID uuid.UUI
 }
 
 func AvailableActions(detail TaskDetail, role string) []string {
-	if role != "owner" && role != "developer" {
+	if role != "owner" && role != "developer" || slices.ContainsFunc(detail.Runs, func(r Run) bool { return r.State == RunQueued || r.State == RunRunning }) {
 		return []string{}
 	}
 	var actions []string

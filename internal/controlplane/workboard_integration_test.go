@@ -75,8 +75,16 @@ func (b *boardTest) detail(t *testing.T, id uuid.UUID) apigen.WorkTaskDetail {
 	t.Helper()
 	var detail apigen.WorkTaskDetail
 	requestJSON(t, b.owner, "GET", b.base+"/tasks/"+id.String(), nil, 200, &detail)
-	if detail.Task.Id != id || len(detail.Activity) == 0 || detail.Activity[0].ActorEmail == nil {
+	if detail.Task.Id != id || len(detail.Activity) == 0 {
 		t.Fatalf("缺少活动记录或操作者 %+v", detail)
+	}
+	for _, event := range detail.Activity {
+		if event.ActorId != nil && event.ActorEmail == nil {
+			t.Fatalf("活动 %d 缺少操作者邮箱", event.Id)
+		}
+		if event.ActorId == nil && event.Kind != "wake" && event.Kind != "run_interrupted" {
+			t.Fatalf("活动 %d 缺少操作者", event.Id)
+		}
 	}
 	return detail
 }
