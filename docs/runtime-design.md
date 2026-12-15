@@ -52,6 +52,19 @@ workerd 常驻执行 Worker isolate。请求复用已准备的运行环境。运
 
 namespace_id 是稳定业务标识。Worker 的绑定名称和类声明引用该标识，代码版本变更保留命名空间身份。对象标识、对象调度、storage 事务和输出门由 workerd 执行。
 
+### 验证并发计数
+
+[计数 Worker](../internal/workerpublish/testdata/counter.mjs) 在一条 SQLite 语句中更新计数并返回新值。业务代码需要保持读写操作的原子性。该验证不覆盖跨外部请求的多步更新。
+
+```sh
+go test -race -count=1 -tags=integration -v \
+  -run '^TestDurableObjectConcurrentUpdates$' ./internal/workerpublish
+```
+
+测试在两个项目分别部署同一 Worker。64 个客户端通过 Gateway 并发增加第一个项目的 alpha 计数。初始值为 0，返回值应覆盖 1 至 64 且没有重复，最终值等于成功请求数。同项目的 beta 和另一项目的 alpha 都应保留原来的对象 ID 和计数 1。
+
+### 存储交接
+
 每个命名空间关联独立存储标识、项目和唯一执行所有者。存储路径由平台根据标识生成。对象 SQLite 文件置于持久化数据卷，Go 服务保存归属与迁移信息。
 
 | 交接阶段 | 规则 |
