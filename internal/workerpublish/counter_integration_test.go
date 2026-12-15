@@ -14,8 +14,11 @@ import (
 	"testing"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/google/uuid"
+	"github.com/moby/moby/client"
 	"github.com/wendaining/cloudlet/internal/config"
+	"github.com/wendaining/cloudlet/internal/database"
 	"github.com/wendaining/cloudlet/internal/gateway"
 	"github.com/wendaining/cloudlet/internal/routes"
 	"github.com/wendaining/cloudlet/internal/workerpublish"
@@ -42,16 +45,20 @@ func TestDurableObjectConcurrentUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := workerpublish.NewService(ctx, store, docker, publisher, config.WorkerRuntime{
+	runtime := config.WorkerRuntime{
 		Directory: t.TempDir(), HostID: "counter-" + uuid.NewString(),
 		HostBudget:            config.ResourceBudget{CPUMillis: 4000, MemoryBytes: 2 << 30, Instances: 4},
 		ProjectQuota:          config.ResourceBudget{CPUMillis: 2000, MemoryBytes: 1 << 30, Instances: 2},
 		ServiceGatewayAddress: freeServiceGatewayAddress(t),
-	}, "publication", make([]byte, 32))
+	}
+	service, err := workerpublish.NewService(ctx, store, docker, publisher, runtime, "publication", make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		if service == nil {
+			return
+		}
 		if err := service.Close(); err != nil {
 			t.Error(err)
 		}
@@ -61,6 +68,13 @@ func TestDurableObjectConcurrentUpdates(t *testing.T) {
 
 	const primary = "count-a.localhost"
 	const secondary = "count-b.localhost"
+	counter := func(host string) workerpublish.Request {
+		return workerpublish.Request{
+			Module: counterModule, Hostname: host, CompatibilityDate: "2026-10-12",
+			DurableObjects: []workerpublish.DurableObjectBinding{{ClassName: "Counter", Bindings: []string{"COUNTERS"}}},
+		}
+	}
+	var original workerpublish.Result
 	// Same Worker, class, binding and object name on two separately owned projects.
 	for _, host := range []string{primary, secondary} {
 		email := "owner@" + host
@@ -76,12 +90,12 @@ func TestDurableObjectConcurrentUpdates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		deployment, created, err := service.Deploy(ctx, uuid.MustParse(project.ID), "counter", "initial", workerpublish.Request{
-			Module: counterModule, Hostname: host, CompatibilityDate: "2026-10-12",
-			DurableObjects: []workerpublish.DurableObjectBinding{{ClassName: "Counter", Bindings: []string{"COUNTERS"}}},
-		})
+		deployment, created, err := service.Deploy(ctx, uuid.MustParse(project.ID), "counter", "initial", counter(host))
 		if err != nil || !created || deployment.Deployment.State != "active" {
 			t.Fatalf("deploy %s: state=%s %s %v", host, deployment.Deployment.State, deployment.Deployment.Failure, err)
+		}
+		if host == primary {
+			original = deployment
 		}
 	}
 	call := func(client *http.Client, method, host, key string) (counterValue, error) {
@@ -167,4 +181,73 @@ func TestDurableObjectConcurrentUpdates(t *testing.T) {
 		t.Fatalf("second project changed: %+v, want %+v", got, foreign)
 	}
 	t.Logf("workerd %s: %d HTTP successes, %d distinct increments, stored %d, other object %d, other project %d", workers.RuntimeVersion, success, len(seen), final.Value, other.Value, foreign.Value)
+
+	// Shut down the real controller between the stop transaction and Docker
+	// cleanup. The next controller must take over without dropping the volume.
+	projectID := original.Deployment.ProjectID
+	namespace := func() database.WorkerDurableNamespaceStatus {
+		t.Helper()
+		list, err := store.WorkerDurableObjectNamespaces(ctx, projectID, "counter")
+		if err != nil || len(list) != 1 {
+			t.Fatalf("read namespace: %v %v", list, err)
+		}
+		return list[0]
+	}
+	before := namespace()
+	if before.OwnerExecutionID == nil || *before.OwnerExecutionID != original.Execution.ID {
+		t.Fatal(before)
+	}
+	stop, err := store.BeginWorkerStop(ctx, projectID, original.Deployment.ID, runtime.HostID, "publication")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Close(); err != nil {
+		t.Fatal(err)
+	}
+	service = nil
+	owned := namespace()
+	if owned.ActiveDeploymentID != nil || owned.OwnerExecutionID == nil || *owned.OwnerExecutionID != original.Execution.ID {
+		t.Fatalf("storage handoff before cleanup: %+v", owned)
+	}
+	if _, err := docker.ContainerInspect(ctx, original.Execution.ContainerID, client.ContainerInspectOptions{}); err != nil {
+		t.Fatalf("stop transaction removed the running execution: %v", err)
+	}
+	service, err = workerpublish.NewService(ctx, store, docker, publisher, runtime, "publication", make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := namespace()
+	if after.ID != before.ID || after.OwnerExecutionID != nil || after.ActiveDeploymentID != nil {
+		t.Fatalf("after recovery: %+v", after)
+	}
+	if _, err := docker.ContainerInspect(ctx, original.Execution.ContainerID, client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
+		t.Fatalf("stop not recovered on startup: %v", err)
+	}
+	if pending, err := store.PendingWorkerStops(ctx, runtime.HostID, "publication"); err != nil || len(pending) != 0 {
+		t.Fatalf("unfinished stops: %v %v", pending, err)
+	}
+	next, created, err := service.Deploy(ctx, projectID, "counter", "resume", counter(primary))
+	if err != nil || !created || next.Execution.ID == original.Execution.ID {
+		t.Fatalf("republish: %v %v", created, err)
+	}
+	if op, err := service.Stop(ctx, projectID, original.Deployment.ID); err != nil || op.ID != stop.OperationID || op.Outcome != "succeeded" {
+		t.Fatalf("replay changed the completed stop: %+v %v", op, err)
+	}
+	current := namespace()
+	if current.ID != before.ID || current.OwnerExecutionID == nil || *current.OwnerExecutionID != next.Execution.ID {
+		t.Fatalf("new execution did not take over retained storage: %+v", current)
+	}
+	if got := mustCall("GET", primary, "alpha"); got != final {
+		t.Fatalf("lost committed count: %+v, want %+v", got, final)
+	}
+	if got := mustCall("POST", primary, "alpha"); got.ID != first.ID || got.Value != success+1 {
+		t.Fatalf("cannot continue count: %+v", got)
+	}
+	if got := mustCall("GET", primary, "beta"); got != other {
+		t.Fatalf("second object changed: %+v", got)
+	}
+	if got := mustCall("GET", secondary, "alpha"); got != foreign {
+		t.Fatalf("second project changed: %+v", got)
+	}
+	t.Logf("recovered interrupted stop, retained namespace %s and continued from %d to %d", before.ID, success, success+1)
 }
