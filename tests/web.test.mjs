@@ -4,7 +4,9 @@ import { environment, start, dispose, cleanEnvironment } from './development/env
 import { root } from '../scripts/development/config.mjs';
 import path from 'node:path';
 
-test('真实浏览器验证控制台与 Browser Run 导航', { timeout: 420_000 }, async t => {
+// The suite includes a cold build and both device profiles. Individual
+// operations retain their own deadlines in the Playwright tests.
+test('真实浏览器验证控制台与 Browser Run 导航', { timeout: 12 * 60_000 }, async t => {
   const config = await environment(`browser-${process.pid}`);
   t.after(() => dispose(config));
 
@@ -38,5 +40,5 @@ test('真实浏览器验证控制台与 Browser Run 导航', { timeout: 420_000 
     ENV_FILE: config.filename,
     CLOUDLET_TEST_URL: config.web,
     CLOUDLET_TEST_BROWSER_URL: 'http://' + fixtureIP + ':8080',
-  });
+  }, { signal: t.signal });
 });
