@@ -460,6 +460,7 @@ go test -race -count=1 -tags=integration -run '^TestBrowserCookieAndDownloadIsol
 ```sh
 go test -race -count=1 ./internal/workboard ./cmd/cloudlet ./internal/mcpserver
 go test -race -count=1 -tags=integration -run '^TestWork(board|Review|Run)' ./internal/controlplane
+go test -race -count=1 -tags=integration -run '^Test(Executor|PersonalExecutorContact|ProjectRunSources|ReviewOwnerAccessChange)' ./internal/controlplane
 go test -race -count=1 -tags=integration -run '^Test(TaskKnowledge|WorkEvaluation)' ./internal/controlplane ./internal/database
 ```
 
@@ -468,6 +469,8 @@ go test -race -count=1 -tags=integration -run '^Test(TaskKnowledge|WorkEvaluatio
 TestTaskKnowledgeReferences 和 TestTaskKnowledgeClients 检查项目权限、陈旧版本、归档、执行期间的更改限制、移除后的领取结果和 CLI 与 MCP 的互通。TestTaskKnowledgeConcurrentWriters 验证所有者与开发者同时提交同一版本时只接受一次写入。TestWorkEvaluation 验证来源任务引用的知识不会进入任一评测组。
 
 TestWorkRunHandoff 使用真实的 45 秒租约，两个客户端竞争一项任务，两个调度器核对失联状态。检查接手次数、旧凭据、重复提交、人工答复和验收记录。TestWorkRunWakeCancel 检查到期恢复和取消执行。TestWorkRunEvidence 使用实际进程的退出码和输出摘要检查验收失败后的任务状态。
+
+TestPersonalExecutorContact 通过真实的领取与续约请求核对联系时间、排队数量与执行数量。停止联系并等待 45 秒后，服务保留最近联系的时间，标记为超时。TestExecutorClients 与 TestProjectRunSources 核对 CLI、MCP 和管理 API 的结果，检查分派人筛选、来源任务和不同账号之间的可见范围。
 
 ## 本地 Codex 执行端
 
@@ -498,6 +501,8 @@ TestCodexWatchQueue 使用同一个常驻 CLI 处理三项工作。第一项只�
 `go test -race -count=1 -tags=integration -run '^TestWork(ActivityFeed|WatchAcrossProjects|WatchedDecisions)$' ./internal/controlplane` 使用真实数据库、HTTP 和 MCP 验证跨任务活动、关注界限、翻页、事件重放、并发已读、答复和撤回，以及移除成员后的项目隔离。`tests/e2e/task-watch.spec.mjs` 用两个账号验证只读成员的关注、退订、待答复数量、未读提示和决策回顾。
 
 `tests/e2e/task-trace.spec.mjs` 在桌面和手机尺寸下核对 106 条连续活动，并在 23 次执行中定位第 2 次的决策。轮询更新和切换页签之后，已加载的活动仍按事件编号倒序排列。
+
+`tests/e2e/task-owner.spec.mjs` 验证按负责人和未分配筛选。`tests/e2e/executors.spec.mjs` 检查先分派再启动的连接说明与执行状态。`tests/e2e/task-session.spec.mjs` 检查在同一标签页重新登录、切换账号和撤销项目权限后的任务恢复。
 
 ## 定期复查
 
