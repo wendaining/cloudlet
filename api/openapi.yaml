@@ -5786,8 +5786,12 @@ components:
           description: Docker 报告的错误或容器状态。
     ProjectResources:
       type: object
-      required: [ project_id, workers, containers ]
+      required: [ project_id, observed_at, workers, containers ]
       properties:
+        observed_at:
+          type: string
+          format: date-time
+          description: 本次资源查询完成时间，来自管理服务。
         project_id:
           type: string
           format: uuid
@@ -5799,6 +5803,20 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ContainerResourceStatus"
+    WorkerReplicaStatus:
+      type: object
+      required: [ execution_id, generation, execution_state, actual_state ]
+      properties:
+        execution_id:
+          type: string
+          format: uuid
+        generation:
+          type: integer
+          format: int64
+        execution_state:
+          type: string
+        actual_state:
+          type: string
     WorkerResourceStatus:
       type: object
       required:
@@ -5807,6 +5825,9 @@ components:
         - name
         - hostname
         - latest_deployment_id
+        - desired_replicas
+        - running_replicas
+        - replicas
         - desired_state
         - execution_state
         - actual_state
@@ -5835,21 +5856,34 @@ components:
           type: string
           format: uuid
           description: 最近一次部署版本标识。
+        desired_replicas:
+          type: integer
+          format: int64
+          description: 当前应提供服务的副本数。没有活动版本时为零。
+        running_replicas:
+          type: integer
+          format: int64
+          description: 当前版本实际处于 running 的 Docker 执行数。
+        replicas:
+          type: array
+          description: 当前版本中仍持有资源或有待启动的各次执行，按执行序号排列。
+          items:
+            $ref: "#/components/schemas/WorkerReplicaStatus"
         desired_state:
           type: string
-          description: Worker 目标状态，取值为 pending、ready、active 或 failed。
+          description: 当前活动版本或最近部署的状态，取值为 pending、ready、active、retired 或 failed。
         execution_state:
           type: string
-          description: 平台记录的执行状态，取值为 pending、running 或 stopped。
+          description: 平台记录的首次执行状态。各副本执行状态见 replicas。
         actual_state:
           type: string
-          description: 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。
+          description: 多个副本实际状态不同时为 mixed。其他情况返回观测到的 Docker 状态，没有执行时为 absent。
         failure:
           type: string
         operation_id:
           type: string
           format: uuid
-          description: 最近一次操作标识，取部署或激活中最新的一项。
+          description: 最近一次部署、激活、副本变更或停止操作的标识。
         operation_action:
           type: string
         operation_phase:

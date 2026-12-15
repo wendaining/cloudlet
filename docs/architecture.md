@@ -91,7 +91,7 @@ PostgreSQL 保存账号、成员、任务、执行权、活动、决策、目标
 | /api/v1/environment | GET | 返回当前实例与数据库版本，需要登录 |
 | /api/v1/projects | GET、POST | 列出当前用户可见项目，创建项目并授予创建者 owner 角色 |
 | /api/v1/projects/{projectID} | GET | 读取当前用户可访问的项目 |
-| /api/v1/projects/{projectID}/resources | GET | 项目成员读取获授权的 Worker 与容器资源状态，包含活动版本、目标状态、实际状态与最近操作 |
+| /api/v1/projects/{projectID}/resources | GET | 项目成员读取[资源状态](containers.md#项目资源状态)，包括活动版本、目标状态、各副本实际状态与最近操作 |
 | /api/v1/projects/{projectID}/capacity | GET、PATCH | 项目成员读取项目额度、活动预留占用与剩余量；所有者调整项目额度 |
 | /api/v1/projects/{projectID}/containers | POST | 所有者或开发者从不可变镜像摘要和可写数据卷声明创建容器，就绪后激活项目域名 |
 | /api/v1/projects/{projectID}/containers/{containerID} | GET、PUT、DELETE | 项目成员查询容器；所有者或开发者更新环境变量或启动参数，或删除容器并释放资源 |

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -36,6 +37,7 @@ func (h *handler) GetProjectResources(c *gin.Context, projectID string) {
 
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, apigen.ProjectResources{
+		ObservedAt: time.Now().UTC(),
 		ProjectId:  pid,
 		Workers:    workers,
 		Containers: containersList,
@@ -124,6 +126,8 @@ func (h *handler) resourceStatusFailure(c *gin.Context, projectID string, err er
 func workerResourceResponse(status workerpublish.ResourceStatus) apigen.WorkerResourceStatus {
 	w, d, e, op := status.Worker, status.Deployment, status.Execution, status.Operation
 	item := apigen.WorkerResourceStatus{
+		RunningReplicas:    status.RunningReplicas,
+		Replicas:           make([]apigen.WorkerReplicaStatus, 0, len(status.Replicas)),
 		Id:                 w.ID,
 		ProjectId:          w.ProjectID,
 		Name:               w.Name,
@@ -141,8 +145,14 @@ func workerResourceResponse(status workerpublish.ResourceStatus) apigen.WorkerRe
 		CreatedAt:          w.CreatedAt,
 	}
 	if w.ActiveDeploymentID != nil {
+		item.DesiredReplicas = d.DesiredReplicas
 		active := *w.ActiveDeploymentID
 		item.ActiveDeploymentId = &active
+	}
+	for _, r := range status.Replicas {
+		item.Replicas = append(item.Replicas, apigen.WorkerReplicaStatus{
+			ExecutionId: r.ExecutionID, Generation: int64(r.Generation), ExecutionState: r.ExecutionState, ActualState: r.ActualState,
+		})
 	}
 	return item
 }

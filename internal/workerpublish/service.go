@@ -260,12 +260,21 @@ type Result struct {
 // deployment, recorded execution state, live Docker actual state and most
 // recent operation.
 type ResourceStatus struct {
+	Replicas           []ReplicaStatus
+	RunningReplicas    int64
 	Worker             database.Worker
 	Deployment         database.WorkerDeployment
 	Execution          database.WorkerExecution
 	LatestDeploymentID uuid.UUID
 	Operation          operations.Operation
 	ActualState        string
+}
+
+type ReplicaStatus struct {
+	ExecutionID    uuid.UUID
+	Generation     uint64
+	ExecutionState string
+	ActualState    string
 }
 
 type Service struct {
@@ -500,11 +509,21 @@ func (s *Service) List(ctx context.Context, projectID uuid.UUID) ([]ResourceStat
 	}
 	results := make([]ResourceStatus, 0, len(records))
 	for _, record := range records {
-		actual, err := s.observeActualState(ctx, record.Deployment, record.Execution)
+		current, err := s.store.CurrentWorkerExecutions(ctx, projectID, record.Deployment.ID)
 		if err != nil {
 			return nil, err
 		}
+		replicas := make([]ReplicaStatus, 0, len(current))
+		for _, execution := range current {
+			actual, err := s.observeActualState(ctx, record.Deployment, execution)
+			if err != nil {
+				return nil, err
+			}
+			replicas = append(replicas, ReplicaStatus{ExecutionID: execution.ID, Generation: execution.Generation, ExecutionState: execution.State, ActualState: actual})
+		}
+		actual, running := summarizeReplicas(replicas)
 		results = append(results, ResourceStatus{
+			Replicas: replicas, RunningReplicas: running,
 			Worker:             record.Worker,
 			Deployment:         record.Deployment,
 			Execution:          record.Execution,

@@ -1090,8 +1090,11 @@ type ProjectMemberRole string
 // ProjectResources defines model for ProjectResources.
 type ProjectResources struct {
 	Containers []ContainerResourceStatus `json:"containers"`
-	ProjectId  openapi_types.UUID        `json:"project_id"`
-	Workers    []WorkerResourceStatus    `json:"workers"`
+
+	// ObservedAt 本次资源查询完成时间，来自管理服务。
+	ObservedAt time.Time              `json:"observed_at"`
+	ProjectId  openapi_types.UUID     `json:"project_id"`
+	Workers    []WorkerResourceStatus `json:"workers"`
 }
 
 // ProjectRole defines model for ProjectRole.
@@ -1948,19 +1951,30 @@ type WorkerReplicaSet struct {
 	WorkerId         openapi_types.UUID `json:"worker_id"`
 }
 
+// WorkerReplicaStatus defines model for WorkerReplicaStatus.
+type WorkerReplicaStatus struct {
+	ActualState    string             `json:"actual_state"`
+	ExecutionId    openapi_types.UUID `json:"execution_id"`
+	ExecutionState string             `json:"execution_state"`
+	Generation     int64              `json:"generation"`
+}
+
 // WorkerResourceStatus defines model for WorkerResourceStatus.
 type WorkerResourceStatus struct {
 	// ActiveDeploymentId 当前活动部署版本标识；尚未激活或首次部署失败时省略。
 	ActiveDeploymentId *openapi_types.UUID `json:"active_deployment_id,omitempty"`
 
-	// ActualState 从 Docker Engine 观测到的实际状态，取值为 created、running、paused、restarting、removing、exited、dead 或 absent。
+	// ActualState 多个副本实际状态不同时为 mixed。其他情况返回观测到的 Docker 状态，没有执行时为 absent。
 	ActualState string    `json:"actual_state"`
 	CreatedAt   time.Time `json:"created_at"`
 
-	// DesiredState Worker 目标状态，取值为 pending、ready、active 或 failed。
+	// DesiredReplicas 当前应提供服务的副本数。没有活动版本时为零。
+	DesiredReplicas int64 `json:"desired_replicas"`
+
+	// DesiredState 当前活动版本或最近部署的状态，取值为 pending、ready、active、retired 或 failed。
 	DesiredState string `json:"desired_state"`
 
-	// ExecutionState 平台记录的执行状态，取值为 pending、running 或 stopped。
+	// ExecutionState 平台记录的首次执行状态。各副本执行状态见 replicas。
 	ExecutionState string               `json:"execution_state"`
 	Failure        string               `json:"failure"`
 	Hostname       string               `json:"hostname"`
@@ -1972,11 +1986,17 @@ type WorkerResourceStatus struct {
 	Name               string             `json:"name"`
 	OperationAction    string             `json:"operation_action"`
 
-	// OperationId 最近一次操作标识，取部署或激活中最新的一项。
+	// OperationId 最近一次部署、激活、副本变更或停止操作的标识。
 	OperationId      openapi_types.UUID `json:"operation_id"`
 	OperationOutcome string             `json:"operation_outcome"`
 	OperationPhase   string             `json:"operation_phase"`
 	ProjectId        openapi_types.UUID `json:"project_id"`
+
+	// Replicas 当前版本中仍持有资源或有待启动的各次执行，按执行序号排列。
+	Replicas []WorkerReplicaStatus `json:"replicas"`
+
+	// RunningReplicas 当前版本实际处于 running 的 Docker 执行数。
+	RunningReplicas int64 `json:"running_replicas"`
 }
 
 // WorkerSecretBinding defines model for WorkerSecretBinding.

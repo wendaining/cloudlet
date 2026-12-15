@@ -35,3 +35,26 @@ func TestExecutionExitReason(t *testing.T) {
 		})
 	}
 }
+
+func TestSummarizeReplicas(t *testing.T) {
+	for _, tc := range []struct {
+		states  []string
+		summary string
+		running int64
+	}{
+		{nil, "absent", 0},
+		{[]string{"running"}, "running", 1},
+		{[]string{"exited", "exited"}, "exited", 0},
+		{[]string{"running", "paused", "running"}, "mixed", 2},
+		{[]string{"absent", "running"}, "mixed", 1},
+	} {
+		rows := make([]ReplicaStatus, len(tc.states))
+		for i, state := range tc.states {
+			rows[i].ActualState = state
+		}
+		result, count := summarizeReplicas(rows)
+		if result != tc.summary || count != tc.running {
+			t.Fatalf("summarize %v: %s %d", tc.states, result, count)
+		}
+	}
+}
