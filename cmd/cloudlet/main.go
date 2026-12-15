@@ -44,6 +44,7 @@ func main() {
 	health.Flags().StringVar(&endpoint, "endpoint", "http://127.0.0.1:8080", "management API endpoint")
 	root.AddCommand(health)
 	root.AddCommand(newProjectsCommand())
+	root.AddCommand(newWorkersCommand())
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		var commandErr *commandError

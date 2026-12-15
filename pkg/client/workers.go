@@ -87,6 +87,22 @@ func (c *Client) ActivateWorkerDeployment(ctx context.Context, projectID, deploy
 	return apigen.Operation{}, responseError("activate Worker deployment", response.StatusCode(), response.JSON401, response.JSON403, response.JSON404, response.JSON409, response.JSON422, response.JSON503, response.JSONDefault)
 }
 
+// StopWorkerDeployment retires the specific version and returns its durable operation.
+func (c *Client) StopWorkerDeployment(ctx context.Context, projectID, deploymentID string) (apigen.Operation, error) {
+	api, err := c.workerAPI()
+	if err != nil {
+		return apigen.Operation{}, fmt.Errorf("create Worker stop client: %w", err)
+	}
+	response, err := api.StopWorkerDeploymentWithResponse(ctx, projectID, deploymentID)
+	if err != nil {
+		return apigen.Operation{}, fmt.Errorf("stop Worker deployment %s in project %s: %w", deploymentID, projectID, err)
+	}
+	if response.JSON200 != nil {
+		return *response.JSON200, nil
+	}
+	return apigen.Operation{}, responseError("stop Worker deployment", response.StatusCode(), response.JSON401, response.JSON403, response.JSON404, response.JSON409, response.JSON503, response.JSONDefault)
+}
+
 // RestoreWorkerDeployment creates a new deployment from a retired stateless
 // Worker version, activates it and returns its durable operation.
 func (c *Client) RestoreWorkerDeployment(ctx context.Context, projectID, deploymentID, key string) (WorkerDeployment, error) {

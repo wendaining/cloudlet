@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/google/uuid"
 	"github.com/moby/moby/client"
 	"github.com/wendaining/cloudlet/internal/apigen"
@@ -256,6 +257,12 @@ func TestWorkerServiceBindingHTTP(t *testing.T) {
 	conflictRequest.Hostname = "conflict.localhost"
 	conflictRequest.Environment = map[string]string{"BACKEND": "value"}
 	request(owner, http.MethodPost, deployPath(project.ID, "conflict"), "conflict", conflictRequest, http.StatusBadRequest)
+	stopPath := metadataPath(project.ID, candidate.Id) + "/stop"
+	request(otherOwner, http.MethodPost, stopPath, "", nil, http.StatusNotFound)
+	request(owner, http.MethodPost, stopPath, "", nil, http.StatusConflict)
+	if got := callCaller("/still-bound", "after-denial"); !strings.Contains(got, "after-denial") {
+		t.Fatalf("rejected stop interrupted the caller: %q", got)
+	}
 	if _, err := docker.ContainerStop(ctx, candidate.ContainerId, client.ContainerStopOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -267,4 +274,9 @@ func TestWorkerServiceBindingHTTP(t *testing.T) {
 	unavailableRequest.Hostname = "unavailable.localhost"
 	unavailableRequest.ServiceBindings = []workerpublish.ServiceBinding{{Name: "BACKEND", TargetWorkerID: target.WorkerId.String()}}
 	request(owner, http.MethodPost, deployPath(project.ID, "unavailable"), "unavailable", unavailableRequest, http.StatusConflict)
+	request(owner, http.MethodPost, metadataPath(project.ID, caller.Id)+"/stop", "", nil, http.StatusOK)
+	request(owner, http.MethodPost, stopPath, "", nil, http.StatusOK)
+	if _, err := docker.ContainerInspect(ctx, candidate.ContainerId, client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
+		t.Fatalf("externally exited Worker not removed: %v", err)
+	}
 }

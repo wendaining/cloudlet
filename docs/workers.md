@@ -133,3 +133,21 @@ GET /api/v1/projects/{projectID}/workers/{name}/durable-object-namespaces
 运行 `make dev`，使用项目所有者或 developer 会话发送上述发布请求。然后通过 Gateway 访问所声明的域名，核对 Worker 正文。读取 `Location`，比较上传模块的 SHA-256 与 `artifact_digest`，并用 Docker inspect 核对容器标识、归属标签和资源限制。用另一项目会话查询同一版本，确认返回 404。
 
 自动验证命令与覆盖范围见 [测试说明](testing.md)。PR 审查者亲自执行发布、公开访问与元数据核对，并记录环境、实际操作和结果后批准。
+
+## 停止指定部署
+
+所有者或开发者可以使用管理 API 的 `POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/stop`，或调用 MCP 工具 stop_worker_deployment。命令行先查看活动部署编号，选择要停止的版本。以下命令使用已登录的 CLOUDLET_COOKIE。
+
+```sh
+cloudlet workers list --project "$PROJECT"
+cloudlet workers get "$DEPLOYMENT_ID" --project "$PROJECT"
+cloudlet workers stop "$DEPLOYMENT_ID" --project "$PROJECT"
+```
+
+停止操作只针对给定的部署编号。相同请求返回原来的 worker.stop 操作。重新发布后再次提交旧的停止请求，新版本继续提供服务。非成员和未知版本返回 404，查看者返回 403。
+
+停止候选版本保留当前活动路由。停止活动版本前，先处理仍在准备或已经就绪的候选版本，并解除其他活动或候选 Worker 对该服务的依赖。版本不符、依赖未解除或操作尚未完成时返回 409。
+
+停止活动版本时，在同一事务中撤回该版本的根路由、清除活动部署标识并记录待清理目标。Gateway 停止向该版本转发新请求，每个上游最多等待 15 秒让现有请求结束。控制器核实各个执行的容器归属并删除容器，确认释放容量后结束本次操作。中途重启时，控制器先继续完成已经登记的停止操作。
+
+停止后版本状态为 retired。版本记录、构建产物、Durable Object 命名空间与持久卷保留。再次使用同名 Worker 和新操作键发布时复用原资源标识。
