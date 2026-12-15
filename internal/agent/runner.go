@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -35,6 +34,9 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 	}
 	if err := api.CheckAgentEndpoint(); err != nil {
 		return err
+	}
+	if strings.HasPrefix(cfg.Agent, "evaluation-") && cfg.trial == nil {
+		return errors.New("use agent evaluate to run isolated comparisons")
 	}
 	if cfg.Agent == "" || cfg.Timeout <= 0 || cfg.Poll < time.Second || cfg.Turns < 1 || cfg.Turns > 20 {
 		return errors.New("provide a name, a positive timeout, a poll interval of at least 1s and 1 to 20 turns")
@@ -69,9 +71,15 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 			if claim.Detail == nil || claim.LeaseToken == nil || claim.Run.TaskId != claim.Detail.Task.Id || claim.Run.ProjectId.String() != cfg.ProjectID || claim.Run.Agent != cfg.Agent {
 				return errors.New("invalid work claim")
 			}
+			if cfg.trial != nil && claim.Run.TaskId != cfg.trial.taskID {
+				return errors.New("unexpected task in evaluation queue")
+			}
 			if err := worker.execute(ctx, claim); err != nil {
 				return fmt.Errorf("run %s: %w", claim.Run.Id, err)
 			}
+		}
+		if cfg.trial != nil && claim.Run == nil {
+			return errors.New("trial is not ready for this account")
 		}
 		if cfg.Once {
 			return nil
@@ -179,19 +187,44 @@ Use failed to report a blocker. Use done only when ready for independent verific
 Do not publish changes, contact people, edit the verification program or invoke Cloudlet.
 `
 
-func prompt(d apigen.WorkTaskDetail, feedback string) ([]byte, error) {
-	// Limit historical text. The current task, checklist and decisions are always present.
-	d.Runs = nil
-	d.Activity = slices.Clone(d.Activity[:min(len(d.Activity), 20)])
-	for i := range d.Activity {
-		if d.Activity[i].Kind != "checkpoint" && d.Activity[i].Kind != "artifact" {
-			d.Activity[i].Detail = ""
+func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error) {
+	// Keep account data and infrastructure metadata out of the model input.
+	type step struct {
+		Title string
+		Done  bool
+	}
+	type decision struct{ Question, Context, Status, Answer string }
+	type note struct{ Kind, Summary, Detail string }
+	input := struct {
+		Title, Description, NextStep string
+		Steps                        []step
+		Decisions                    []decision
+		Activity                     []note
+		LastCheck                    string `json:"local_verification,omitempty"`
+	}{Title: d.Task.Title, Description: d.Task.Description, NextStep: d.Task.NextStep, LastCheck: feedback}
+	if trial {
+		input.Title = "修订单页文件"
+	} else {
+		for _, c := range d.Checklist {
+			input.Steps = append(input.Steps, step{Title: c.Title, Done: c.CompletedAt != nil})
+		}
+		for _, q := range d.Requests {
+			input.Decisions = append(input.Decisions, decision{Question: q.Title, Context: q.Body, Status: string(q.Status), Answer: q.Answer})
 		}
 	}
-	body, err := json.Marshal(struct {
-		Task      apigen.WorkTaskDetail `json:"work"`
-		LastCheck string                `json:"local_verification,omitempty"`
-	}{d, feedback})
+	for _, e := range d.Activity {
+		if trial && (e.Kind != "checkpoint" || e.RunId == nil) {
+			continue
+		}
+		if len(input.Activity) >= 20 {
+			break
+		}
+		switch e.Kind {
+		case "checkpoint", "artifact", "comment", "progress", "fail", "run_interrupted":
+			input.Activity = append(input.Activity, note{e.Kind, e.Summary, e.Detail})
+		}
+	}
+	body, err := json.Marshal(input)
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +250,7 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 			}
 			detail = next
 		}
-		data, err := prompt(detail, feedback)
+		data, err := prompt(detail, feedback, r.cfg.trial != nil)
 		if err != nil {
 			return empty, err
 		}
@@ -233,6 +266,10 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 		}
 		switch res.Status {
 		case "decision":
+			if r.cfg.trial != nil {
+				note := res.Summary + "\n" + res.Detail
+				return apigen.ReportWorkRunRequest{Kind: "fail", Summary: "评测需要额外答复，未生成可比较的结果", Detail: &note}, nil
+			}
 			event.Kind = "decision"
 			event.Options = &res.Options
 			event.RecipientId = detail.Task.ReviewerId
@@ -259,12 +296,21 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 			if err := r.report(ctx, c, event); err != nil {
 				return empty, err
 			}
+			if r.cfg.trial != nil {
+				if _, _, err := archiveIndex(r.programs.directory, "public", ""); err != nil {
+					return empty, fmt.Errorf("check evaluation output: %w", err)
+				}
+			}
 			proof, output, err := r.programs.verifyResult(ctx)
 			if err != nil {
 				return empty, err
 			}
 			if *proof.ExitCode == 0 {
-				if r.cfg.Preview.enabled() {
+				if r.cfg.trial != nil {
+					if err := r.uploadTrial(ctx, c, &proof); err != nil {
+						return empty, err
+					}
+				} else if r.cfg.Preview.enabled() {
 					if err := r.publishPreview(ctx, c, previous); err != nil {
 						return empty, err
 					}

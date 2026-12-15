@@ -22,6 +22,7 @@ import (
 )
 
 type Config struct {
+	trial     *trialInput
 	Preview   Preview
 	ProjectID string
 	Agent     string
