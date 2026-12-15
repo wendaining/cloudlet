@@ -385,6 +385,22 @@ func (s *Store) WorkerServiceTarget(ctx context.Context, projectID, workerID uui
 	return WorkerServiceTarget{Worker: worker, Deployment: deployment, Execution: execution}, nil
 }
 
+// CurrentWorkerExecutions omits replicas whose containers and reservations
+// were released. An observed exit can still have an active reservation.
+func (s *Store) CurrentWorkerExecutions(ctx context.Context, projectID, deploymentID uuid.UUID) ([]WorkerExecution, error) {
+	var current []WorkerExecution
+	err := s.DB.WithContext(ctx).Raw(`SELECT e.* FROM worker_executions e
+		WHERE e.project_id=? AND e.deployment_id=?
+		AND (e.state <> 'stopped' OR EXISTS (
+			SELECT 1 FROM capacity_reservations r WHERE r.project_id=e.project_id
+			AND r.execution_id=e.id AND r.state='active'
+		)) ORDER BY e.generation`, projectID, deploymentID).Scan(&current).Error
+	if err != nil {
+		return nil, fmt.Errorf("read Worker replicas for deployment %s: %w", deploymentID, err)
+	}
+	return current, nil
+}
+
 // WorkerExecutions returns every execution created for one immutable
 // deployment, ordered by generation. A deployment can own several replicas
 // over its lifetime as it scales up and down.

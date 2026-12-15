@@ -13,6 +13,23 @@ import (
 
 const workerObserveTimeout = 5 * time.Second
 
+func summarizeReplicas(replicas []ReplicaStatus) (string, int64) {
+	if len(replicas) == 0 {
+		return containers.ActualStateAbsent, 0
+	}
+	state := replicas[0].ActualState
+	var running int64
+	for _, r := range replicas {
+		if r.ActualState != state {
+			state = "mixed"
+		}
+		if r.ActualState == "running" {
+			running++
+		}
+	}
+	return state, running
+}
+
 func (s *Service) observeActualState(ctx context.Context, deployment database.WorkerDeployment, execution database.WorkerExecution) (string, error) {
 	if execution.ContainerID == "" {
 		return containers.ActualStateAbsent, nil

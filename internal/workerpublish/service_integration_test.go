@@ -1622,6 +1622,35 @@ export default {
 	if metadata.ContainerId != initial.ContainerId || metadata.OperationOutcome != "succeeded" {
 		t.Fatalf("restart lost deployment: %+v", metadata)
 	}
+	reconnected, err := sharedclient.New(api.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reconnected.Login(ctx, "worker-viewer@cloudlet.local", password); err != nil {
+		t.Fatal(err)
+	}
+	view, err := reconnected.GetProjectResources(ctx, project.ID)
+	if err != nil || view.ProjectId.String() != project.ID || view.ObservedAt.IsZero() {
+		t.Fatalf("project state after restart: %v %v", view.ProjectId, err)
+	}
+	var restored bool
+	for _, item := range view.Workers {
+		if item.Id != initial.WorkerId {
+			continue
+		}
+		restored = true
+		if item.ActiveDeploymentId == nil || *item.ActiveDeploymentId != initial.Id || item.DesiredState != "active" ||
+			item.DesiredReplicas != 1 || item.RunningReplicas != 1 || item.ActualState != "running" || len(item.Replicas) != 1 ||
+			item.Replicas[0].ExecutionId != initial.ExecutionId || item.Replicas[0].ActualState != "running" {
+			t.Fatalf("different Worker resource after restart: %+v", item)
+		}
+	}
+	if !restored {
+		t.Fatal("original Worker missing from restored project")
+	}
+	if _, err := reconnected.GetProjectResources(ctx, otherProject.ID); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("resource query outside the project: %v", err)
+	}
 	t.Run("record a real Worker execution exit", func(t *testing.T) {
 		path := metadataPath(project.ID, thirdDeployment.Id)
 		healthy := decode(request(viewer, http.MethodGet, path, "", nil, http.StatusOK))

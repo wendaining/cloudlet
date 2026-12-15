@@ -243,6 +243,37 @@ export default {
 	if len(seen) != 2 {
 		t.Fatalf("Gateway did not distribute requests across both replicas: %v", seen)
 	}
+	resource := func() apigen.WorkerResourceStatus {
+		t.Helper()
+		var list apigen.ProjectResources
+		data := call(http.MethodGet, "/api/v1/projects/"+project.ID+"/resources", "", nil, http.StatusOK)
+		if err := json.Unmarshal(data, &list); err != nil || len(list.Workers) != 1 || list.ProjectId != projectID || list.ObservedAt.IsZero() {
+			t.Fatalf("read project resources: %s %v", data, err)
+		}
+		return list.Workers[0]
+	}
+	if r := resource(); r.ActualState != "running" || r.OperationId != scaled.OperationId || r.RunningReplicas != 2 || r.DesiredReplicas != 2 {
+		t.Fatalf("healthy replicas or latest scale missing from resource: %+v", r)
+	}
+	paused := scaled.Replicas[1].ContainerId
+	if _, err := docker.ContainerPause(ctx, paused, client.ContainerPauseOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	partial := resource()
+	if _, err := docker.ContainerUnpause(ctx, paused, client.ContainerUnpauseOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if partial.ActualState != "mixed" || partial.DesiredState != "active" || partial.ActiveDeploymentId == nil || *partial.ActiveDeploymentId != initial.Id {
+		t.Fatalf("one paused replica must remain visible without changing the desired deployment: %+v", partial)
+	}
+	if partial.RunningReplicas != 1 || partial.DesiredReplicas != 2 || len(partial.Replicas) != 2 ||
+		partial.Replicas[0].ActualState != "running" || partial.Replicas[1].ActualState != "paused" ||
+		partial.Replicas[1].ExecutionId != scaled.Replicas[1].ExecutionId {
+		t.Fatalf("incomplete observations: %+v", partial)
+	}
+	if r := resource(); r.ActualState != "running" {
+		t.Fatalf("resumed replicas: %+v", r)
+	}
 	stored := decodeWorkerMetadata(t, call(http.MethodGet, metadataPath(initial.Id), "", nil, http.StatusOK))
 	if stored.DesiredReplicas != 2 || len(stored.Replicas) != 2 {
 		t.Fatalf("deployment replica metadata: %+v", stored)
@@ -357,6 +388,9 @@ export default {
 	}
 	if existing != 1 {
 		t.Fatalf("running replica containers after scale down = %d, want 1", existing)
+	}
+	if r := resource(); r.DesiredReplicas != 1 || r.RunningReplicas != 1 || len(r.Replicas) != 1 || r.OperationId != downResult.OperationId {
+		t.Fatalf("removed replica still counted: %+v", r)
 	}
 	remaining := make(map[string]bool)
 	for range 6 {
