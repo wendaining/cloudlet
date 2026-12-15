@@ -227,7 +227,7 @@ func (s *Store) Claim(ctx context.Context, projectID, actorID uuid.UUID, agent s
 		if err := runActivity(tx, run, &actorID, "run_started", run.Summary, "", statusPointer(TaskStatusReady), statusPointer(TaskStatusInProgress)); err != nil {
 			return err
 		}
-		detail, err := (&Store{db: tx}).GetTask(ctx, projectID, run.TaskID)
+		detail, err := s.withDB(tx).GetTask(ctx, projectID, run.TaskID)
 		if err != nil {
 			return err
 		}

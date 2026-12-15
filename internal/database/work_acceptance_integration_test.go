@@ -1,0 +1,178 @@
+//go:build integration
+
+package database_test
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"log/slog"
+	"net/http/httptest"
+	"slices"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/wendaining/cloudlet/internal/apigen"
+	"github.com/wendaining/cloudlet/internal/config"
+	"github.com/wendaining/cloudlet/internal/controlplane"
+	"github.com/wendaining/cloudlet/internal/gateway"
+	"github.com/wendaining/cloudlet/internal/routes"
+	"github.com/wendaining/cloudlet/internal/staticdeploy"
+	"github.com/wendaining/cloudlet/migrations"
+)
+
+func TestWorkAcceptance(t *testing.T) {
+	ctx := t.Context()
+	store, _, _ := openIntegrationDatabase(t, ctx)
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const password = "acceptance-integration-password"
+	emails := []string{"owner@accept.local", "guest@accept.local"}
+	project, _ := makeProjectOwners(t, store, emails, password)
+	pid := uuid.MustParse(project.ID)
+	sites, err := staticdeploy.New(store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sites.Close()
+	cfg := config.Config{Instance: "acceptance", PublicOrigin: "http://localhost", APIAddress: "127.0.0.1:0", GatewayAddress: "127.0.0.1:0"}
+	gatewayHandler, err := gateway.NewHandler(cfg, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	publisher, err := routes.NewPublisherWithSites(store, gatewayHandler, sites.Handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	front := httptest.NewServer(gatewayHandler)
+	defer front.Close()
+	cfg.GatewayAddress = front.Listener.Addr().String()
+	server := httptest.NewUnstartedServer(nil)
+	defer server.Close()
+	h, cleanup, err := controlplane.NewHandlerWithMCPAndWorkers(store, sites, nil, cfg, slog.Default(), "http://"+server.Listener.Addr().String(), nil, publisher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	server.Config.Handler = h
+	server.Start()
+	api := authenticatedAPI(t, server.URL, newSessionClient(t), emails[0], password)
+	outside := authenticatedAPI(t, server.URL, newSessionClient(t), emails[1], password)
+	upload := func(name, content string) uuid.UUID {
+		t.Helper()
+		uploaded, err := api.UploadStaticSiteVersionWithBodyWithResponse(ctx, project.ID, name, nil, "application/zip", bytes.NewReader(siteZIP(t, content)))
+		if err != nil || uploaded.JSON201 == nil {
+			t.Fatalf("上传站点 %s: %v %v", name, err, uploaded)
+		}
+		return uploaded.JSON201.Id
+	}
+	setup := func(name, text string) uuid.UUID {
+		t.Helper()
+		id := upload(name, text)
+		p, err := api.PublishStaticSiteVersionWithResponse(ctx, project.ID, name, id.String(), apigen.StaticSitePublicationRequest{Hostname: name + ".localhost"})
+		if err != nil || p.JSON200 == nil {
+			t.Fatalf("发布站点 %s: %v %v", name, err, p)
+		}
+		task, err := api.CreateWorkTaskWithResponse(ctx, pid, apigen.CreateWorkTaskRequest{Title: "验收 " + name})
+		if err != nil || task.JSON201 == nil {
+			t.Fatalf("创建验收任务: %v %v", err, task)
+		}
+		start, err := api.TransitionWorkTaskWithResponse(ctx, pid, task.JSON201.Id, apigen.TransitionWorkTaskRequest{Action: "start", ExpectedVersion: 1})
+		if err != nil || start.JSON200 == nil {
+			t.Fatalf("开始验收: %v %v", err, start)
+		}
+		return task.JSON201.Id
+	}
+	task := func(id uuid.UUID) apigen.WorkTaskDetail {
+		t.Helper()
+		res, err := api.GetWorkTaskWithResponse(ctx, pid, id)
+		if err != nil || res.JSON200 == nil {
+			t.Fatalf("读取验收任务: %v %v", err, res)
+		}
+		return *res.JSON200
+	}
+	check := func(id uuid.UUID, name, expected string) apigen.WorkCheck {
+		t.Helper()
+		d := task(id)
+		res, err := api.CheckWorkSiteWithResponse(ctx, pid, id, apigen.CheckWorkSiteRequest{SiteName: name, ExpectedText: expected, ExpectedVersion: d.Task.Version})
+		if err != nil || res.JSON201 == nil {
+			t.Fatalf("验收 %s: %v %v", name, err, res)
+		}
+		return *res.JSON201
+	}
+	activate := func(name, content string) {
+		t.Helper()
+		p, err := api.GetStaticSitePublicationWithResponse(ctx, project.ID, name)
+		if err != nil || p.JSON200 == nil {
+			t.Fatalf("查询站点: %v %v", err, p)
+		}
+		updated, err := api.ActivateStaticSiteVersionWithResponse(ctx, project.ID, name, upload(name, content).String(), apigen.StaticSiteActivationRequest{ExpectedRevision: p.JSON200.Revision})
+		if err != nil || updated.JSON200 == nil {
+			t.Fatalf("切换版本: %v %v", err, updated)
+		}
+	}
+	complete := func(id uuid.UUID, status int) {
+		t.Helper()
+		d := task(id)
+		res, err := api.TransitionWorkTaskWithResponse(ctx, pid, id, apigen.TransitionWorkTaskRequest{ExpectedVersion: d.Task.Version, Action: "complete", Outcome: new("验收通过")})
+		if err != nil || res.StatusCode() != status {
+			t.Fatalf("提交结果: %v %v", err, res)
+		}
+	}
+	const first = "<h1>课程目录</h1>"
+	a := setup("courses", first)
+	b := setup("documents", "<h1>查询文档</h1>")
+	one := check(a, "courses", "课程目录")
+	two := check(b, "documents", "查询文档")
+	if !one.Passed || !two.Passed || one.ResponseDigest != fmt.Sprintf("%x", sha256.Sum256([]byte(first))) || one.Instance != cfg.Instance || one.SchemaVersion != migrations.Version || one.Verifier == "" || one.VersionId == uuid.Nil || one.ArtifactDigest == "" {
+		t.Fatalf("初次验收依据 %+v %+v", one, two)
+	}
+	denied, err := outside.ListWorkChecksWithResponse(ctx, pid, nil)
+	if err != nil || denied.StatusCode() != 404 {
+		t.Fatalf("跨项目访问: %v %v", err, denied)
+	}
+	activate("courses", "<h1>课程维护中</h1>")
+	changed, unchanged := task(a), task(b)
+	if !slices.Equal(changed.Check.Changes, []string{"发布版本已变更"}) || len(unchanged.Check.Changes) != 0 || slices.Contains(changed.AvailableActions, "complete") {
+		t.Fatalf("需要重验的范围 %+v %+v", changed.Check, unchanged.Check)
+	}
+	complete(a, 409)
+	complete(b, 200)
+	projectChecks, err := api.ListWorkChecksWithResponse(ctx, pid, nil)
+	if err != nil || projectChecks.JSON200 == nil || len(projectChecks.JSON200.Checks) != 2 {
+		t.Fatalf("查询验收记录: %v %v", err, projectChecks)
+	}
+	for _, c := range projectChecks.JSON200.Checks {
+		if (c.TaskId == a) != (len(c.Changes) > 0) {
+			t.Fatal("错误的验收范围", c)
+		}
+	}
+	failed := check(a, "courses", "课程目录")
+	if failed.Passed || failed.StatusCode != 200 || failed.VersionId == one.VersionId {
+		t.Fatalf("页面正文错误未检出 %+v", failed)
+	}
+	complete(a, 409)
+	activate("courses", "<h1>课程目录</h1><p>更新</p>")
+	ok := check(a, "courses", "课程目录")
+	if !ok.Passed || len(ok.Changes) > 0 || ok.ResponseDigest == one.ResponseDigest {
+		t.Fatal(ok)
+	}
+	complete(a, 200)
+	history, err := api.ListWorkChecksWithResponse(ctx, pid, &apigen.ListWorkChecksParams{TaskId: &a, Limit: new(2)})
+	if err != nil || history.JSON200 == nil || len(history.JSON200.Checks) != 2 || history.JSON200.Checks[1].Id != failed.Id || history.JSON200.NextBefore == nil {
+		t.Fatalf("历史记录: %v %v", err, history)
+	}
+	earlier, err := api.ListWorkChecksWithResponse(ctx, pid, &apigen.ListWorkChecksParams{TaskId: &a, Before: history.JSON200.NextBefore})
+	if err != nil || earlier.JSON200 == nil || len(earlier.JSON200.Checks) != 1 || earlier.JSON200.Checks[0].Id != one.Id {
+		t.Fatalf("初次验收记录: %v %v", err, earlier)
+	}
+	unpublish, err := api.UnpublishStaticSiteWithResponse(ctx, project.ID, "courses")
+	if err != nil || unpublish.StatusCode() != 204 {
+		t.Fatalf("停止发布: %v %v", err, unpublish)
+	}
+	if after := task(a); !slices.Equal(after.Check.Changes, []string{"站点已停止发布"}) || after.Task.Status != "done" {
+		t.Fatal("历史结果和当前有效性未分开")
+	}
+	t.Logf("两站点通过，替换其中一项后重验失败，切换版本后通过。原始发布 %s，未通过 %s，通过 %s", one.VersionId, failed.VersionId, ok.VersionId)
+}

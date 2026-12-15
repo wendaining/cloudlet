@@ -85,7 +85,7 @@ func NewHandlerWithContainers(store *database.Store, cfg config.Config, logger *
 func newHandler(store *database.Store, sites *staticdeploy.Service, browserService *browser.Service, cfg config.Config, logger *slog.Logger, mcpHandler http.Handler, publication *workerpublish.Service, siteRoutes *routes.Publisher, containers *containerpublish.Service) (http.Handler, func()) {
 	h := &handler{store: store, sites: sites, siteRoutes: siteRoutes, browser: browserService, config: cfg, logger: logger, workers: publication, containers: containers}
 	if store != nil {
-		board, err := workboard.NewStore(store.DB)
+		board, err := workboard.NewStore(store.DB, cfg.Instance)
 		if err != nil {
 			panic(err)
 		}

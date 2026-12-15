@@ -48,7 +48,7 @@ func TestWorkRunHandoff(t *testing.T) {
 	requestJSON(t, b.owner, "POST", target, map[string]any{"agent": "lab", "expected_version": 1, "retries": 6}, 400, nil)
 	run := b.queue(t, task, 1)
 	requestJSON(t, b.owner, "POST", target, body, 409, nil)
-	board, err := workboard.NewStore(b.store.DB)
+	board, err := workboard.NewStore(b.store.DB, "integration")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestWorkRunHandoff(t *testing.T) {
 		t.Fatal(t.Context().Err())
 	}
 	requestJSON(t, b.owner, "POST", runPath+"/heartbeat", map[string]string{"lease_token": winner.Token}, 409, nil)
-	fresh, err := workboard.NewStore(b.store.DB)
+	fresh, err := workboard.NewStore(b.store.DB, "integration")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestWorkRunWakeCancel(t *testing.T) {
 	parked := b.transition(t, task, "park", map[string]any{"parked_until": deadline}, 200)
 	b.queue(t, parked, 0)
 	b.claim(t, false)
-	board, err := workboard.NewStore(b.store.DB)
+	board, err := workboard.NewStore(b.store.DB, "integration")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -77,6 +77,20 @@ type entryRef struct {
 }
 
 func registerWorkboardTools(server *mcp.Server, endpoint string) {
+	boardTool(server, endpoint, "list_checks", "Read the latest acceptance evidence per task, or history for one task. Nonempty changes mean the evidence needs revalidation.",
+		func(ctx context.Context, api *client.Client, in struct {
+			projectInput
+			apigen.ListWorkChecksParams
+		}) (apigen.WorkChecks, error) {
+			return api.ListWorkChecks(ctx, in.ProjectID, &in.ListWorkChecksParams)
+		})
+	boardTool(server, endpoint, "check_site", "Record the actual Gateway home page status, expected text match and version of a published site in this project.",
+		func(ctx context.Context, api *client.Client, in struct {
+			taskRef
+			apigen.CheckWorkSiteRequest
+		}) (apigen.WorkCheck, error) {
+			return api.CheckWorkSite(ctx, in.ProjectID, in.TaskID, in.CheckWorkSiteRequest)
+		})
 	boardTool(server, endpoint, "queue_run", "Queue a task you own for a named local executor. Use the current task version.",
 		func(ctx context.Context, api *client.Client, in struct {
 			taskRef

@@ -535,3 +535,37 @@ func (c *Client) UpdateWorkKnowledge(ctx context.Context, projectID, entryID str
 	}
 	return apigen.WorkKnowledgeEntry{}, workResponseError("update work knowledge", response)
 }
+
+func (c *Client) CheckWorkSite(ctx context.Context, projectID, taskID string, input apigen.CheckWorkSiteRequest) (apigen.WorkCheck, error) {
+	project, err := workUUID(projectID, "project ID")
+	if err != nil {
+		return apigen.WorkCheck{}, err
+	}
+	task, err := workUUID(taskID, "task ID")
+	if err != nil {
+		return apigen.WorkCheck{}, err
+	}
+	reply, err := c.api.CheckWorkSiteWithResponse(ctx, project, task, input)
+	if err != nil {
+		return apigen.WorkCheck{}, fmt.Errorf("verify published site: %w", err)
+	}
+	if reply.JSON201 == nil {
+		return apigen.WorkCheck{}, workResponseError("verify published site", reply)
+	}
+	return *reply.JSON201, nil
+}
+
+func (c *Client) ListWorkChecks(ctx context.Context, projectID string, params *apigen.ListWorkChecksParams) (apigen.WorkChecks, error) {
+	project, err := workUUID(projectID, "project ID")
+	if err != nil {
+		return apigen.WorkChecks{}, err
+	}
+	reply, err := c.api.ListWorkChecksWithResponse(ctx, project, params)
+	if err != nil {
+		return apigen.WorkChecks{}, fmt.Errorf("read acceptance evidence: %w", err)
+	}
+	if reply.JSON200 == nil {
+		return apigen.WorkChecks{}, workResponseError("read acceptance evidence", reply)
+	}
+	return *reply.JSON200, nil
+}

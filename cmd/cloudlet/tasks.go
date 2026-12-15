@@ -24,6 +24,7 @@ func newTasksCommand() *cobra.Command {
 	_ = tasks.MarkPersistentFlagRequired("project")
 
 	tasks.AddCommand(
+		newSiteCheckCommand(&endpoint, &cookie, &project),
 		newTasksListCommand(&endpoint, &cookie, &output, &project),
 		newTasksGetCommand(&endpoint, &cookie, &output, &project),
 		newTasksCreateCommand(&endpoint, &cookie, &output, &project),
@@ -37,6 +38,38 @@ func newTasksCommand() *cobra.Command {
 		newTasksWithdrawCommand(&endpoint, &cookie, &output, &project),
 	)
 	return tasks
+}
+
+func newSiteCheckCommand(endpoint, cookie, project *string) *cobra.Command {
+	var input apigen.CheckWorkSiteRequest
+	check := &cobra.Command{Use: "check-site <task-id>", Short: "Verify the published home page and save its version and response digest", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			api, err := projectClient(*endpoint, *cookie)
+			if err != nil {
+				return err
+			}
+			check, err := api.CheckWorkSite(cmd.Context(), *project, args[0], input)
+			if err != nil {
+				return err
+			}
+			if err := json.NewEncoder(cmd.OutOrStdout()).Encode(check); err != nil {
+				return err
+			}
+			if !check.Passed {
+				return fmt.Errorf("site %s did not meet its acceptance criteria (HTTP %d)", check.SiteName, check.StatusCode)
+			}
+			return nil
+		},
+	}
+	check.Flags().StringVar(&input.SiteName, "site", "", "published site name")
+	check.Flags().StringVar(&input.ExpectedText, "contains", "", "expected home page text")
+	check.Flags().IntVar(&input.ExpectedVersion, "expected-version", 0, "task version read by the caller")
+	for _, name := range []string{"site", "contains", "expected-version"} {
+		if err := check.MarkFlagRequired(name); err != nil {
+			panic(err)
+		}
+	}
+	return check
 }
 
 func newTasksListCommand(endpoint, cookie, output, project *string) *cobra.Command {

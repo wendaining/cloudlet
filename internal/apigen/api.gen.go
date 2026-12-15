@@ -614,6 +614,13 @@ type CaptureBrowserDownloadRequest struct {
 	TimeoutMs *int   `json:"timeout_ms,omitempty"`
 }
 
+// CheckWorkSiteRequest defines model for CheckWorkSiteRequest.
+type CheckWorkSiteRequest struct {
+	ExpectedText    string `json:"expected_text"`
+	ExpectedVersion int    `json:"expected_version"`
+	SiteName        string `json:"site_name"`
+}
+
 // ClaimWorkRunRequest defines model for ClaimWorkRunRequest.
 type ClaimWorkRunRequest struct {
 	Agent string `json:"agent"`
@@ -1310,6 +1317,30 @@ type WithdrawWorkRequestRequest struct {
 	Reason string `json:"reason"`
 }
 
+// WorkCheck defines model for WorkCheck.
+type WorkCheck struct {
+	ActorId           openapi_types.UUID `json:"actor_id"`
+	ArtifactDigest    string             `json:"artifact_digest"`
+	Changes           []string           `json:"changes"`
+	CheckedAt         time.Time          `json:"checked_at"`
+	ExpectedText      string             `json:"expected_text"`
+	Host              string             `json:"host"`
+	Id                openapi_types.UUID `json:"id"`
+	Instance          string             `json:"instance"`
+	Passed            bool               `json:"passed"`
+	ProjectId         openapi_types.UUID `json:"project_id"`
+	RequirementDigest string             `json:"requirement_digest"`
+	ResponseDigest    string             `json:"response_digest"`
+	Revision          time.Time          `json:"revision"`
+	SchemaVersion     int64              `json:"schema_version"`
+	SiteId            openapi_types.UUID `json:"site_id"`
+	SiteName          string             `json:"site_name"`
+	StatusCode        int                `json:"status_code"`
+	TaskId            openapi_types.UUID `json:"task_id"`
+	Verifier          string             `json:"verifier"`
+	VersionId         openapi_types.UUID `json:"version_id"`
+}
+
 // WorkChecklistItem defines model for WorkChecklistItem.
 type WorkChecklistItem struct {
 	CompletedAt *time.Time          `json:"completed_at,omitempty"`
@@ -1322,6 +1353,12 @@ type WorkChecklistItem struct {
 	TaskId      openapi_types.UUID  `json:"task_id"`
 	Title       string              `json:"title"`
 	UpdatedAt   time.Time           `json:"updated_at"`
+}
+
+// WorkChecks defines model for WorkChecks.
+type WorkChecks struct {
+	Checks     []WorkCheck         `json:"checks"`
+	NextBefore *openapi_types.UUID `json:"next_before,omitempty"`
 }
 
 // WorkClaim defines model for WorkClaim.
@@ -1520,6 +1557,7 @@ type WorkTaskActivityPage struct {
 type WorkTaskDetail struct {
 	Activity         []WorkTaskEvent     `json:"activity"`
 	AvailableActions []WorkTaskAction    `json:"available_actions"`
+	Check            *WorkCheck          `json:"check,omitempty"`
 	Checklist        []WorkChecklistItem `json:"checklist"`
 	Dependencies     []WorkDependency    `json:"dependencies"`
 	Requests         []WorkRequest       `json:"requests"`
@@ -1822,6 +1860,13 @@ type GetBrowserPageTextParams struct {
 	Selector *string `form:"selector,omitempty" json:"selector,omitempty"`
 }
 
+// ListWorkChecksParams defines parameters for ListWorkChecks.
+type ListWorkChecksParams struct {
+	TaskId *openapi_types.UUID `form:"task_id,omitempty" json:"task_id,omitempty"`
+	Before *openapi_types.UUID `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int                `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // CreateContainerParams defines parameters for CreateContainer.
 type CreateContainerParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
@@ -2080,6 +2125,9 @@ type AddWorkChecklistItemJSONRequestBody = AddWorkChecklistItemRequest
 // UpdateWorkChecklistItemJSONRequestBody defines body for UpdateWorkChecklistItem for application/json ContentType.
 type UpdateWorkChecklistItemJSONRequestBody = UpdateWorkChecklistItemRequest
 
+// CheckWorkSiteJSONRequestBody defines body for CheckWorkSite for application/json ContentType.
+type CheckWorkSiteJSONRequestBody = CheckWorkSiteRequest
+
 // AddWorkTaskDependencyJSONRequestBody defines body for AddWorkTaskDependency for application/json ContentType.
 type AddWorkTaskDependencyJSONRequestBody = AddWorkDependencyRequest
 
@@ -2333,6 +2381,11 @@ type ClientInterface interface {
 	//
 	// 项目所有者调整项目额度。三个额度字段都必须提供且为正整数；新额度低于活动预留占用时返回 409，原额度与预留保持不变。.
 	UpdateProjectCapacity(ctx context.Context, projectID string, body UpdateProjectCapacityJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListWorkChecks performs a GET /api/v1/projects/{projectID}/checks (the `ListWorkChecks` operationId) request.
+	//
+	// 列出每项任务的最新验收，指定任务时返回该任务的验收历史。.
+	ListWorkChecks(ctx context.Context, projectID openapi_types.UUID, params *ListWorkChecksParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateContainerWithBody performs a POST /api/v1/projects/{projectID}/containers (the `CreateContainer` operationId) request,
 	// with any type of body and a specified content type.
@@ -2789,6 +2842,18 @@ type ClientInterface interface {
 	// UpdateWorkChecklistItem performs a PATCH /api/v1/projects/{projectID}/tasks/{taskID}/checklist/{itemID} (the `UpdateWorkChecklistItem` operationId) request.
 	// Takes a body of the `application/json` content type.
 	UpdateWorkChecklistItem(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, itemID openapi_types.UUID, body UpdateWorkChecklistItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CheckWorkSiteWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/checks (the `CheckWorkSite` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。.
+	CheckWorkSiteWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CheckWorkSite performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/checks (the `CheckWorkSite` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。.
+	CheckWorkSite(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CheckWorkSiteJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AddWorkTaskDependencyWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/dependencies (the `AddWorkTaskDependency` operationId) request,
 	// with any type of body and a specified content type.
@@ -3455,6 +3520,21 @@ func (c *Client) UpdateProjectCapacityWithBody(ctx context.Context, projectID st
 // 项目所有者调整项目额度。三个额度字段都必须提供且为正整数；新额度低于活动预留占用时返回 409，原额度与预留保持不变。.
 func (c *Client) UpdateProjectCapacity(ctx context.Context, projectID string, body UpdateProjectCapacityJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateProjectCapacityRequest(c.Server, projectID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListWorkChecks performs a GET /api/v1/projects/{projectID}/checks (the `ListWorkChecks` operationId) request.
+//
+// 列出每项任务的最新验收，指定任务时返回该任务的验收历史。.
+func (c *Client) ListWorkChecks(ctx context.Context, projectID openapi_types.UUID, params *ListWorkChecksParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkChecksRequest(c.Server, projectID, params)
 	if err != nil {
 		return nil, err
 	}
@@ -4821,6 +4901,38 @@ func (c *Client) UpdateWorkChecklistItemWithBody(ctx context.Context, projectID 
 // Takes a body of the `application/json` content type.
 func (c *Client) UpdateWorkChecklistItem(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, itemID openapi_types.UUID, body UpdateWorkChecklistItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateWorkChecklistItemRequest(c.Server, projectID, taskID, itemID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CheckWorkSiteWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/checks (the `CheckWorkSite` operationId) request,
+// with any type of body and a specified content type.
+//
+// 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。.
+func (c *Client) CheckWorkSiteWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCheckWorkSiteRequestWithBody(c.Server, projectID, taskID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CheckWorkSite performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/checks (the `CheckWorkSite` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。.
+func (c *Client) CheckWorkSite(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CheckWorkSiteJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCheckWorkSiteRequest(c.Server, projectID, taskID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6482,6 +6594,91 @@ func NewUpdateProjectCapacityRequestWithBody(server string, projectID string, co
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListWorkChecksRequest constructs an http.Request for the ListWorkChecks method
+func NewListWorkChecksRequest(server string, projectID openapi_types.UUID, params *ListWorkChecksParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/checks", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.TaskId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "task_id", *params.TaskId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Before != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -9960,6 +10157,60 @@ func NewUpdateWorkChecklistItemRequestWithBody(server string, projectID openapi_
 	return req, nil
 }
 
+// NewCheckWorkSiteRequest calls the generic CheckWorkSite builder with application/json body
+func NewCheckWorkSiteRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, body CheckWorkSiteJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCheckWorkSiteRequestWithBody(server, projectID, taskID, "application/json", bodyReader)
+}
+
+// NewCheckWorkSiteRequestWithBody constructs an http.Request for the CheckWorkSite method, with any body, and a specified content type
+func NewCheckWorkSiteRequestWithBody(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/checks", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewAddWorkTaskDependencyRequest calls the generic AddWorkTaskDependency builder with application/json body
 func NewAddWorkTaskDependencyRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, body AddWorkTaskDependencyJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -11018,6 +11269,13 @@ type ClientWithResponsesInterface interface {
 	// 项目所有者调整项目额度。三个额度字段都必须提供且为正整数；新额度低于活动预留占用时返回 409，原额度与预留保持不变。.
 	UpdateProjectCapacityWithResponse(ctx context.Context, projectID string, body UpdateProjectCapacityJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectCapacityResponse, error)
 
+	// ListWorkChecksWithResponse performs a GET /api/v1/projects/{projectID}/checks (the `ListWorkChecks` operationId) request.
+	//
+	// 列出每项任务的最新验收，指定任务时返回该任务的验收历史。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWorkChecksWithResponse(ctx context.Context, projectID openapi_types.UUID, params *ListWorkChecksParams, reqEditors ...RequestEditorFn) (*ListWorkChecksResponse, error)
+
 	// CreateContainerWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/containers (the `CreateContainer` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -11599,6 +11857,20 @@ type ClientWithResponsesInterface interface {
 	// UpdateWorkChecklistItemWithResponse performs a PATCH /api/v1/projects/{projectID}/tasks/{taskID}/checklist/{itemID} (the `UpdateWorkChecklistItem` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	UpdateWorkChecklistItemWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, itemID openapi_types.UUID, body UpdateWorkChecklistItemJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateWorkChecklistItemResponse, error)
+
+	// CheckWorkSiteWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/checks (the `CheckWorkSite` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CheckWorkSiteWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CheckWorkSiteResponse, error)
+
+	// CheckWorkSiteWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/checks (the `CheckWorkSite` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。.
+	CheckWorkSiteWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CheckWorkSiteJSONRequestBody, reqEditors ...RequestEditorFn) (*CheckWorkSiteResponse, error)
 
 	// AddWorkTaskDependencyWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/dependencies (the `AddWorkTaskDependency` operationId) request,
 	// with any type of body and a specified content type.
@@ -13291,6 +13563,89 @@ func (r UpdateProjectCapacityResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r UpdateProjectCapacityResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListWorkChecksResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkChecks
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkChecksResponse) GetJSON200() *WorkChecks {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListWorkChecksResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListWorkChecksResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListWorkChecksResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListWorkChecksResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ListWorkChecksResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListWorkChecksResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkChecksResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkChecksResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkChecksResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkChecksResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -18360,6 +18715,89 @@ func (r UpdateWorkChecklistItemResponse) ContentType() string {
 	return ""
 }
 
+type CheckWorkSiteResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *WorkCheck
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CheckWorkSiteResponse) GetJSON201() *WorkCheck {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CheckWorkSiteResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CheckWorkSiteResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CheckWorkSiteResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CheckWorkSiteResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CheckWorkSiteResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CheckWorkSiteResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CheckWorkSiteResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CheckWorkSiteResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CheckWorkSiteResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CheckWorkSiteResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type AddWorkTaskDependencyResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -20147,6 +20585,19 @@ func (c *ClientWithResponses) UpdateProjectCapacityWithResponse(ctx context.Cont
 	return ParseUpdateProjectCapacityResponse(rsp)
 }
 
+// ListWorkChecksWithResponse performs a GET /api/v1/projects/{projectID}/checks (the `ListWorkChecks` operationId) request.
+//
+// 列出每项任务的最新验收，指定任务时返回该任务的验收历史。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWorkChecksWithResponse(ctx context.Context, projectID openapi_types.UUID, params *ListWorkChecksParams, reqEditors ...RequestEditorFn) (*ListWorkChecksResponse, error) {
+	rsp, err := c.ListWorkChecks(ctx, projectID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkChecksResponse(rsp)
+}
+
 // CreateContainerWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/containers (the `CreateContainer` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -21273,6 +21724,32 @@ func (c *ClientWithResponses) UpdateWorkChecklistItemWithResponse(ctx context.Co
 		return nil, err
 	}
 	return ParseUpdateWorkChecklistItemResponse(rsp)
+}
+
+// CheckWorkSiteWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/checks (the `CheckWorkSite` operationId) request,
+// with any type of body and a specified content type.
+//
+// 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CheckWorkSiteWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CheckWorkSiteResponse, error) {
+	rsp, err := c.CheckWorkSiteWithBody(ctx, projectID, taskID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCheckWorkSiteResponse(rsp)
+}
+
+// CheckWorkSiteWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/checks (the `CheckWorkSite` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 通过 Gateway 实际检查项目的已发布站点首页，记录版本、条件与结果。.
+func (c *ClientWithResponses) CheckWorkSiteWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CheckWorkSiteJSONRequestBody, reqEditors ...RequestEditorFn) (*CheckWorkSiteResponse, error) {
+	rsp, err := c.CheckWorkSite(ctx, projectID, taskID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCheckWorkSiteResponse(rsp)
 }
 
 // AddWorkTaskDependencyWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/dependencies (the `AddWorkTaskDependency` operationId) request,
@@ -22658,6 +23135,74 @@ func ParseUpdateProjectCapacityResponse(rsp *http.Response) (*UpdateProjectCapac
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest ProjectCapacity
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListWorkChecksResponse parses an HTTP response from a ListWorkChecksWithResponse call
+func ParseListWorkChecksResponse(rsp *http.Response) (*ListWorkChecksResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkChecksResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkChecks
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -26912,6 +27457,74 @@ func ParseUpdateWorkChecklistItemResponse(rsp *http.Response) (*UpdateWorkCheckl
 	return response, nil
 }
 
+// ParseCheckWorkSiteResponse parses an HTTP response from a CheckWorkSiteWithResponse call
+func ParseCheckWorkSiteResponse(rsp *http.Response) (*CheckWorkSiteResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CheckWorkSiteResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest WorkCheck
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseAddWorkTaskDependencyResponse parses an HTTP response from a AddWorkTaskDependencyWithResponse call
 func ParseAddWorkTaskDependencyResponse(rsp *http.Response) (*AddWorkTaskDependencyResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -28138,6 +28751,9 @@ type ServerInterface interface {
 	// (PATCH /api/v1/projects/{projectID}/capacity)
 	UpdateProjectCapacity(c *gin.Context, projectID string)
 
+	// (GET /api/v1/projects/{projectID}/checks)
+	ListWorkChecks(c *gin.Context, projectID openapi_types.UUID, params ListWorkChecksParams)
+
 	// (POST /api/v1/projects/{projectID}/containers)
 	CreateContainer(c *gin.Context, projectID string, params CreateContainerParams)
 
@@ -28326,6 +28942,9 @@ type ServerInterface interface {
 
 	// (PATCH /api/v1/projects/{projectID}/tasks/{taskID}/checklist/{itemID})
 	UpdateWorkChecklistItem(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, itemID openapi_types.UUID)
+
+	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/checks)
+	CheckWorkSite(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
 
 	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/dependencies)
 	AddWorkTaskDependency(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
@@ -29245,6 +29864,58 @@ func (siw *ServerInterfaceWrapper) UpdateProjectCapacity(c *gin.Context) {
 	}
 
 	siw.Handler.UpdateProjectCapacity(c, projectID)
+}
+
+// ListWorkChecks operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkChecks(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkChecksParams
+
+	// ------------- Optional query parameter "task_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "task_id", c.Request.URL.Query(), &params.TaskId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter task_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", c.Request.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter before: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWorkChecks(c, projectID, params)
 }
 
 // CreateContainer operation middleware
@@ -31761,6 +32432,40 @@ func (siw *ServerInterfaceWrapper) UpdateWorkChecklistItem(c *gin.Context) {
 	siw.Handler.UpdateWorkChecklistItem(c, projectID, taskID, itemID)
 }
 
+// CheckWorkSite operation middleware
+func (siw *ServerInterfaceWrapper) CheckWorkSite(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CheckWorkSite(c, projectID, taskID)
+}
+
 // AddWorkTaskDependency operation middleware
 func (siw *ServerInterfaceWrapper) AddWorkTaskDependency(c *gin.Context) {
 
@@ -32501,4 +33206,6 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/runs/:runID/heartbeat", wrapper.RenewWorkRun)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/runs/:runID/events", wrapper.ReportWorkRun)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/runs/:runID/cancel", wrapper.CancelWorkRun)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/checks", wrapper.ListWorkChecks)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/checks", wrapper.CheckWorkSite)
 }

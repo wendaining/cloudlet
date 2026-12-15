@@ -160,7 +160,7 @@ func (s *Store) Report(ctx context.Context, projectID, runID, actorID uuid.UUID,
 				return fmt.Errorf("保存任务 %s 下一步: %w", task.ID, err)
 			}
 		}
-		board := &Store{db: tx}
+		board := s.withDB(tx)
 		switch in.Kind {
 		case "decision":
 			if err := finishRun(tx, run, RunWaiting, event.Summary, now); err != nil {
