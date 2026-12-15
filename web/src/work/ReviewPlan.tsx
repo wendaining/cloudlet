@@ -6,6 +6,7 @@ import type { Goal, Task } from './api';
 import { useWorkspace, useChange } from './hooks';
 import { date, statusText } from './labels';
 import { Hint } from './Shared';
+import { ExecutorField } from './Executors';
 import s from './pages.module.css';
 import f from './forms.module.css';
 
@@ -109,13 +110,7 @@ export function ReviewPlan({ goal, tasks }: { goal: Goal; tasks: Task[] }) {
             <p className={f.note}>
               到期时自动创建一项关联任务，由你在本机启动的同名执行端领取。暂停目标或更换负责人会停止计划。
             </p>
-            <Form.Item
-              label="执行端名称"
-              name="agent"
-              rules={[{ required: true, whitespace: true }]}
-            >
-              <Input maxLength={64} />
-            </Form.Item>
+            <ExecutorField />
             <Form.Item
               label="复查间隔（分钟）"
               name="minutes"

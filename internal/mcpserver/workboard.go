@@ -77,6 +77,10 @@ type entryRef struct {
 }
 
 func registerWorkboardTools(server *mcp.Server, endpoint string) {
+	boardTool(server, endpoint, "list_work_executors", "List this account's project queues and the most recent polls or renewals. A recent poll does not guarantee a live process.",
+		func(ctx context.Context, api *client.Client, in projectInput) (apigen.WorkExecutors, error) {
+			return api.ListWorkExecutors(ctx, in.ProjectID)
+		})
 	boardTool(server, endpoint, "create_evaluation", "As project owner, create a pair of trials from a source task's file and correction event. Both start from the same page, only one gets the correction.",
 		func(ctx context.Context, api *client.Client, in struct {
 			taskRef

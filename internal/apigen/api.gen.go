@@ -1746,6 +1746,22 @@ type WorkEvaluations struct {
 	Evaluations []WorkEvaluation `json:"evaluations"`
 }
 
+// WorkExecutor defines model for WorkExecutor.
+type WorkExecutor struct {
+	Agent      string     `json:"agent"`
+	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
+	Queued     int        `json:"queued"`
+
+	// Recent 是否在最近一个租约周期内轮询或续约过。
+	Recent  bool `json:"recent"`
+	Running int  `json:"running"`
+}
+
+// WorkExecutors defines model for WorkExecutors.
+type WorkExecutors struct {
+	Executors []WorkExecutor `json:"executors"`
+}
+
 // WorkFeedItem defines model for WorkFeedItem.
 type WorkFeedItem struct {
 	Event       WorkTaskEvent `json:"event"`
@@ -3099,6 +3115,11 @@ type ClientInterface interface {
 	//
 	// 保存抽象阶段工作线、提交线及 1 对 N 映射关系。.
 	SaveEvolutionGraph(ctx context.Context, projectID string, runID string, body SaveEvolutionGraphJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListWorkExecutors performs a GET /api/v1/projects/{projectID}/executors (the `ListWorkExecutors` operationId) request.
+	//
+	// 查询本人在本项目的执行端最近联系和当前队列。不会返回其他成员的执行端。.
+	ListWorkExecutors(ctx context.Context, projectID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListWorkGoals performs a GET /api/v1/projects/{projectID}/goals (the `ListWorkGoals` operationId) request.
 	ListWorkGoals(ctx context.Context, projectID openapi_types.UUID, params *ListWorkGoalsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -4649,6 +4670,21 @@ func (c *Client) SaveEvolutionGraphWithBody(ctx context.Context, projectID strin
 // 保存抽象阶段工作线、提交线及 1 对 N 映射关系。.
 func (c *Client) SaveEvolutionGraph(ctx context.Context, projectID string, runID string, body SaveEvolutionGraphJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSaveEvolutionGraphRequest(c.Server, projectID, runID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListWorkExecutors performs a GET /api/v1/projects/{projectID}/executors (the `ListWorkExecutors` operationId) request.
+//
+// 查询本人在本项目的执行端最近联系和当前队列。不会返回其他成员的执行端。.
+func (c *Client) ListWorkExecutors(ctx context.Context, projectID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkExecutorsRequest(c.Server, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -8983,6 +9019,40 @@ func NewSaveEvolutionGraphRequestWithBody(server string, projectID string, runID
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListWorkExecutorsRequest constructs an http.Request for the ListWorkExecutors method
+func NewListWorkExecutorsRequest(server string, projectID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/executors", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -13783,6 +13853,13 @@ type ClientWithResponsesInterface interface {
 	// 保存抽象阶段工作线、提交线及 1 对 N 映射关系。.
 	SaveEvolutionGraphWithResponse(ctx context.Context, projectID string, runID string, body SaveEvolutionGraphJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveEvolutionGraphResponse, error)
 
+	// ListWorkExecutorsWithResponse performs a GET /api/v1/projects/{projectID}/executors (the `ListWorkExecutors` operationId) request.
+	//
+	// 查询本人在本项目的执行端最近联系和当前队列。不会返回其他成员的执行端。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWorkExecutorsWithResponse(ctx context.Context, projectID openapi_types.UUID, reqEditors ...RequestEditorFn) (*ListWorkExecutorsResponse, error)
+
 	// ListWorkGoalsWithResponse performs a GET /api/v1/projects/{projectID}/goals (the `ListWorkGoals` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -17653,6 +17730,75 @@ func (r SaveEvolutionGraphResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r SaveEvolutionGraphResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListWorkExecutorsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkExecutors
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkExecutorsResponse) GetJSON200() *WorkExecutors {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListWorkExecutorsResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListWorkExecutorsResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListWorkExecutorsResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListWorkExecutorsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkExecutorsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkExecutorsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkExecutorsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkExecutorsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -24866,6 +25012,19 @@ func (c *ClientWithResponses) SaveEvolutionGraphWithResponse(ctx context.Context
 	return ParseSaveEvolutionGraphResponse(rsp)
 }
 
+// ListWorkExecutorsWithResponse performs a GET /api/v1/projects/{projectID}/executors (the `ListWorkExecutors` operationId) request.
+//
+// 查询本人在本项目的执行端最近联系和当前队列。不会返回其他成员的执行端。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWorkExecutorsWithResponse(ctx context.Context, projectID openapi_types.UUID, reqEditors ...RequestEditorFn) (*ListWorkExecutorsResponse, error) {
+	rsp, err := c.ListWorkExecutors(ctx, projectID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkExecutorsResponse(rsp)
+}
+
 // ListWorkGoalsWithResponse performs a GET /api/v1/projects/{projectID}/goals (the `ListWorkGoals` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -28800,6 +28959,60 @@ func ParseSaveEvolutionGraphResponse(rsp *http.Response) (*SaveEvolutionGraphRes
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListWorkExecutorsResponse parses an HTTP response from a ListWorkExecutorsWithResponse call
+func ParseListWorkExecutorsResponse(rsp *http.Response) (*ListWorkExecutorsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkExecutorsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkExecutors
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -34249,6 +34462,9 @@ type ServerInterface interface {
 	// (PUT /api/v1/projects/{projectID}/evolutions/{runID}/graph)
 	SaveEvolutionGraph(c *gin.Context, projectID string, runID string)
 
+	// (GET /api/v1/projects/{projectID}/executors)
+	ListWorkExecutors(c *gin.Context, projectID openapi_types.UUID)
+
 	// (GET /api/v1/projects/{projectID}/goals)
 	ListWorkGoals(c *gin.Context, projectID openapi_types.UUID, params ListWorkGoalsParams)
 
@@ -36246,6 +36462,31 @@ func (siw *ServerInterfaceWrapper) SaveEvolutionGraph(c *gin.Context) {
 	}
 
 	siw.Handler.SaveEvolutionGraph(c, projectID, runID)
+}
+
+// ListWorkExecutors operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkExecutors(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWorkExecutors(c, projectID)
 }
 
 // ListWorkGoals operation middleware
@@ -39467,6 +39708,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID/knowledge/:entryID", wrapper.UpdateWorkKnowledge)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/runs", wrapper.QueueWorkRun)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/runs", wrapper.ListWorkRuns)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/executors", wrapper.ListWorkExecutors)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/runs/claim", wrapper.ClaimWorkRun)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/runs/:runID/heartbeat", wrapper.RenewWorkRun)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/runs/:runID/events", wrapper.ReportWorkRun)

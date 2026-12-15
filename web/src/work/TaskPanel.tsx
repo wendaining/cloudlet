@@ -31,6 +31,7 @@ import { ActivityStream, Trace } from './Trace';
 import { useTimeline } from './history';
 import { Actions } from './Actions';
 import { WatchButton } from './ActivityFeed';
+import { QueuedExecutor } from './Executors';
 import { Evidence, EvidenceBar } from './Evidence';
 import { Resources } from './Resources';
 import { Evaluations } from './Evaluations';
@@ -203,7 +204,7 @@ function Panel({
   back: string;
   fullscreen: boolean;
 }) {
-  const { members, session, isOwner } = useWorkspace();
+  const { members, session, isOwner, canWrite } = useWorkspace();
   const { task, requests, check, runs } = detail;
   const timeline = useTimeline(detail);
   const { hash } = useLocation();
@@ -293,6 +294,10 @@ function Panel({
             <span>{recent.summary}</span>
           </div>
         )}
+      {canWrite &&
+        recent?.state === 'queued' &&
+        recent.requested_by === session.user.id &&
+        !detail.evaluation_source_id && <QueuedExecutor agent={recent.agent} />}
       {pending.length > 0 && tab !== 'requests' && (
         <div className={s.requests}>
           {pending.map((r) => (

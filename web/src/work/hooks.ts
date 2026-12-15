@@ -15,6 +15,7 @@ export type Workspace = {
   canWrite: boolean;
   isOwner: boolean;
   api: ReturnType<typeof boardAPI>;
+  connect: (agent: string) => void;
 };
 
 export function useWorkspace() {

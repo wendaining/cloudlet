@@ -6,6 +6,21 @@ import (
 	"github.com/wendaining/cloudlet/internal/apigen"
 )
 
+func (c *Client) ListWorkExecutors(ctx context.Context, projectID string) (apigen.WorkExecutors, error) {
+	project, err := workUUID(projectID, "project ID")
+	if err != nil {
+		return apigen.WorkExecutors{}, err
+	}
+	response, err := c.api.ListWorkExecutorsWithResponse(ctx, project)
+	if err != nil {
+		return apigen.WorkExecutors{}, fmt.Errorf("list executor contacts: %w", err)
+	}
+	if response.JSON200 == nil {
+		return apigen.WorkExecutors{}, workResponseError("list executor contacts", response)
+	}
+	return *response.JSON200, nil
+}
+
 func (c *Client) ListWorkRuns(ctx context.Context, projectID string, input *apigen.ListWorkRunsParams) (apigen.WorkRuns, error) {
 	project, err := workUUID(projectID, "project ID")
 	if err != nil {
