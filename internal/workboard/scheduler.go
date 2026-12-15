@@ -13,7 +13,7 @@ import (
 // Reconcile uses PostgreSQL time and locks, so a restart or another controller
 // cannot wake a task twice. A batch limits time spent holding row locks.
 func (s *Store) Reconcile(ctx context.Context) error {
-	return s.writeTransaction(ctx, func(tx *gorm.DB) error {
+	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
 		now, err := databaseTime(tx)
 		if err != nil {
 			return err
@@ -69,6 +69,10 @@ func (s *Store) Reconcile(ctx context.Context) error {
 		}
 		return s.issueReviews(ctx, tx, now)
 	})
+	if err != nil {
+		return err
+	}
+	return s.collectResources(ctx)
 }
 
 func (s *Store) RunScheduler(ctx context.Context) error {

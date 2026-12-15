@@ -77,6 +77,28 @@ type entryRef struct {
 }
 
 func registerWorkboardTools(server *mcp.Server, endpoint string) {
+	boardTool(server, endpoint, "list_task_resources", "List project resource ownership, current borrowers and cleanup results.",
+		func(ctx context.Context, api *client.Client, in struct {
+			projectInput
+			apigen.ListWorkResourcesParams
+		}) (apigen.WorkResources, error) {
+			return api.ListWorkResources(ctx, in.ProjectID, &in.ListWorkResourcesParams)
+		})
+	boardTool(server, endpoint, "attach_task_resource", "As project owner, associate a container ID, browser session ID, postgres binding name or file (site version ID) with this task. Temporary runtimes stop after use.",
+		func(ctx context.Context, api *client.Client, in struct {
+			taskRef
+			apigen.AttachWorkResourceRequest
+		}) (apigen.WorkResource, error) {
+			return api.AttachWorkResource(ctx, in.ProjectID, in.TaskID, in.AttachWorkResourceRequest)
+		})
+	boardTool(server, endpoint, "manage_task_resource", "As project owner, borrow, return, transfer, retain, inspect or release a task resource using the version read from the ledger.",
+		func(ctx context.Context, api *client.Client, in struct {
+			projectInput
+			ResourceID string `json:"resource_id"`
+			apigen.ManageWorkResourceRequest
+		}) (apigen.WorkResource, error) {
+			return api.ManageWorkResource(ctx, in.ProjectID, in.ResourceID, in.ManageWorkResourceRequest)
+		})
 	boardTool(server, endpoint, "list_checks", "Read the latest acceptance evidence per task, or history for one task. Nonempty changes mean the evidence needs revalidation.",
 		func(ctx context.Context, api *client.Client, in struct {
 			projectInput

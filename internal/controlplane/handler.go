@@ -89,7 +89,7 @@ func newHandler(store *database.Store, sites *staticdeploy.Service, browserServi
 		if err != nil {
 			panic(err)
 		}
-		h.workboard = board
+		h.workboard = board.WithRuntime(workboard.Runtime{Containers: containers, Browser: browserService, Sites: sites})
 	}
 	router := gin.New()
 	router.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })

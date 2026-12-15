@@ -22,6 +22,7 @@ func (s *Store) PrepareStaticSiteCleanup(ctx context.Context, before time.Time, 
 			return fmt.Errorf("lock static site route snapshot: %w", err)
 		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("NOT EXISTS (SELECT 1 FROM work_resources r WHERE r.kind = 'file' AND r.reference = static_site_versions.id::text AND r.state = 'attached')").
 			Where("(cleanup_pending OR created_at < ?) AND NOT EXISTS (SELECT 1 FROM project_routes WHERE static_site_version_id = static_site_versions.id)", before).
 			Order("cleanup_pending DESC, created_at, id").Take(&version).Error; err != nil {
 			return err

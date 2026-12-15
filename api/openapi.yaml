@@ -3912,6 +3912,132 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/tasks/{taskID}/resources:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: taskID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: attachWorkResource
+      description: 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttachWorkResourceRequest"
+      responses:
+        "201":
+          description: 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkResource"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/task-resources:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listWorkResources
+      description: 读取任务资源、借用关系和回收结果。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: task_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 读取任务资源、借用关系和回收结果。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkResources"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/task-resources/{resourceID}/actions:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: resourceID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: manageWorkResource
+      description: 项目所有者借用、归还、移交、保留、核对或解除资源关联。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManageWorkResourceRequest"
+      responses:
+        "200":
+          description: 项目所有者借用、归还、移交、保留、核对或解除资源关联。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkResource"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   parameters:
     BrowserProjectID:
@@ -6940,6 +7066,164 @@ components:
         next_before:
           type: string
           format: uuid
+    WorkResourceKind:
+      type: string
+      enum:
+        - container
+        - browser
+        - postgres
+        - file
+      x-enum-varnames:
+        - ResourceKindContainer
+        - ResourceKindBrowser
+        - ResourceKindPostgres
+        - ResourceKindFile
+    WorkResourceAction:
+      type: string
+      enum:
+        - borrow
+        - return
+        - transfer
+        - retain
+        - release
+        - inspect
+      x-enum-varnames:
+        - ResourceActionBorrow
+        - ResourceActionReturn
+        - ResourceActionTransfer
+        - ResourceActionRetain
+        - ResourceActionRelease
+        - ResourceActionInspect
+    WorkResourceLoan:
+      type: object
+      additionalProperties: false
+      required:
+        - task_id
+        - reason
+        - created_at
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    WorkResource:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - project_id
+        - source_task_id
+        - owner_task_id
+        - actor_id
+        - kind
+        - reference
+        - identity
+        - label
+        - reason
+        - temporary
+        - state
+        - observed
+        - loans
+        - created_at
+        - updated_at
+        - version
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        source_task_id:
+          type: string
+          format: uuid
+        owner_task_id:
+          type: string
+          format: uuid
+        actor_id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/WorkResourceKind"
+        reference:
+          type: string
+        identity:
+          type: string
+        label:
+          type: string
+        reason:
+          type: string
+        temporary:
+          type: boolean
+        state:
+          type: string
+        observed:
+          type: string
+        loans:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkResourceLoan"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+    WorkResources:
+      type: object
+      additionalProperties: false
+      required:
+        - resources
+      properties:
+        resources:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkResource"
+    AttachWorkResourceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - reference
+        - reason
+      properties:
+        kind:
+          $ref: "#/components/schemas/WorkResourceKind"
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 200
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        temporary:
+          type: boolean
+    ManageWorkResourceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - action
+        - reason
+        - expected_version
+      properties:
+        action:
+          $ref: "#/components/schemas/WorkResourceAction"
+        task_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        expected_version:
+          type: integer
   responses:
     StaticSiteVersion:
       description: 不可变静态站点版本

@@ -30,6 +30,7 @@ import {
 import { ActivityStream, Trace } from './Trace';
 import { Actions } from './Actions';
 import { Evidence, EvidenceBar } from './Evidence';
+import { Resources } from './Resources';
 import s from './panel.module.css';
 
 function Checklist({ detail }: { detail: Detail }) {
@@ -332,6 +333,11 @@ function Panel({
             key: 'evidence',
             label: '验收',
             children: <Evidence task={task} check={check} />,
+          },
+          {
+            key: 'resources',
+            label: '资源',
+            children: <Resources task={task} />,
           },
         ]}
       />

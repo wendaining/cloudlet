@@ -229,6 +229,18 @@ test("实际站点切换后标出过期证据，重新验收并保留历史", as
     path: info.outputPath("evidence.png"),
     fullPage: true,
   });
+  await detail.getByRole("tab", { name: "资源", exact: true }).click();
+  await detail.getByRole("button", { name: "登记资源" }).click();
+  const attach = page.getByRole("dialog", { name: "登记资源" });
+  await attach.getByLabel("站点版本 ID").fill(next);
+  await attach.getByLabel("用途").fill("保留复验依据");
+  await attach.getByRole("button", { name: "确认登记" }).click();
+  await expect(detail.getByText("保留复验依据")).toBeVisible();
+  await detail.getByRole("button", { name: "核对状态" }).click();
+  await page.getByLabel("操作原因").fill("核对文件是否存在");
+  await page.getByRole("button", { name: "确认核对状态" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(detail.getByText(next, { exact: true })).toBeVisible();
 });
 
 test("负责人可按计划复查目标并停止后续分派", async ({ page }) => {

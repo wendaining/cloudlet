@@ -114,3 +114,27 @@ MCP 的 update_goal 和管理 API 的 PATCH goals/{goalID} 接受 review_plan，
 计划按数据库时间运行。到期后调度器在同一事务中创建并关联任务、排队、登记轮次和更新目标版本。任务保留本次验收标准、上一轮结果摘要和下一步。每次复查使用独立的任务和执行记录。服务停机期间错过多个周期时只补一次，之后仍按原计划计算。负责人必须保有项目写入权限。
 
 上一轮等待答复、失败后待处理或仍有其他未完成工作时，计划等待该任务完成或关闭。暂停、达成、关闭目标或转交负责人时，计划停止，已有任务保留。每轮结果在关联任务中查看，目标达成由成员根据证据评审。
+
+## 资源归属与释放
+
+所有项目成员可查看任务资源。项目所有者在任务详情的资源页签登记用途。资源须已存在于本项目。登记保留来源任务，移交只改变当前归属。借用任务结束或归还时该借用结束，借用期间可以查看资源与用途。
+
+| 资源 | 登记标识 | 结束时的处理 |
+| --- | --- | --- |
+| 应用容器 | 容器 ID | 声明临时使用时，只停止登记的那次执行。新执行和数据卷保留 |
+| 浏览器 | 会话 ID | 声明临时使用时关闭会话。借用不延长浏览器自身的有效期限 |
+| PostgreSQL | 项目绑定名称 | 记录绑定的验证时间。解除关联保留绑定和外部数据库 |
+| 文件 | 站点版本 ID | 保留站点版本和归档。解除关联后按照原有版本过期策略清理 |
+
+临时运行资源在所属任务完成、关闭、取消执行或执行失联且没有后续接手时，由调度器核对。仍有活跃借用时继续保留。回收前锁定归属，登记正在回收，确认实际运行状态后记录结果。平台重启会继续处理未完成的回收。重新启动过的容器记录为实际资源已变更。失联后新登记或新移交的资源不受先前执行影响。
+
+自动发布的预览在上传后登记为任务文件。已完成或关闭的任务可以保留原验收记录涉及的文件。核对资源可检查容器实际状态、会话可用性、数据库绑定登记时间或站点归档是否仍可打开。数据库绑定的登记状态不代表外部数据库实时健康状态。
+
+```sh
+cloudlet tasks resources list "$TASK" --project "$PROJECT"
+cloudlet tasks resources attach "$TASK" file "$VERSION_ID" --reason '保留验收文件' --project "$PROJECT"
+cloudlet tasks resources manage "$RESOURCE" borrow --task "$BORROWER" \
+  --reason '下一项任务需要复查' --expected-version "$VERSION" --project "$PROJECT"
+```
+
+管理 API 在项目路径下提供 GET task-resources、POST tasks/{taskID}/resources 和 POST task-resources/{resourceID}/actions。操作包括 borrow、return、transfer、retain、inspect 和 release。MCP 提供 list_task_resources、attach_task_resource 和 manage_task_resource。

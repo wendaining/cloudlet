@@ -259,6 +259,60 @@ func (e WorkRequestStatus) Valid() bool {
 	}
 }
 
+// Defines values for WorkResourceAction.
+const (
+	ResourceActionBorrow   WorkResourceAction = "borrow"
+	ResourceActionInspect  WorkResourceAction = "inspect"
+	ResourceActionRelease  WorkResourceAction = "release"
+	ResourceActionRetain   WorkResourceAction = "retain"
+	ResourceActionReturn   WorkResourceAction = "return"
+	ResourceActionTransfer WorkResourceAction = "transfer"
+)
+
+// Valid indicates whether the value is a known member of the WorkResourceAction enum.
+func (e WorkResourceAction) Valid() bool {
+	switch e {
+	case ResourceActionBorrow:
+		return true
+	case ResourceActionInspect:
+		return true
+	case ResourceActionRelease:
+		return true
+	case ResourceActionRetain:
+		return true
+	case ResourceActionReturn:
+		return true
+	case ResourceActionTransfer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkResourceKind.
+const (
+	ResourceKindBrowser   WorkResourceKind = "browser"
+	ResourceKindContainer WorkResourceKind = "container"
+	ResourceKindFile      WorkResourceKind = "file"
+	ResourceKindPostgres  WorkResourceKind = "postgres"
+)
+
+// Valid indicates whether the value is a known member of the WorkResourceKind enum.
+func (e WorkResourceKind) Valid() bool {
+	switch e {
+	case ResourceKindBrowser:
+		return true
+	case ResourceKindContainer:
+		return true
+	case ResourceKindFile:
+		return true
+	case ResourceKindPostgres:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkRunEventKind.
 const (
 	RunEventArtifact   WorkRunEventKind = "artifact"
@@ -476,6 +530,14 @@ type AttachBrowserArtifactRequest struct {
 
 // AttachBrowserArtifactRequestArtifactKind defines model for AttachBrowserArtifactRequest.ArtifactKind.
 type AttachBrowserArtifactRequestArtifactKind string
+
+// AttachWorkResourceRequest defines model for AttachWorkResourceRequest.
+type AttachWorkResourceRequest struct {
+	Kind      WorkResourceKind `json:"kind"`
+	Reason    string           `json:"reason"`
+	Reference string           `json:"reference"`
+	Temporary *bool            `json:"temporary,omitempty"`
+}
 
 // BindingCredentialRotation defines model for BindingCredentialRotation.
 type BindingCredentialRotation struct {
@@ -938,6 +1000,14 @@ type LinkWorkGoalTaskRequest struct {
 type LoginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+}
+
+// ManageWorkResourceRequest defines model for ManageWorkResourceRequest.
+type ManageWorkResourceRequest struct {
+	Action          WorkResourceAction  `json:"action"`
+	ExpectedVersion int                 `json:"expected_version"`
+	Reason          string              `json:"reason"`
+	TaskId          *openapi_types.UUID `json:"task_id,omitempty"`
 }
 
 // NavigateBrowserSessionRequest defines model for NavigateBrowserSessionRequest.
@@ -1502,6 +1572,45 @@ type WorkRequestKind string
 // WorkRequestStatus defines model for WorkRequestStatus.
 type WorkRequestStatus string
 
+// WorkResource defines model for WorkResource.
+type WorkResource struct {
+	ActorId      openapi_types.UUID `json:"actor_id"`
+	CreatedAt    time.Time          `json:"created_at"`
+	Id           openapi_types.UUID `json:"id"`
+	Identity     string             `json:"identity"`
+	Kind         WorkResourceKind   `json:"kind"`
+	Label        string             `json:"label"`
+	Loans        []WorkResourceLoan `json:"loans"`
+	Observed     string             `json:"observed"`
+	OwnerTaskId  openapi_types.UUID `json:"owner_task_id"`
+	ProjectId    openapi_types.UUID `json:"project_id"`
+	Reason       string             `json:"reason"`
+	Reference    string             `json:"reference"`
+	SourceTaskId openapi_types.UUID `json:"source_task_id"`
+	State        string             `json:"state"`
+	Temporary    bool               `json:"temporary"`
+	UpdatedAt    time.Time          `json:"updated_at"`
+	Version      int                `json:"version"`
+}
+
+// WorkResourceAction defines model for WorkResourceAction.
+type WorkResourceAction string
+
+// WorkResourceKind defines model for WorkResourceKind.
+type WorkResourceKind string
+
+// WorkResourceLoan defines model for WorkResourceLoan.
+type WorkResourceLoan struct {
+	CreatedAt time.Time          `json:"created_at"`
+	Reason    string             `json:"reason"`
+	TaskId    openapi_types.UUID `json:"task_id"`
+}
+
+// WorkResources defines model for WorkResources.
+type WorkResources struct {
+	Resources []WorkResource `json:"resources"`
+}
+
 // WorkRun defines model for WorkRun.
 type WorkRun struct {
 	Agent       string             `json:"agent"`
@@ -1976,6 +2085,11 @@ type UploadStaticSiteVersionParams struct {
 	XCloudletSiteHeaders *string `json:"X-Cloudlet-Site-Headers,omitempty"`
 }
 
+// ListWorkResourcesParams defines parameters for ListWorkResources.
+type ListWorkResourcesParams struct {
+	TaskId *openapi_types.UUID `form:"task_id,omitempty" json:"task_id,omitempty"`
+}
+
 // ListWorkTasksParams defines parameters for ListWorkTasks.
 type ListWorkTasksParams struct {
 	Status     *WorkTaskStatus     `form:"status,omitempty" json:"status,omitempty"`
@@ -2124,6 +2238,9 @@ type ActivateStaticSiteVersionJSONRequestBody = StaticSiteActivationRequest
 // PublishStaticSiteVersionJSONRequestBody defines body for PublishStaticSiteVersion for application/json ContentType.
 type PublishStaticSiteVersionJSONRequestBody = StaticSitePublicationRequest
 
+// ManageWorkResourceJSONRequestBody defines body for ManageWorkResource for application/json ContentType.
+type ManageWorkResourceJSONRequestBody = ManageWorkResourceRequest
+
 // CreateWorkTaskJSONRequestBody defines body for CreateWorkTask for application/json ContentType.
 type CreateWorkTaskJSONRequestBody = CreateWorkTaskRequest
 
@@ -2147,6 +2264,9 @@ type AddWorkTaskDependencyJSONRequestBody = AddWorkDependencyRequest
 
 // CreateWorkTaskRequestJSONRequestBody defines body for CreateWorkTaskRequest for application/json ContentType.
 type CreateWorkTaskRequestJSONRequestBody = CreateWorkRequestRequest
+
+// AttachWorkResourceJSONRequestBody defines body for AttachWorkResource for application/json ContentType.
+type AttachWorkResourceJSONRequestBody = AttachWorkResourceRequest
 
 // QueueWorkRunJSONRequestBody defines body for QueueWorkRun for application/json ContentType.
 type QueueWorkRunJSONRequestBody = QueueWorkRunRequest
@@ -2789,6 +2909,23 @@ type ClientInterface interface {
 	// 项目所有者绑定域名并激活站点的首个就绪版本。重复相同请求返回同一发布结果。.
 	PublishStaticSiteVersion(ctx context.Context, projectID SiteProjectID, siteName SiteName, versionID string, body PublishStaticSiteVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListWorkResources performs a GET /api/v1/projects/{projectID}/task-resources (the `ListWorkResources` operationId) request.
+	//
+	// 读取任务资源、借用关系和回收结果。.
+	ListWorkResources(ctx context.Context, projectID openapi_types.UUID, params *ListWorkResourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ManageWorkResourceWithBody performs a POST /api/v1/projects/{projectID}/task-resources/{resourceID}/actions (the `ManageWorkResource` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 项目所有者借用、归还、移交、保留、核对或解除资源关联。.
+	ManageWorkResourceWithBody(ctx context.Context, projectID openapi_types.UUID, resourceID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ManageWorkResource performs a POST /api/v1/projects/{projectID}/task-resources/{resourceID}/actions (the `ManageWorkResource` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 项目所有者借用、归还、移交、保留、核对或解除资源关联。.
+	ManageWorkResource(ctx context.Context, projectID openapi_types.UUID, resourceID openapi_types.UUID, body ManageWorkResourceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListWorkTasks performs a GET /api/v1/projects/{projectID}/tasks (the `ListWorkTasks` operationId) request.
 	//
 	// 读取项目任务，按项目内编号倒序分页。查看者可以读取，非项目成员返回 404。.
@@ -2895,6 +3032,18 @@ type ClientInterface interface {
 	//
 	// 向项目成员发出决策、问题、评审或通知。阻塞请求会让任务进入等待评审状态。.
 	CreateWorkTaskRequest(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CreateWorkTaskRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AttachWorkResourceWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/resources (the `AttachWorkResource` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。.
+	AttachWorkResourceWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AttachWorkResource performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/resources (the `AttachWorkResource` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。.
+	AttachWorkResource(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body AttachWorkResourceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// QueueWorkRunWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/runs (the `QueueWorkRun` operationId) request,
 	// with any type of body and a specified content type.
@@ -4717,6 +4866,53 @@ func (c *Client) PublishStaticSiteVersion(ctx context.Context, projectID SitePro
 	return c.Client.Do(req)
 }
 
+// ListWorkResources performs a GET /api/v1/projects/{projectID}/task-resources (the `ListWorkResources` operationId) request.
+//
+// 读取任务资源、借用关系和回收结果。.
+func (c *Client) ListWorkResources(ctx context.Context, projectID openapi_types.UUID, params *ListWorkResourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkResourcesRequest(c.Server, projectID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ManageWorkResourceWithBody performs a POST /api/v1/projects/{projectID}/task-resources/{resourceID}/actions (the `ManageWorkResource` operationId) request,
+// with any type of body and a specified content type.
+//
+// 项目所有者借用、归还、移交、保留、核对或解除资源关联。.
+func (c *Client) ManageWorkResourceWithBody(ctx context.Context, projectID openapi_types.UUID, resourceID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManageWorkResourceRequestWithBody(c.Server, projectID, resourceID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ManageWorkResource performs a POST /api/v1/projects/{projectID}/task-resources/{resourceID}/actions (the `ManageWorkResource` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 项目所有者借用、归还、移交、保留、核对或解除资源关联。.
+func (c *Client) ManageWorkResource(ctx context.Context, projectID openapi_types.UUID, resourceID openapi_types.UUID, body ManageWorkResourceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManageWorkResourceRequest(c.Server, projectID, resourceID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListWorkTasks performs a GET /api/v1/projects/{projectID}/tasks (the `ListWorkTasks` operationId) request.
 //
 // 读取项目任务，按项目内编号倒序分页。查看者可以读取，非项目成员返回 404。.
@@ -5024,6 +5220,38 @@ func (c *Client) CreateWorkTaskRequestWithBody(ctx context.Context, projectID op
 // 向项目成员发出决策、问题、评审或通知。阻塞请求会让任务进入等待评审状态。.
 func (c *Client) CreateWorkTaskRequest(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CreateWorkTaskRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateWorkTaskRequestRequest(c.Server, projectID, taskID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AttachWorkResourceWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/resources (the `AttachWorkResource` operationId) request,
+// with any type of body and a specified content type.
+//
+// 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。.
+func (c *Client) AttachWorkResourceWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAttachWorkResourceRequestWithBody(c.Server, projectID, taskID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AttachWorkResource performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/resources (the `AttachWorkResource` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。.
+func (c *Client) AttachWorkResource(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body AttachWorkResourceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAttachWorkResourceRequest(c.Server, projectID, taskID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -9575,6 +9803,121 @@ func NewPublishStaticSiteVersionRequestWithBody(server string, projectID SitePro
 	return req, nil
 }
 
+// NewListWorkResourcesRequest constructs an http.Request for the ListWorkResources method
+func NewListWorkResourcesRequest(server string, projectID openapi_types.UUID, params *ListWorkResourcesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/task-resources", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.TaskId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "task_id", *params.TaskId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewManageWorkResourceRequest calls the generic ManageWorkResource builder with application/json body
+func NewManageWorkResourceRequest(server string, projectID openapi_types.UUID, resourceID openapi_types.UUID, body ManageWorkResourceJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewManageWorkResourceRequestWithBody(server, projectID, resourceID, "application/json", bodyReader)
+}
+
+// NewManageWorkResourceRequestWithBody constructs an http.Request for the ManageWorkResource method, with any body, and a specified content type
+func NewManageWorkResourceRequestWithBody(server string, projectID openapi_types.UUID, resourceID openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "resourceID", resourceID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/task-resources/%s/actions", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListWorkTasksRequest constructs an http.Request for the ListWorkTasks method
 func NewListWorkTasksRequest(server string, projectID openapi_types.UUID, params *ListWorkTasksParams) (*http.Request, error) {
 	var err error
@@ -10362,6 +10705,60 @@ func NewCreateWorkTaskRequestRequestWithBody(server string, projectID openapi_ty
 	}
 
 	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/requests", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewAttachWorkResourceRequest calls the generic AttachWorkResource builder with application/json body
+func NewAttachWorkResourceRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, body AttachWorkResourceJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAttachWorkResourceRequestWithBody(server, projectID, taskID, "application/json", bodyReader)
+}
+
+// NewAttachWorkResourceRequestWithBody constructs an http.Request for the AttachWorkResource method, with any body, and a specified content type
+func NewAttachWorkResourceRequestWithBody(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/resources", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11786,6 +12183,27 @@ type ClientWithResponsesInterface interface {
 	// 项目所有者绑定域名并激活站点的首个就绪版本。重复相同请求返回同一发布结果。.
 	PublishStaticSiteVersionWithResponse(ctx context.Context, projectID SiteProjectID, siteName SiteName, versionID string, body PublishStaticSiteVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*PublishStaticSiteVersionResponse, error)
 
+	// ListWorkResourcesWithResponse performs a GET /api/v1/projects/{projectID}/task-resources (the `ListWorkResources` operationId) request.
+	//
+	// 读取任务资源、借用关系和回收结果。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWorkResourcesWithResponse(ctx context.Context, projectID openapi_types.UUID, params *ListWorkResourcesParams, reqEditors ...RequestEditorFn) (*ListWorkResourcesResponse, error)
+
+	// ManageWorkResourceWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/task-resources/{resourceID}/actions (the `ManageWorkResource` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 项目所有者借用、归还、移交、保留、核对或解除资源关联。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ManageWorkResourceWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, resourceID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ManageWorkResourceResponse, error)
+
+	// ManageWorkResourceWithResponse performs a POST /api/v1/projects/{projectID}/task-resources/{resourceID}/actions (the `ManageWorkResource` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 项目所有者借用、归还、移交、保留、核对或解除资源关联。.
+	ManageWorkResourceWithResponse(ctx context.Context, projectID openapi_types.UUID, resourceID openapi_types.UUID, body ManageWorkResourceJSONRequestBody, reqEditors ...RequestEditorFn) (*ManageWorkResourceResponse, error)
+
 	// ListWorkTasksWithResponse performs a GET /api/v1/projects/{projectID}/tasks (the `ListWorkTasks` operationId) request.
 	//
 	// 读取项目任务，按项目内编号倒序分页。查看者可以读取，非项目成员返回 404。.
@@ -11918,6 +12336,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// 向项目成员发出决策、问题、评审或通知。阻塞请求会让任务进入等待评审状态。.
 	CreateWorkTaskRequestWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body CreateWorkTaskRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkTaskRequestResponse, error)
+
+	// AttachWorkResourceWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/resources (the `AttachWorkResource` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	AttachWorkResourceWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AttachWorkResourceResponse, error)
+
+	// AttachWorkResourceWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/resources (the `AttachWorkResource` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。.
+	AttachWorkResourceWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body AttachWorkResourceJSONRequestBody, reqEditors ...RequestEditorFn) (*AttachWorkResourceResponse, error)
 
 	// QueueWorkRunWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/runs (the `QueueWorkRun` operationId) request,
 	// with any type of body and a specified content type.
@@ -18052,6 +18484,172 @@ func (r PublishStaticSiteVersionResponse) ContentType() string {
 	return ""
 }
 
+type ListWorkResourcesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkResources
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkResourcesResponse) GetJSON200() *WorkResources {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListWorkResourcesResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListWorkResourcesResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListWorkResourcesResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListWorkResourcesResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ListWorkResourcesResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListWorkResourcesResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkResourcesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkResourcesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkResourcesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkResourcesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ManageWorkResourceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkResource
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ManageWorkResourceResponse) GetJSON200() *WorkResource {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ManageWorkResourceResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ManageWorkResourceResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ManageWorkResourceResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ManageWorkResourceResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ManageWorkResourceResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ManageWorkResourceResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ManageWorkResourceResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ManageWorkResourceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ManageWorkResourceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ManageWorkResourceResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListWorkTasksResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -19034,6 +19632,89 @@ func (r CreateWorkTaskRequestResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r CreateWorkTaskRequestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AttachWorkResourceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *WorkResource
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r AttachWorkResourceResponse) GetJSON201() *WorkResource {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r AttachWorkResourceResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r AttachWorkResourceResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r AttachWorkResourceResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r AttachWorkResourceResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r AttachWorkResourceResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AttachWorkResourceResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AttachWorkResourceResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AttachWorkResourceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AttachWorkResourceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AttachWorkResourceResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -21570,6 +22251,45 @@ func (c *ClientWithResponses) PublishStaticSiteVersionWithResponse(ctx context.C
 	return ParsePublishStaticSiteVersionResponse(rsp)
 }
 
+// ListWorkResourcesWithResponse performs a GET /api/v1/projects/{projectID}/task-resources (the `ListWorkResources` operationId) request.
+//
+// 读取任务资源、借用关系和回收结果。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWorkResourcesWithResponse(ctx context.Context, projectID openapi_types.UUID, params *ListWorkResourcesParams, reqEditors ...RequestEditorFn) (*ListWorkResourcesResponse, error) {
+	rsp, err := c.ListWorkResources(ctx, projectID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkResourcesResponse(rsp)
+}
+
+// ManageWorkResourceWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/task-resources/{resourceID}/actions (the `ManageWorkResource` operationId) request,
+// with any type of body and a specified content type.
+//
+// 项目所有者借用、归还、移交、保留、核对或解除资源关联。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ManageWorkResourceWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, resourceID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ManageWorkResourceResponse, error) {
+	rsp, err := c.ManageWorkResourceWithBody(ctx, projectID, resourceID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManageWorkResourceResponse(rsp)
+}
+
+// ManageWorkResourceWithResponse performs a POST /api/v1/projects/{projectID}/task-resources/{resourceID}/actions (the `ManageWorkResource` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 项目所有者借用、归还、移交、保留、核对或解除资源关联。.
+func (c *ClientWithResponses) ManageWorkResourceWithResponse(ctx context.Context, projectID openapi_types.UUID, resourceID openapi_types.UUID, body ManageWorkResourceJSONRequestBody, reqEditors ...RequestEditorFn) (*ManageWorkResourceResponse, error) {
+	rsp, err := c.ManageWorkResource(ctx, projectID, resourceID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManageWorkResourceResponse(rsp)
+}
+
 // ListWorkTasksWithResponse performs a GET /api/v1/projects/{projectID}/tasks (the `ListWorkTasks` operationId) request.
 //
 // 读取项目任务，按项目内编号倒序分页。查看者可以读取，非项目成员返回 404。.
@@ -21827,6 +22547,32 @@ func (c *ClientWithResponses) CreateWorkTaskRequestWithResponse(ctx context.Cont
 		return nil, err
 	}
 	return ParseCreateWorkTaskRequestResponse(rsp)
+}
+
+// AttachWorkResourceWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/resources (the `AttachWorkResource` operationId) request,
+// with any type of body and a specified content type.
+//
+// 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AttachWorkResourceWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AttachWorkResourceResponse, error) {
+	rsp, err := c.AttachWorkResourceWithBody(ctx, projectID, taskID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAttachWorkResourceResponse(rsp)
+}
+
+// AttachWorkResourceWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/resources (the `AttachWorkResource` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。.
+func (c *ClientWithResponses) AttachWorkResourceWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body AttachWorkResourceJSONRequestBody, reqEditors ...RequestEditorFn) (*AttachWorkResourceResponse, error) {
+	rsp, err := c.AttachWorkResource(ctx, projectID, taskID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAttachWorkResourceResponse(rsp)
 }
 
 // QueueWorkRunWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/runs (the `QueueWorkRun` operationId) request,
@@ -26926,6 +27672,142 @@ func ParsePublishStaticSiteVersionResponse(rsp *http.Response) (*PublishStaticSi
 	return response, nil
 }
 
+// ParseListWorkResourcesResponse parses an HTTP response from a ListWorkResourcesWithResponse call
+func ParseListWorkResourcesResponse(rsp *http.Response) (*ListWorkResourcesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkResourcesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkResources
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseManageWorkResourceResponse parses an HTTP response from a ManageWorkResourceWithResponse call
+func ParseManageWorkResourceResponse(rsp *http.Response) (*ManageWorkResourceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ManageWorkResourceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkResource
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListWorkTasksResponse parses an HTTP response from a ListWorkTasksWithResponse call
 func ParseListWorkTasksResponse(rsp *http.Response) (*ListWorkTasksResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -27673,6 +28555,74 @@ func ParseCreateWorkTaskRequestResponse(rsp *http.Response) (*CreateWorkTaskRequ
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
 		var dest WorkRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAttachWorkResourceResponse parses an HTTP response from a AttachWorkResourceWithResponse call
+func ParseAttachWorkResourceResponse(rsp *http.Response) (*AttachWorkResourceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AttachWorkResourceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest WorkResource
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -28930,6 +29880,12 @@ type ServerInterface interface {
 	// (POST /api/v1/projects/{projectID}/sites/{siteName}/versions/{versionID}/publish)
 	PublishStaticSiteVersion(c *gin.Context, projectID SiteProjectID, siteName SiteName, versionID string)
 
+	// (GET /api/v1/projects/{projectID}/task-resources)
+	ListWorkResources(c *gin.Context, projectID openapi_types.UUID, params ListWorkResourcesParams)
+
+	// (POST /api/v1/projects/{projectID}/task-resources/{resourceID}/actions)
+	ManageWorkResource(c *gin.Context, projectID openapi_types.UUID, resourceID openapi_types.UUID)
+
 	// (GET /api/v1/projects/{projectID}/tasks)
 	ListWorkTasks(c *gin.Context, projectID openapi_types.UUID, params ListWorkTasksParams)
 
@@ -28968,6 +29924,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/requests)
 	CreateWorkTaskRequest(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
+
+	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/resources)
+	AttachWorkResource(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
 
 	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/runs)
 	QueueWorkRun(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
@@ -32046,6 +33005,76 @@ func (siw *ServerInterfaceWrapper) PublishStaticSiteVersion(c *gin.Context) {
 	siw.Handler.PublishStaticSiteVersion(c, projectID, siteName, versionID)
 }
 
+// ListWorkResources operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkResources(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkResourcesParams
+
+	// ------------- Optional query parameter "task_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "task_id", c.Request.URL.Query(), &params.TaskId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter task_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWorkResources(c, projectID, params)
+}
+
+// ManageWorkResource operation middleware
+func (siw *ServerInterfaceWrapper) ManageWorkResource(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "resourceID" -------------
+	var resourceID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "resourceID", c.Param("resourceID"), &resourceID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter resourceID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ManageWorkResource(c, projectID, resourceID)
+}
+
 // ListWorkTasks operation middleware
 func (siw *ServerInterfaceWrapper) ListWorkTasks(c *gin.Context) {
 
@@ -32589,6 +33618,40 @@ func (siw *ServerInterfaceWrapper) CreateWorkTaskRequest(c *gin.Context) {
 	}
 
 	siw.Handler.CreateWorkTaskRequest(c, projectID, taskID)
+}
+
+// AttachWorkResource operation middleware
+func (siw *ServerInterfaceWrapper) AttachWorkResource(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.AttachWorkResource(c, projectID, taskID)
 }
 
 // QueueWorkRun operation middleware
@@ -33222,4 +34285,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/runs/:runID/cancel", wrapper.CancelWorkRun)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/checks", wrapper.ListWorkChecks)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/checks", wrapper.CheckWorkSite)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/resources", wrapper.AttachWorkResource)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/task-resources", wrapper.ListWorkResources)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/task-resources/:resourceID/actions", wrapper.ManageWorkResource)
 }

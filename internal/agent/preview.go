@@ -150,6 +150,11 @@ func (r *runner) publishPreview(ctx context.Context, c apigen.WorkClaim, previou
 	if fmt.Sprintf("%x", sha256.Sum256(data)) != version.ArtifactDigest {
 		return errors.New("stored preview digest differs from the local archive")
 	}
+	if _, err := r.api.AttachWorkResource(ctx, project, c.Run.TaskId.String(), apigen.AttachWorkResourceRequest{
+		Kind: "file", Reference: version.Id.String(), Reason: "保存本轮预览的交付物与验收依据",
+	}); err != nil {
+		return fmt.Errorf("record preview ownership: %w", err)
+	}
 	if _, err := r.api.RenewWorkRun(ctx, project, c.Run.Id.String(), apigen.RenewWorkRunRequest{LeaseToken: c.LeaseToken}); err != nil {
 		return err
 	}

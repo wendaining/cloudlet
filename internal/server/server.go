@@ -178,6 +178,7 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr er
 		if err != nil {
 			return err
 		}
+		board = board.WithRuntime(workboard.Runtime{Containers: containersService, Browser: browserService, Sites: sites})
 		if err := board.Reconcile(ctx); err != nil {
 			return fmt.Errorf("恢复任务队列: %w", err)
 		}

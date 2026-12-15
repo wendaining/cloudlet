@@ -1641,6 +1641,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。 */
+        post: operations["attachWorkResource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/task-resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 读取任务资源、借用关系和回收结果。 */
+        get: operations["listWorkResources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/task-resources/{resourceID}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                resourceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 项目所有者借用、归还、移交、保留、核对或解除资源关联。 */
+        post: operations["manageWorkResource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3014,6 +3073,59 @@ export interface components {
             checks: components["schemas"]["WorkCheck"][];
             /** Format: uuid */
             next_before?: string;
+        };
+        /** @enum {string} */
+        WorkResourceKind: "container" | "browser" | "postgres" | "file";
+        /** @enum {string} */
+        WorkResourceAction: "borrow" | "return" | "transfer" | "retain" | "release" | "inspect";
+        WorkResourceLoan: {
+            /** Format: uuid */
+            task_id: string;
+            reason: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        WorkResource: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            source_task_id: string;
+            /** Format: uuid */
+            owner_task_id: string;
+            /** Format: uuid */
+            actor_id: string;
+            kind: components["schemas"]["WorkResourceKind"];
+            reference: string;
+            identity: string;
+            label: string;
+            reason: string;
+            temporary: boolean;
+            state: string;
+            observed: string;
+            loans: components["schemas"]["WorkResourceLoan"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            version: number;
+        };
+        WorkResources: {
+            resources: components["schemas"]["WorkResource"][];
+        };
+        AttachWorkResourceRequest: {
+            kind: components["schemas"]["WorkResourceKind"];
+            reference: string;
+            reason: string;
+            temporary?: boolean;
+        };
+        ManageWorkResourceRequest: {
+            action: components["schemas"]["WorkResourceAction"];
+            /** Format: uuid */
+            task_id?: string;
+            reason: string;
+            expected_version: number;
         };
     };
     responses: {
@@ -6730,6 +6842,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkCheck"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    attachWorkResource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttachWorkResourceRequest"];
+            };
+        };
+        responses: {
+            /** @description 项目所有者登记任务使用的真实资源。只有容器和浏览器会话可声明为临时资源。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkResource"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkResources: {
+        parameters: {
+            query?: {
+                task_id?: string;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 读取任务资源、借用关系和回收结果。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkResources"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    manageWorkResource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                resourceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManageWorkResourceRequest"];
+            };
+        };
+        responses: {
+            /** @description 项目所有者借用、归还、移交、保留、核对或解除资源关联。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkResource"];
                 };
             };
             400: components["responses"]["Error"];
