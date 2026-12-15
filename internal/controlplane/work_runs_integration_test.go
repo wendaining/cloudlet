@@ -295,3 +295,49 @@ func TestClaimPreservesAcceptanceAndCheckpoint(t *testing.T) {
 		}
 	})
 }
+
+func TestProjectRunSources(t *testing.T) {
+	b := newBoardTest(t)
+	cmd := boardCommand(t, b)
+	alpha := b.create(t, "核对前一次发布")
+	stopped := b.queue(t, alpha, 0)
+	requestJSON(t, b.owner, "POST", b.base+"/runs/"+stopped.Id.String()+"/cancel", map[string]string{"reason": "等待下一版"}, 200, nil)
+	beta := b.create(t, "核对后续发布")
+	running := b.queue(t, beta, 0)
+	b.claim(t, true)
+	queued := b.queue(t, b.create(t, "等待处理"), 0)
+	var page apigen.WorkRuns
+	requestJSON(t, b.viewer, "GET", b.base+"/runs?active_only=true&limit=1", nil, 200, &page)
+	if len(page.Runs) != 1 || page.Runs[0].Id != queued.Id || page.NextBefore == nil || len(page.Sources) != 1 || page.Sources[queued.TaskId.String()].Title != "等待处理" {
+		t.Fatal(page)
+	}
+	var second apigen.WorkRuns
+	requestJSON(t, b.owner, "GET", b.base+"/runs?active_only=true&before="+page.NextBefore.String(), nil, 200, &second)
+	if len(second.Runs) != 1 || second.Runs[0].Id != running.Id || second.Runs[0].State != "running" || second.NextBefore != nil || second.Sources[beta.Id.String()].Number != beta.Number {
+		t.Fatal(second)
+	}
+	var empty apigen.WorkRuns
+	requestJSON(t, b.viewer, "GET", b.base+"/runs?requested_by="+b.viewerID.String(), nil, 200, &empty)
+	if empty.Runs == nil || len(empty.Runs) != 0 || empty.Sources == nil || len(empty.Sources) != 0 {
+		t.Fatal(empty)
+	}
+	requestJSON(t, b.viewer, "GET", b.base+"/runs?requested_by="+b.viewerID.String()+"&before="+queued.Id.String(), nil, 400, nil)
+	requestJSON(t, b.viewer, "GET", b.base+"/runs?task_id="+alpha.Id.String()+"&before="+queued.Id.String(), nil, 400, nil)
+	requestJSON(t, b.viewer, "GET", b.base+"/runs?requested_by=invalid", nil, 400, nil)
+	requestJSON(t, b.outsider, "GET", b.base+"/runs?active_only=true", nil, 404, nil)
+	out, err := cmd("agent", "list", "--requested-by", b.ownerID.String(), "--active", "--limit", "1", "--before", queued.Id.String()).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cli, mcp apigen.WorkRuns
+	if err := json.Unmarshal(out, &cli); err != nil {
+		t.Fatal(err)
+	}
+	if len(cli.Runs) != 1 || cli.Runs[0].Id != running.Id || cli.Sources[beta.Id.String()].Title != beta.Title {
+		t.Fatal(cli)
+	}
+	boardMCP(t, b, b.viewer)("list_runs", map[string]any{"project_id": b.project, "task_id": alpha.Id}, &mcp)
+	if len(mcp.Runs) != 1 || mcp.Runs[0].Id != stopped.Id || len(mcp.Sources) != 1 || mcp.Sources[alpha.Id.String()].Title != alpha.Title {
+		t.Fatal(mcp)
+	}
+}

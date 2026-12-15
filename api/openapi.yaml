@@ -3909,7 +3909,7 @@ paths:
           format: uuid
     get:
       operationId: listWorkRuns
-      description: 按时间倒序查看执行历史。
+      description: 按时间倒序查看执行历史和本页来源任务，可按分派人和未结束的执行筛选。
       security:
         - SessionCookie: []
       parameters:
@@ -3918,6 +3918,17 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: requested_by
+          in: query
+          description: 只返回指定账号分派的记录。
+          schema:
+            type: string
+            format: uuid
+        - name: active_only
+          in: query
+          description: 只返回排队和执行中的记录。
+          schema:
+            type: boolean
         - name: limit
           in: query
           schema:
@@ -7634,12 +7645,30 @@ components:
         last_seen_at:
           type: string
           format: date-time
+    WorkTaskSource:
+      type: object
+      additionalProperties: false
+      required: [number, title]
+      properties:
+        number:
+          type: integer
+          format: int64
+        title:
+          type: string
+    WorkTaskSources:
+      type: object
+      description: 按任务 UUID 索引本页涉及的来源任务，包含当前标题和项目内编号。
+      additionalProperties:
+        $ref: "#/components/schemas/WorkTaskSource"
     WorkRuns:
       type: object
       additionalProperties: false
       required:
         - runs
+        - sources
       properties:
+        sources:
+          $ref: "#/components/schemas/WorkTaskSources"
         runs:
           type: array
           items:
@@ -7898,7 +7927,10 @@ components:
       additionalProperties: false
       required:
         - checks
+        - sources
       properties:
+        sources:
+          $ref: "#/components/schemas/WorkTaskSources"
         checks:
           type: array
           items:

@@ -143,6 +143,25 @@ func (s *Store) CreateTask(ctx context.Context, projectID, actorID uuid.UUID, in
 	return created, nil
 }
 
+type TaskSource struct {
+	ID     uuid.UUID
+	Number int64
+	Title  string
+}
+
+// An execution or check can refer to a task outside the board's current page.
+func (s *Store) TaskSources(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID) ([]TaskSource, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var refs []TaskSource
+	if err := s.db.WithContext(ctx).Model(&Task{}).Select("id", "number", "title").
+		Where("project_id = ? AND id IN ?", projectID, ids).Find(&refs).Error; err != nil {
+		return nil, fmt.Errorf("查询项目 %s 的来源任务: %w", projectID, err)
+	}
+	return refs, nil
+}
+
 func (s *Store) ListTasks(ctx context.Context, projectID, actorID uuid.UUID, filter ListTasksFilter) ([]Task, *int64, error) {
 	limit, err := normalizePageLimit(filter.Limit)
 	if err != nil {
@@ -224,7 +243,7 @@ func (s *Store) GetTask(ctx context.Context, projectID, taskID uuid.UUID) (TaskD
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	detail.Runs, _, err = s.ListRuns(ctx, projectID, &taskID, nil, 20)
+	detail.Runs, _, err = s.ListRuns(ctx, projectID, RunFilter{TaskID: &taskID, Limit: 20})
 	if err != nil {
 		return TaskDetail{}, err
 	}

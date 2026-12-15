@@ -124,8 +124,22 @@ func newAgentCommand() *cobra.Command {
 	if err := queue.MarkFlagRequired("expected-version"); err != nil {
 		panic(err)
 	}
+	var activeOnly bool
+	var requestedBy, before string
+	var limit int
 	list := &cobra.Command{Use: "list [TASK_ID]", Short: "Read execution history", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		params := &apigen.ListWorkRunsParams{}
+		requester, err := optionalUUID(requestedBy, "requester")
+		if err != nil {
+			return err
+		}
+		cursor, err := optionalUUID(before, "cursor")
+		if err != nil {
+			return err
+		}
+		if limit < 1 || limit > 100 {
+			return errors.New("limit must be between 1 and 100")
+		}
+		params := &apigen.ListWorkRunsParams{ActiveOnly: &activeOnly, RequestedBy: requester, Before: cursor, Limit: &limit}
 		if len(args) > 0 {
 			value, err := optionalUUID(args[0], "task")
 			if err != nil {
@@ -143,6 +157,10 @@ func newAgentCommand() *cobra.Command {
 		}
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(runs)
 	}}
+	list.Flags().BoolVar(&activeOnly, "active", false, "show only queued and running attempts")
+	list.Flags().StringVar(&requestedBy, "requested-by", "", "filter by the dispatching account ID")
+	list.Flags().StringVar(&before, "before", "", "continue at the next_before cursor")
+	list.Flags().IntVar(&limit, "limit", 50, "maximum number of attempts (1 to 100)")
 	cancel := &cobra.Command{Use: "cancel RUN_ID REASON", Short: "Stop an agent attempt", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 		api, err := connect(cmd)
 		if err != nil {

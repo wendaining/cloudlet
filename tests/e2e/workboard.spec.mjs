@@ -213,7 +213,8 @@ test("实际站点切换后标出过期证据，重新验收并保留历史", as
   const checks = await page.request.get(
     `/api/v1/projects/${project}/checks?task_id=${task}`,
   );
-  const { checks: history } = await checks.json();
+  const { checks: history, sources } = await checks.json();
+  expect(sources[task].title).toBe("复验站点版本");
   expect(history.map((item) => item.passed)).toEqual([true, false, true]);
   expect(history.map((item) => item.version_id)).toEqual([next, next, first]);
   await expect(detail.getByRole("link", { name: "打开预览" })).toBeVisible();
@@ -242,6 +243,15 @@ test("实际站点切换后标出过期证据，重新验收并保留历史", as
   await page.getByRole("button", { name: "确认核对状态" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(detail.getByText(next, { exact: true })).toBeVisible();
+  await page.goto(`/projects/${project}/runs?view=checks`);
+  await page.getByRole("link", { name: /复验站点版本/ }).click();
+  await expect(page).toHaveURL(new RegExp(task + "#evidence$"));
+  await expect(
+    page.getByRole("tab", { name: "验收", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(
+    page.getByRole("button", { name: /验收通过 HTTP 200/ }),
+  ).toBeVisible();
 });
 
 test("负责人可按计划复查目标并停止后续分派", async ({ page }) => {

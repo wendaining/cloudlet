@@ -1,5 +1,19 @@
 import { expect, it } from 'vitest';
-import { joinPages } from './history';
+import { appendPage, joinPages } from './history';
+
+it('重复或过期的翻页结果不能重复插入执行记录或回退游标', () => {
+  const start = { items: [{ id: 42 }], next: 42 };
+  const older = { items: [{ id: 25 }, { id: 14 }], next: 14 };
+  const once = appendPage(start, 42, older);
+  expect(once).toEqual({
+    items: [{ id: 42 }, { id: 25 }, { id: 14 }],
+    next: 14,
+  });
+  expect(appendPage(once, 42, older)).toBe(once);
+  const last = appendPage(once, 14, { items: [{ id: 7 }] });
+  expect(last.next).toBeUndefined();
+  expect(appendPage(last, 42, older)).toBe(last);
+});
 
 it('任务活动编号不连续时按交叠事件拼接，保留已读取的尾页和下一页游标', () => {
   const items = [32, 28, 23, 2].map((id) => ({ id }));

@@ -142,7 +142,7 @@ func registerWorkboardTools(server *mcp.Server, endpoint string) {
 		}) (apigen.WorkRun, error) {
 			return api.QueueWorkRun(ctx, in.ProjectID, in.TaskID, in.QueueWorkRunRequest)
 		})
-	boardTool(server, endpoint, "list_runs", "Read current and historical attempts. Use get_task for checkpoints and decisions.",
+	boardTool(server, endpoint, "list_runs", "Read attempts with source task titles and numbers. Filter by requested_by or active_only. Use get_task for checkpoints and decisions.",
 		func(ctx context.Context, api *client.Client, in struct {
 			projectInput
 			apigen.ListWorkRunsParams

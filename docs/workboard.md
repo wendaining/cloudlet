@@ -108,13 +108,15 @@ GET 和 POST tasks/{taskID}/watch 分别查询与更新关注状态。POST 使�
 | 管理 API | 用途 |
 | --- | --- |
 | POST tasks/{taskID}/runs | 按任务版本分派执行，指定 agent 和可选的 retries |
-| GET runs | 按 task_id 筛选，使用 next_before 分页 |
+| GET runs | 按 task_id、requested_by 和 active_only 筛选，使用 next_before 分页 |
 | POST runs/claim | 领取一个任务和执行凭据，无可用任务时返回空对象 |
 | POST runs/{runID}/heartbeat | 续约并读取到期时间 |
 | POST runs/{runID}/events | 提交检查点、工具活动、产物、决策、成功或失败 |
 | POST runs/{runID}/cancel | 分派人或项目所有者取消执行 |
 
 执行管理复用项目路径。MCP 提供 queue_run、list_runs 和 cancel_run。领取和续约由执行端完成。任务详情保留最近 20 次执行和 50 条活动，完整历史可分页读取。`last_checkpoint` 单独返回最后一条执行检查点，不受活动分页影响。工作台取消操作只针对打开确认窗口时的执行编号。
+
+在执行记录中按分派人筛选，勾选只看排队和执行中，可以核对团队当前的工作。点击某一轮执行，工作台会定位到该轮活动。刷新或分享地址会保留选择。站点验收记录可以直接打开来源任务的验收页签。执行与验收列表均在 `sources` 中按任务 UUID 提供本页的项目内编号和当前标题。
 
 完成任务需要本地执行端提交验收程序名称、零退出码和输出的 SHA-256 摘要。该记录由获授权的执行端提供，适用于团队信任的执行环境。任务执行权只约束 Cloudlet 内的结果提交。外部写入需要调用方使用稳定的幂等键，并在接手时核对实际状态。
 

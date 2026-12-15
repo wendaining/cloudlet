@@ -85,6 +85,25 @@
 .runList {
   margin-top: 25px;
 }
+.runFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-top: 18px;
+}
+.runFilters :global(.ant-select) {
+  width: min(245px, 100%);
+}
+.metrics {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.requester {
+  display: block;
+  font-weight: 550;
+  color: var(--text);
+}
 .runRow,
 .checkRow {
   display: grid;
@@ -94,7 +113,7 @@
   border-top: 1px solid var(--line);
 }
 .runRow {
-  grid-template-columns: 40px minmax(0, 1fr) 83px minmax(124px, auto) 125px 16px;
+  grid-template-columns: 40px minmax(0, 1fr) 83px minmax(124px, 21%) 115px 16px;
 }
 .checkRow {
   grid-template-columns: minmax(0, 1fr) auto 130px 16px;
@@ -265,7 +284,7 @@
 }
 @media (max-width: 1160px) {
   .runRow {
-    grid-template-columns: minmax(0, 1fr) 80px minmax(115px, auto) 15px;
+    grid-template-columns: minmax(0, 1fr) 80px minmax(115px, 30%) 15px;
   }
   .runIcon,
   .duration {
@@ -308,7 +327,8 @@
   }
   .metrics {
     display: flex;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 4px 12px;
     grid-column: 1/-1;
   }
   .runRow > svg,

@@ -30,10 +30,13 @@ bin/cloudlet agent status --project "$PROJECT" --email "$EMAIL"
 ```sh
 bin/cloudlet agent queue "$TASK" --project "$PROJECT" --name codex --expected-version "$VERSION"
 bin/cloudlet agent list "$TASK" --project "$PROJECT"
+bin/cloudlet agent list --project "$PROJECT" --active --requested-by "$USER_ID"
 bin/cloudlet tasks get "$TASK" --project "$PROJECT" --output json
 ```
 
-这些命令使用 CLOUDLET_COOKIE，也可分别指定 email。分派前通过任务详情核对负责人、要求、下一步和最新版本号。任务依赖、评审和验收约束见[任务协作](workboard.md)。同一目录只允许一个执行端持有工作锁。
+这些命令使用 CLOUDLET_COOKIE，也可分别指定 email。USER_ID 是分派人的账号 UUID。省略 requested-by 可查询全项目的记录。使用 limit 指定每页 1 至 100 项，下一页用 before 传入上页的 next_before。
+
+分派前通过任务详情核对负责人、要求、下一步和最新版本号。任务依赖、评审和验收约束见[任务协作](workboard.md)。同一目录只允许一个执行端持有工作锁。
 
 ## 中断与验收
 
