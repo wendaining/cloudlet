@@ -295,6 +295,9 @@ func TestWorkerPublicationHTTP(t *testing.T) {
 	request(owner, http.MethodPost, path, "", valid, http.StatusBadRequest)
 	request(owner, http.MethodPost, path, "unknown-fields", map[string]any{"module": module, "compatibility_date": "2026-10-12", "hostname": "worker.localhost", "bindings": []string{"secret"}}, http.StatusBadRequest)
 	initial := decode(request(owner, http.MethodPost, path, "first-publication", valid, http.StatusCreated))
+	request(viewer, http.MethodPost, metadataPath(project.ID, initial.Id)+"/stop", "", nil, http.StatusForbidden)
+	request(outsider, http.MethodPost, metadataPath(project.ID, initial.Id)+"/stop", "", nil, http.StatusNotFound)
+	request(owner, http.MethodPost, metadataPath(project.ID, uuid.New())+"/stop", "", nil, http.StatusNotFound)
 	if initial.State != "active" || initial.OperationOutcome != "succeeded" || initial.RuntimeVersion != workers.RuntimeVersion || initial.ArtifactDigest != fmt.Sprintf("%x", sha256.Sum256([]byte(module))) || initial.ContainerId == "" {
 		t.Fatalf("publication result: %+v", initial)
 	}
@@ -1580,7 +1583,16 @@ export default {
 			}
 			call(viewerMCP, "get_operation", input, true)
 		}
-		t.Logf("MCP published Worker %s, deployed at %s, same terminal operation %s in the management API", published.WorkerID, hostname, published.OperationID)
+		input := map[string]any{"project_id": otherProject.ID, "deployment_id": published.DeploymentID.String()}
+		call(anonymousMCP, "stop_worker_deployment", input, true)
+		call(viewerMCP, "stop_worker_deployment", input, true)
+		var stop, stopReplay apigen.Operation
+		decode(call(ownerMCP, "stop_worker_deployment", input, false), &stop)
+		decode(call(ownerMCP, "stop_worker_deployment", input, false), &stopReplay)
+		if stop.Action != "worker.stop" || stop.Outcome != "succeeded" || stop.Id != stopReplay.Id {
+			t.Fatalf("unexpected stop via MCP: %+v %+v", stop, stopReplay)
+		}
+		t.Logf("MCP published Worker %s at %s and stopped it with operation %s", published.WorkerID, hostname, stop.Id)
 	})
 	if err := os.Chmod(configuration.Directory, 0o500); err != nil {
 		t.Fatal(err)

@@ -149,8 +149,11 @@ func checkWorkerPublication(db *gorm.DB, worker Worker, hostname string, stage b
 	var pending bool
 	err := db.Raw(`SELECT EXISTS (
 		SELECT 1 FROM worker_deployments d JOIN worker_executions e ON e.deployment_id = d.id
-		WHERE d.worker_id = ? AND (d.state IN ('pending', 'ready') OR (d.state = 'retired' AND e.state = 'running'))
-	)`, worker.ID).Row().Scan(&pending)
+		WHERE d.worker_id = ? AND (d.state IN ('pending', 'ready') OR (d.state = 'retired' AND e.state IN ('running','draining')))
+		UNION ALL
+		SELECT 1 FROM worker_stops s JOIN operations o ON o.id=s.operation_id
+		WHERE s.worker_id = ? AND o.outcome = 'in_progress'
+	)`, worker.ID, worker.ID).Row().Scan(&pending)
 	if err != nil {
 		return err
 	}
@@ -297,7 +300,7 @@ func (s *Store) ProjectWorkerResources(ctx context.Context, projectID uuid.UUID)
 }
 
 // LatestWorkerOperation reads the most recent operation of one Worker across
-// its deployments and activations.
+// its deployments, activations, replica changes and stops.
 func (s *Store) LatestWorkerOperation(ctx context.Context, projectID, workerID uuid.UUID) (operations.Operation, error) {
 	if projectID == uuid.Nil || workerID == uuid.Nil {
 		return operations.Operation{}, fmt.Errorf("读取 Worker 最近操作需要项目和 Worker 标识: %w", fs.ErrInvalid)
@@ -310,10 +313,14 @@ func (s *Store) LatestWorkerOperation(ctx context.Context, projectID, workerID u
 			SELECT operation_id FROM worker_deployments WHERE project_id = ? AND worker_id = ?
 			UNION
 			SELECT operation_id FROM worker_activations WHERE project_id = ? AND worker_id = ?
+			UNION
+			SELECT operation_id FROM worker_scales WHERE project_id = ? AND worker_id = ?
+			UNION
+			SELECT operation_id FROM worker_stops WHERE project_id = ? AND worker_id = ?
 		  )
 		ORDER BY created_at DESC, id DESC
 		LIMIT 1`,
-		projectID, projectID, workerID, projectID, workerID,
+		projectID, projectID, workerID, projectID, workerID, projectID, workerID, projectID, workerID,
 	).Take(&op).Error
 	if err != nil {
 		return operations.Operation{}, fmt.Errorf("读取 Worker %s 的最近操作: %w", workerID, err)

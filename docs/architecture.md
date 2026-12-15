@@ -127,6 +127,7 @@ PostgreSQL 保存账号、成员、任务、执行权、活动、决策、目标
 | /api/v1/projects/{projectID}/workers/{name}/scale | POST | 所有者或开发者设置活动无状态 Worker 的期望副本数，按 Idempotency-Key 复用操作 |
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID} | GET | 项目成员查询版本、产物摘要、执行与 Operation 结果 |
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/activate | POST | 所有者或开发者切换到就绪版本，同一版本重复提交返回原激活 Operation |
+| /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/stop | POST | 所有者或开发者停止指定活动或候选版本，撤回相应路由并保留持久数据 |
 | /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore | POST | 所有者或开发者校验历史版本的产物与绑定，创建新版本并通过激活流程恢复域名路由 |
 | /mcp | MCP Streamable HTTP | 使用当前会话查询项目与操作、发布 Worker 和站点、部署容器及操作 Browser Run |
 

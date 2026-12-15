@@ -93,18 +93,8 @@ func (s *Service) finishActivation(ctx context.Context, hostname string, activat
 	if len(targets) == 0 && activation.PreviousTarget != "" {
 		targets = []string{activation.PreviousTarget}
 	}
-	drained := make(map[string]bool, len(targets))
-	for _, target := range targets {
-		if target == "" || drained[target] {
-			continue
-		}
-		drained[target] = true
-		drainCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		err = s.publisher.DrainProxy(drainCtx, hostname, target)
-		cancel()
-		if err != nil && (!errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil) {
-			return op, fmt.Errorf("drain retired Worker %s upstream %s: %w", activation.PreviousDeploymentID, target, err)
-		}
+	if err := s.drainWorker(ctx, hostname, targets); err != nil {
+		return op, err
 	}
 	for _, previous := range previousExecutions {
 		if previous.State == "stopped" {
@@ -118,4 +108,21 @@ func (s *Service) finishActivation(ctx context.Context, hostname string, activat
 		}
 	}
 	return s.operations.Advance(ctx, op.ProjectID, op.ID, op.Phase, operations.Progress{Phase: operations.Finalizing, Outcome: operations.Succeeded})
+}
+
+func (s *Service) drainWorker(ctx context.Context, hostname string, targets []string) error {
+	drained := make(map[string]bool, len(targets))
+	for _, target := range targets {
+		if target == "" || drained[target] {
+			continue
+		}
+		drained[target] = true
+		drainCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		err := s.publisher.DrainProxy(drainCtx, hostname, target)
+		cancel()
+		if err != nil && (!errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil) {
+			return fmt.Errorf("drain retired Worker %s upstream %s: %w", hostname, target, err)
+		}
+	}
+	return nil
 }

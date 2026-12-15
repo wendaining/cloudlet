@@ -14,6 +14,9 @@ import (
 // Gateway snapshot is applied. It verifies project networks, reconciles
 // interrupted deployments and completes committed activations.
 func (s *Service) recoverWorkerController(ctx context.Context) error {
+	if err := s.recoverWorkerStops(ctx); err != nil {
+		return err
+	}
 	recorded, err := s.store.WorkerExecutionsForTakeover(ctx, s.configuration.HostID, s.instance)
 	if err != nil {
 		return err

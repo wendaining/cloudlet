@@ -3190,6 +3190,11 @@ type ClientInterface interface {
 	// 由项目所有者或开发者从已退役的无状态 Worker 版本恢复服务。服务校验历史产物与绑定，创建新版本，预检并启动真实 workerd，就绪后切换域名路由并排空旧执行。同一幂等键复用恢复结果。.
 	RestoreWorkerDeployment(ctx context.Context, projectID string, deploymentID string, params *RestoreWorkerDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// StopWorkerDeployment performs a POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/stop (the `StopWorkerDeployment` operationId) request.
+	//
+	// 所有者或开发者停止指定活动或就绪版本。保留历史及持久卷，重复请求返回同一操作。.
+	StopWorkerDeployment(ctx context.Context, projectID string, deploymentID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListWorkerDeployments performs a GET /api/v1/projects/{projectID}/workers/{name}/deployments (the `ListWorkerDeployments` operationId) request.
 	//
 	// 按创建时间和版本标识降序分页列出 Worker 的不可变版本，并返回当前活动版本标识。项目成员可以调用。.
@@ -5569,6 +5574,21 @@ func (c *Client) ActivateWorkerDeployment(ctx context.Context, projectID string,
 // 由项目所有者或开发者从已退役的无状态 Worker 版本恢复服务。服务校验历史产物与绑定，创建新版本，预检并启动真实 workerd，就绪后切换域名路由并排空旧执行。同一幂等键复用恢复结果。.
 func (c *Client) RestoreWorkerDeployment(ctx context.Context, projectID string, deploymentID string, params *RestoreWorkerDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRestoreWorkerDeploymentRequest(c.Server, projectID, deploymentID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StopWorkerDeployment performs a POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/stop (the `StopWorkerDeployment` operationId) request.
+//
+// 所有者或开发者停止指定活动或就绪版本。保留历史及持久卷，重复请求返回同一操作。.
+func (c *Client) StopWorkerDeployment(ctx context.Context, projectID string, deploymentID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStopWorkerDeploymentRequest(c.Server, projectID, deploymentID)
 	if err != nil {
 		return nil, err
 	}
@@ -11431,6 +11451,47 @@ func NewRestoreWorkerDeploymentRequest(server string, projectID string, deployme
 	return req, nil
 }
 
+// NewStopWorkerDeploymentRequest constructs an http.Request for the StopWorkerDeployment method
+func NewStopWorkerDeploymentRequest(server string, projectID string, deploymentID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "deploymentID", deploymentID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/worker-deployments/%s/stop", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListWorkerDeploymentsRequest constructs an http.Request for the ListWorkerDeployments method
 func NewListWorkerDeploymentsRequest(server string, projectID string, name string, params *ListWorkerDeploymentsParams) (*http.Request, error) {
 	var err error
@@ -12749,6 +12810,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	RestoreWorkerDeploymentWithResponse(ctx context.Context, projectID string, deploymentID string, params *RestoreWorkerDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreWorkerDeploymentResponse, error)
+
+	// StopWorkerDeploymentWithResponse performs a POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/stop (the `StopWorkerDeployment` operationId) request.
+	//
+	// 所有者或开发者停止指定活动或就绪版本。保留历史及持久卷，重复请求返回同一操作。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	StopWorkerDeploymentWithResponse(ctx context.Context, projectID string, deploymentID string, reqEditors ...RequestEditorFn) (*StopWorkerDeploymentResponse, error)
 
 	// ListWorkerDeploymentsWithResponse performs a GET /api/v1/projects/{projectID}/workers/{name}/deployments (the `ListWorkerDeployments` operationId) request.
 	//
@@ -20936,6 +21004,89 @@ func (r RestoreWorkerDeploymentResponse) ContentType() string {
 	return ""
 }
 
+type StopWorkerDeploymentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Operation
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r StopWorkerDeploymentResponse) GetJSON200() *Operation {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r StopWorkerDeploymentResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r StopWorkerDeploymentResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r StopWorkerDeploymentResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r StopWorkerDeploymentResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r StopWorkerDeploymentResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r StopWorkerDeploymentResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r StopWorkerDeploymentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r StopWorkerDeploymentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StopWorkerDeploymentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StopWorkerDeploymentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListWorkerDeploymentsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -23339,6 +23490,19 @@ func (c *ClientWithResponses) RestoreWorkerDeploymentWithResponse(ctx context.Co
 		return nil, err
 	}
 	return ParseRestoreWorkerDeploymentResponse(rsp)
+}
+
+// StopWorkerDeploymentWithResponse performs a POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/stop (the `StopWorkerDeployment` operationId) request.
+//
+// 所有者或开发者停止指定活动或就绪版本。保留历史及持久卷，重复请求返回同一操作。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) StopWorkerDeploymentWithResponse(ctx context.Context, projectID string, deploymentID string, reqEditors ...RequestEditorFn) (*StopWorkerDeploymentResponse, error) {
+	rsp, err := c.StopWorkerDeployment(ctx, projectID, deploymentID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStopWorkerDeploymentResponse(rsp)
 }
 
 // ListWorkerDeploymentsWithResponse performs a GET /api/v1/projects/{projectID}/workers/{name}/deployments (the `ListWorkerDeployments` operationId) request.
@@ -30039,6 +30203,74 @@ func ParseRestoreWorkerDeploymentResponse(rsp *http.Response) (*RestoreWorkerDep
 	return response, nil
 }
 
+// ParseStopWorkerDeploymentResponse parses an HTTP response from a StopWorkerDeploymentWithResponse call
+func ParseStopWorkerDeploymentResponse(rsp *http.Response) (*StopWorkerDeploymentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StopWorkerDeploymentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Operation
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListWorkerDeploymentsResponse parses an HTTP response from a ListWorkerDeploymentsWithResponse call
 func ParseListWorkerDeploymentsResponse(rsp *http.Response) (*ListWorkerDeploymentsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -30787,6 +31019,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/restore)
 	RestoreWorkerDeployment(c *gin.Context, projectID string, deploymentID string, params RestoreWorkerDeploymentParams)
+
+	// (POST /api/v1/projects/{projectID}/worker-deployments/{deploymentID}/stop)
+	StopWorkerDeployment(c *gin.Context, projectID string, deploymentID string)
 
 	// (GET /api/v1/projects/{projectID}/workers/{name}/deployments)
 	ListWorkerDeployments(c *gin.Context, projectID string, name string, params ListWorkerDeploymentsParams)
@@ -34872,6 +35107,40 @@ func (siw *ServerInterfaceWrapper) RestoreWorkerDeployment(c *gin.Context) {
 	siw.Handler.RestoreWorkerDeployment(c, projectID, deploymentID, params)
 }
 
+// StopWorkerDeployment operation middleware
+func (siw *ServerInterfaceWrapper) StopWorkerDeployment(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "deploymentID" -------------
+	var deploymentID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "deploymentID", c.Param("deploymentID"), &deploymentID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter deploymentID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.StopWorkerDeployment(c, projectID, deploymentID)
+}
+
 // ListWorkerDeployments operation middleware
 func (siw *ServerInterfaceWrapper) ListWorkerDeployments(c *gin.Context) {
 
@@ -35195,6 +35464,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID/s3-bindings/:name", wrapper.RotateS3BindingCredential)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/resources", wrapper.GetProjectResources)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID/activate", wrapper.ActivateWorkerDeployment)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID/stop", wrapper.StopWorkerDeployment)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID/restore", wrapper.RestoreWorkerDeployment)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/tasks", wrapper.ListWorkTasks)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks", wrapper.CreateWorkTask)
