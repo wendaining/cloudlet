@@ -14,7 +14,7 @@ export function isDependabotPullRequest(pullRequest) {
 
 export function stackIssueNumber(body) {
   const references = [...body.matchAll(/^Closes #([1-9]\d*)[ \t]*$/gmu)];
-  assert.equal(references.length, 1, '堆叠 PR 需要单独一行 Closes #编号');
+  assert.equal(references.length, 1, '需要用单独一行 Closes #编号 指定唯一的主任务');
   const number = Number(references[0][1]);
   assert(Number.isSafeInteger(number), 'Closes 需要有效的任务编号');
   return number;
@@ -43,14 +43,21 @@ export function validatePullRequestPolicy(pullRequest, stackIssue) {
 
   assert.match(pullRequest.title, pullRequestTitlePattern, 'PR 标题必须使用 Conventional Commits');
   if (requiresTask) {
-    assert.equal(linkedIssues.length, 1, 'PR 必须关联一个会关闭的任务 Issue');
+    assert(linkedIssues.length > 0, 'PR 必须关联一个会关闭的任务 Issue');
   }
   assert.equal(labelsWithPrefix(pullRequestLabels, 'type:').length, 1, 'PR 必须有一个 type 标签');
   assert(labelsWithPrefix(pullRequestLabels, 'area:').length > 0, 'PR 至少需要一个 area 标签');
 
   if (!requiresTask) return;
-  const issue = linkedIssues[0];
+  for (const linked of linkedIssues) {
+    validateTask({ state: linked.state.toLowerCase(), labels: linked.labels.nodes });
+  }
+  let issue = linkedIssues[0];
+  if (linkedIssues.length > 1) {
+    const primary = stackIssueNumber(pullRequest.body);
+    issue = linkedIssues.find(task => task.number === primary);
+    assert(issue, `主任务 #${primary} 必须在关联列表中`);
+  }
   const issueAssignees = issue.assignees.nodes.map(assignee => assignee.login).sort();
-  validateTask({ state: issue.state.toLowerCase(), labels: issue.labels.nodes });
   assert.deepEqual(pullRequestAssignees, issueAssignees, 'PR 与关联任务的负责人必须一致');
 }

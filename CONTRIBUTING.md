@@ -58,6 +58,6 @@ make check 执行完整检查，包括真实数据库、开发环境与浏览器
 
 按照 PR 模板说明最终行为、验证结果和需要关注的限制。单独一行使用 Closes #编号关联任务，指定与关联 Issue 相同的负责人，并添加 type、area 与 agent:assisted 标签。
 
-堆叠 PR 的审查和合并顺序见[协作流程](docs/workflow.md#pr)。向其他协作者请求审查。合并要求 CI 通过、至少一位其他成员批准。
+堆叠 PR 可以按[协作流程](docs/workflow.md#pr)逐层审查，也可以将通过验证的子 PR 合入集成分支。进入 master 前需要 CI 通过和至少一位其他成员批准。
 
 维护者操作见 [协作流程](docs/workflow.md)，发布操作见 [交付与发布](docs/releases.md)。

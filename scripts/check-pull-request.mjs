@@ -45,10 +45,28 @@ const { pullRequest } = await readRepository('$number: Int!', `
     title body baseRefName headRefName isCrossRepository
     author { login }
     ${metadata}
-    closingIssuesReferences(first: 10) { nodes { ${task} } }
+    closingIssuesReferences(first: 100) {
+      nodes { ${task} }
+      pageInfo { hasNextPage endCursor }
+    }
   }
 `, { number: pullRequestNumber });
 assert(pullRequest, `PR #${pullRequestNumber} 不存在`);
+
+const links = pullRequest.closingIssuesReferences;
+while (links.pageInfo.hasNextPage) {
+  const page = await readRepository('$number: Int!, $after: String!', `
+    pullRequest(number: $number) {
+      closingIssuesReferences(first: 100, after: $after) {
+        nodes { ${task} }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  `, { number: pullRequestNumber, after: links.pageInfo.endCursor });
+  const next = page.pullRequest.closingIssuesReferences;
+  links.nodes.push(...next.nodes);
+  links.pageInfo = next.pageInfo;
+}
 
 let stackIssue;
 if (pullRequest.baseRefName !== 'master') {
