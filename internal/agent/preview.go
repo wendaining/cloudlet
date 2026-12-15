@@ -174,7 +174,7 @@ func (r *runner) publishPreview(ctx context.Context, c apigen.WorkClaim, previou
 	if err != nil {
 		return err
 	}
-	check, err := r.api.CheckWorkSite(ctx, project, c.Run.TaskId.String(), apigen.CheckWorkSiteRequest{ExpectedVersion: current.Task.Version, SiteName: p.Site, ExpectedText: p.Contains})
+	check, err := r.verifySite(ctx, c, current, p.Site, p.Contains)
 	if err != nil {
 		return err
 	}
@@ -182,4 +182,13 @@ func (r *runner) publishPreview(ctx context.Context, c apigen.WorkClaim, previou
 		return errors.New("the Gateway did not serve the verified local preview")
 	}
 	return nil
+}
+
+func (r *runner) verifySite(ctx context.Context, c apigen.WorkClaim, current apigen.WorkTaskDetail, site, expected string) (apigen.WorkCheck, error) {
+	if current.Check != nil && (current.Check.SiteName != site || current.Check.ExpectedText != expected) {
+		return apigen.WorkCheck{}, errors.New("saved acceptance criteria changed during the run")
+	}
+	return r.api.CheckWorkSite(ctx, r.cfg.ProjectID, c.Run.TaskId.String(), apigen.CheckWorkSiteRequest{
+		ExpectedVersion: current.Task.Version, SiteName: site, ExpectedText: expected, RunId: &c.Run.Id, LeaseToken: c.LeaseToken,
+	})
 }

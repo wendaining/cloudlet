@@ -2880,6 +2880,7 @@ export interface components {
             updated_at: string;
         };
         WorkTaskDetail: {
+            last_checkpoint?: components["schemas"]["WorkTaskEvent"];
             /**
              * Format: uuid
              * @description 对照评测的来源任务。
@@ -3212,6 +3213,13 @@ export interface components {
             reason: string;
         };
         CheckWorkSiteRequest: {
+            /**
+             * Format: uuid
+             * @description 运行中由执行端提供，与 lease_token 同时提交。
+             */
+            run_id?: string;
+            /** @description 仅供本轮执行端复验使用，不保存到验收记录。 */
+            lease_token?: string;
             expected_version: number;
             site_name: string;
             expected_text: string;

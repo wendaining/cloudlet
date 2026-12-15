@@ -237,11 +237,32 @@ func (s *Store) GetTask(ctx context.Context, projectID, taskID uuid.UUID) (TaskD
 	if err := s.db.WithContext(ctx).Where("project_id = ? AND task_id = ?", projectID, taskID).Order("created_at DESC, id").Find(&detail.Requests).Error; err != nil {
 		return TaskDetail{}, fmt.Errorf("读取任务 %s 的请求: %w", taskID, err)
 	}
-	activity, err := s.taskActivity(s.db.WithContext(ctx), projectID, taskID, 0, 50)
+	const activityLimit = 50
+	activity, err := s.taskActivity(s.db.WithContext(ctx), projectID, taskID, 0, activityLimit)
 	if err != nil {
 		return TaskDetail{}, err
 	}
 	detail.Activity = activity
+	if len(detail.Runs) > 0 {
+		// Activity pages retain their cursor and size even after a long series
+		// of tools pushes the handoff checkpoint out of the current window.
+		for i := range activity {
+			if activity[i].Kind == "checkpoint" && activity[i].RunID != nil {
+				detail.LastCheckpoint = &activity[i]
+				break
+			}
+		}
+		if detail.LastCheckpoint == nil && len(activity) == activityLimit {
+			var checkpoint TaskEvent
+			err := s.db.WithContext(ctx).Where("project_id=? AND task_id=? AND kind='checkpoint' AND run_id IS NOT NULL AND id < ?", projectID, taskID, activity[len(activity)-1].ID).Order("id DESC").Take(&checkpoint).Error
+			switch {
+			case err == nil:
+				detail.LastCheckpoint = &checkpoint
+			case !errors.Is(err, gorm.ErrRecordNotFound):
+				return TaskDetail{}, fmt.Errorf("读取任务 %s 的上次检查点: %w", taskID, err)
+			}
+		}
+	}
 	if detail.Checklist == nil {
 		detail.Checklist = []ChecklistItem{}
 	}
@@ -830,6 +851,9 @@ func (s *Store) AddChecklistItem(ctx context.Context, projectID, taskID, actorID
 		if task.Status == TaskStatusDone || task.Status == TaskStatusClosed {
 			return transitionError("已完成或关闭的任务不能添加检查项")
 		}
+		if err := ensureAcceptanceEditable(tx, task.ID); err != nil {
+			return err
+		}
 		var maxPosition int
 		if err := tx.Model(&ChecklistItem{}).Where("task_id = ?", taskID).Select("COALESCE(MAX(position), 0)").Scan(&maxPosition).Error; err != nil {
 			return err
@@ -868,6 +892,9 @@ func (s *Store) UpdateChecklistItem(ctx context.Context, projectID, taskID, item
 		query := tx.Where("project_id = ? AND task_id = ? AND id = ?", projectID, taskID, itemID)
 		if task.Status == TaskStatusDone || task.Status == TaskStatusClosed {
 			return transitionError("已完成或关闭的任务不能修改检查项")
+		}
+		if err := ensureAcceptanceEditable(tx, task.ID); err != nil {
+			return err
 		}
 		if err := query.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&updated).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -925,6 +952,9 @@ func (s *Store) DeleteChecklistItem(ctx context.Context, projectID, taskID, item
 		}
 		if task.Status == TaskStatusDone || task.Status == TaskStatusClosed {
 			return transitionError("已完成或关闭的任务不能删除检查项")
+		}
+		if err := ensureAcceptanceEditable(tx, task.ID); err != nil {
+			return err
 		}
 		var item ChecklistItem
 		if err := tx.Where("project_id = ? AND task_id = ? AND id = ?", projectID, taskID, itemID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&item).Error; err != nil {

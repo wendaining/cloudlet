@@ -364,3 +364,84 @@ test("从历史纠正建立对照评测，取消后仍能找到来源和输入",
     fullPage: true,
   });
 });
+
+test("打开取消窗口后，下一次执行保留在队列中", async ({ page }) => {
+  const project = await workspace(page);
+  const task = await createTask(page, "检查交接中的取消操作");
+  const base = `/api/v1/projects/${project}`;
+  const path = `${base}/tasks/${task}`;
+  const latest = async () => {
+    const response = await page.request.get(path);
+    expect(response.ok()).toBeTruthy();
+    return response.json();
+  };
+  await page.getByRole("button", { name: "交给 Agent" }).click();
+  await page.getByRole("button", { name: "确认分派" }).click();
+  await page.getByRole("button", { name: "取消执行" }).click();
+  const dialog = page.getByRole("dialog", { name: "取消执行" });
+  await dialog.getByLabel("取消原因").fill("只取消第一轮");
+  const first = (await latest()).runs[0];
+  const stopped = await page.request.post(`${base}/runs/${first.id}/cancel`, {
+    data: { reason: "撤销先前分派" },
+  });
+  expect(stopped.ok()).toBeTruthy();
+  const next = await page.request.post(path + "/runs", {
+    data: {
+      agent: "second-worker",
+      expected_version: (await latest()).task.version,
+    },
+  });
+  expect(next.status()).toBe(201);
+  const replacement = await next.json();
+  await expect(page.getByText(/second-worker · 排队中/)).toBeVisible({
+    timeout: 12000,
+  });
+  await dialog.getByRole("button", { name: "确认取消执行" }).click();
+  await expect(
+    dialog.getByText("执行轮次已变更，请关闭窗口并核对最新记录。"),
+  ).toBeVisible();
+  const current = (await latest()).runs[0];
+  expect(current.id).toBe(replacement.id);
+  expect(current.state).toBe("queued");
+});
+
+test("执行期间保留人工检查并提示锁定原因", async ({ page }) => {
+  test.setTimeout(60000);
+  const project = await workspace(page);
+  const id = await createTask(page, "验证已确认的交付条件");
+  const base = `/api/v1/projects/${project}`;
+  const detail = page.getByRole("article", { name: "任务详情" });
+  await detail.getByRole("tab", { name: /检查与依赖/ }).click();
+  await detail.getByRole("textbox", { name: "检查项" }).fill("核对提交编号");
+  await detail.getByRole("button", { name: "添加", exact: true }).click();
+  const check = detail.getByRole("checkbox", { name: "核对提交编号" });
+  await check.click();
+  await expect(check).toBeChecked();
+  await detail.getByRole("button", { name: "交给 Agent" }).click();
+  await page.getByRole("button", { name: "确认分派" }).click();
+  await expect(detail.getByRole("button", { name: "取消执行" })).toBeVisible();
+  const claimed = await page.request.post(base + "/runs/claim", {
+    data: { agent: "codex" },
+  });
+  expect(claimed.status()).toBe(200);
+  const claim = await claimed.json();
+  expect(claim.run.task_id).toBe(id);
+  await expect(detail.getByText(/执行期间检查项已锁定/)).toBeVisible({
+    timeout: 12000,
+  });
+  await expect(check).toBeChecked();
+  await expect(check).toBeDisabled();
+  await expect(
+    detail.getByRole("button", { name: "添加", exact: true }),
+  ).toHaveCount(0);
+  await detail.getByRole("tab", { name: "验收", exact: true }).click();
+  await expect(detail.getByText(/执行期间仅当前执行端可复验/)).toBeVisible();
+  await expect(detail.getByRole("button", { name: "执行验收" })).toHaveCount(0);
+  await detail.getByRole("button", { name: "取消执行" }).click();
+  await page.getByLabel("取消原因").fill("切换至人工确认");
+  await page.getByRole("button", { name: "确认取消执行" }).click();
+  await expect(detail.getByRole("button", { name: "执行验收" })).toBeVisible();
+  await detail.getByRole("tab", { name: /检查与依赖/ }).click();
+  await expect(check).toBeChecked();
+  await expect(check).toBeEnabled();
+});

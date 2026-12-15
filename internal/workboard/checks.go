@@ -17,6 +17,7 @@ import (
 	"github.com/wendaining/cloudlet/internal/routes"
 	"github.com/wendaining/cloudlet/migrations"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const siteVerifier = "cloudlet/site-index/v1"
@@ -48,9 +49,66 @@ type Check struct {
 func (Check) TableName() string { return "work_checks" }
 
 type CheckInput struct {
+	RunID           *uuid.UUID
+	LeaseToken      string
 	ExpectedVersion int
 	SiteName        string
 	ExpectedText    string
+}
+
+// Manual checks and checklist edits may continue until a worker actually
+// claims the task. Writers hold the task lock during the final check.
+func ensureAcceptanceEditable(db *gorm.DB, taskID uuid.UUID) error {
+	var active bool
+	if err := db.Raw("SELECT EXISTS(SELECT 1 FROM work_runs WHERE task_id=? AND state='running')", taskID).Row().Scan(&active); err != nil {
+		return fmt.Errorf("查询任务 %s 的执行状态: %w", taskID, err)
+	}
+	if active {
+		return conflict("执行期间不能修改检查项或验收条件，请先取消当前执行")
+	}
+	return nil
+}
+
+// Check the lease before contacting the Gateway, then take the same lock
+// order as Report (run first, task second) before storing the observation.
+func (in CheckInput) authorize(db *gorm.DB, projectID, taskID, actorID uuid.UUID, lock bool) error {
+	if in.RunID == nil {
+		return ensureAcceptanceEditable(db, taskID)
+	}
+	var run Run
+	query := db.Where("id=? AND project_id=? AND task_id=?", *in.RunID, projectID, taskID)
+	if lock {
+		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	err := query.Take(&run).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("核对执行 %s 的验收权限: %w", *in.RunID, err)
+	}
+	if err := run.authenticate(actorID, in.LeaseToken); err != nil {
+		return err
+	}
+	now, err := databaseTime(db)
+	if err != nil {
+		return err
+	}
+	if err := run.active(now); err != nil {
+		return err
+	}
+	var saved Check
+	err = db.Select("site_name", "expected_text").Where("project_id=? AND task_id=?", projectID, taskID).Order("checked_at DESC,id DESC").Take(&saved).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("核对任务 %s 已保存的验收条件: %w", taskID, err)
+	}
+	if saved.SiteName != in.SiteName || saved.ExpectedText != in.ExpectedText {
+		return conflict("执行端不能替换已保存的验收条件")
+	}
+	return nil
 }
 
 type currentSite struct {
@@ -162,6 +220,10 @@ func (s *Store) CheckSite(ctx context.Context, publisher *routes.Publisher, addr
 	if in.ExpectedVersion < 1 {
 		return Check{}, invalid("缺少有效任务版本")
 	}
+	if (in.RunID == nil) != (in.LeaseToken == "") || (in.RunID != nil && *in.RunID == uuid.Nil) {
+		return Check{}, invalid("执行编号与执行凭据必须一起提供")
+	}
+	in.SiteName, in.ExpectedText = name, expected
 	if publisher == nil || address == "" || s.instance == "" {
 		return Check{}, errors.New("验收需要已配置的运行环境和站点 Gateway")
 	}
@@ -174,6 +236,9 @@ func (s *Store) CheckSite(ctx context.Context, publisher *routes.Publisher, addr
 		return Check{}, conflict("请先读取最新任务版本")
 	}
 	if err := ordinaryTask(db, taskID); err != nil {
+		return Check{}, err
+	}
+	if err := in.authorize(db, projectID, taskID, actorID, false); err != nil {
 		return Check{}, err
 	}
 	site, err := readCurrentSite(db, projectID, name, false)
@@ -190,12 +255,22 @@ func (s *Store) CheckSite(ctx context.Context, publisher *routes.Publisher, addr
 	result := Check{ID: uuid.New(), ProjectID: projectID, TaskID: taskID, ActorID: actorID, SiteID: site.SiteID, SiteName: name, VersionID: site.VersionID, ArtifactDigest: site.ArtifactDigest, Host: site.Host, Revision: site.Revision,
 		Instance: s.instance, SchemaVersion: migrations.Version, Verifier: siteVerifier, RequirementDigest: requirements(task.Title, task.Description), ExpectedText: expected, StatusCode: status, ResponseDigest: hash, Passed: passed, Changes: []string{}}
 	err = s.writeTransaction(ctx, func(tx *gorm.DB) error {
+		if in.RunID != nil {
+			if err := in.authorize(tx, projectID, taskID, actorID, true); err != nil {
+				return err
+			}
+		}
 		current, err := s.loadTask(tx, projectID, taskID, true)
 		if err != nil {
 			return err
 		}
 		if current.Version != task.Version {
 			return conflict("验收期间任务已变更")
+		}
+		if in.RunID == nil {
+			if err := ensureAcceptanceEditable(tx, taskID); err != nil {
+				return err
+			}
 		}
 		live, err := readCurrentSite(tx, projectID, name, true)
 		if err != nil {

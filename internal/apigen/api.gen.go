@@ -680,7 +680,13 @@ type CaptureBrowserDownloadRequest struct {
 type CheckWorkSiteRequest struct {
 	ExpectedText    string `json:"expected_text"`
 	ExpectedVersion int    `json:"expected_version"`
-	SiteName        string `json:"site_name"`
+
+	// LeaseToken 仅供本轮执行端复验使用，不保存到验收记录。
+	LeaseToken *string `json:"lease_token,omitempty"`
+
+	// RunId 运行中由执行端提供，与 lease_token 同时提交。
+	RunId    *openapi_types.UUID `json:"run_id,omitempty"`
+	SiteName string              `json:"site_name"`
 }
 
 // ClaimWorkRunRequest defines model for ClaimWorkRunRequest.
@@ -1918,6 +1924,7 @@ type WorkTaskDetail struct {
 
 	// EvaluationSourceId 对照评测的来源任务。
 	EvaluationSourceId *openapi_types.UUID `json:"evaluation_source_id,omitempty"`
+	LastCheckpoint     *WorkTaskEvent      `json:"last_checkpoint,omitempty"`
 	Requests           []WorkRequest       `json:"requests"`
 	Runs               []WorkRun           `json:"runs"`
 	Task               WorkTask            `json:"task"`

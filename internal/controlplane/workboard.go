@@ -693,7 +693,12 @@ func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.Wor
 	for _, action := range actions {
 		available = append(available, apigen.WorkTaskAction(action))
 	}
+	var last *apigen.WorkTaskEvent
+	if detail.LastCheckpoint != nil {
+		last = new(workTaskEventResponse(*detail.LastCheckpoint))
+	}
 	return apigen.WorkTaskDetail{
+		LastCheckpoint:     last,
 		EvaluationSourceId: detail.EvaluationSourceID,
 		Task:               workTaskResponse(detail.Task), Checklist: checklist, Dependencies: dependencies,
 		Requests: requests, Activity: activity, AvailableActions: available, Runs: runResponses(detail.Runs), Check: checkResponse(detail.Check),

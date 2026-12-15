@@ -51,7 +51,10 @@ func (h *handler) CheckWorkSite(c *gin.Context, projectID, taskID uuid.UUID) {
 	if !ok || !h.staticSiteActivationAvailable(c) {
 		return
 	}
-	check, err := h.workboard.CheckSite(c.Request.Context(), h.siteRoutes, h.config.GatewayAddress, projectID, taskID, actor, workboard.CheckInput{ExpectedVersion: body.ExpectedVersion, SiteName: body.SiteName, ExpectedText: body.ExpectedText})
+	check, err := h.workboard.CheckSite(c.Request.Context(), h.siteRoutes, h.config.GatewayAddress, projectID, taskID, actor, workboard.CheckInput{
+		ExpectedVersion: body.ExpectedVersion, SiteName: body.SiteName, ExpectedText: body.ExpectedText,
+		RunID: body.RunId, LeaseToken: stringValue(body.LeaseToken),
+	})
 	if err != nil {
 		h.workError(c, err)
 		return
