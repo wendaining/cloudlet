@@ -13,9 +13,18 @@ export type Check = Schema['WorkCheck'];
 
 type Reply<T> = { data?: T; error?: Schema['Error']; response: Response };
 
+export class WorkAPIError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function data<T>(pending: Promise<Reply<T>>): Promise<T> {
   const { data, error, response } = await pending;
-  if (error) throw new Error(error.message);
+  if (error) throw new WorkAPIError(error.message, response.status);
   if (!response.ok || data === undefined)
     throw new Error(`未收到请求结果，HTTP ${response.status}`);
   return data;

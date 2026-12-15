@@ -2,10 +2,11 @@ import { lazy, Suspense } from 'react';
 import { Alert, Button, Result, Spin } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Navigate, Route, Routes } from 'react-router';
-import { session } from './client';
+import { session, type Session } from './client';
 import { Login } from './Login';
 import { Shell } from './Shell';
 import { lastProject } from './work/hooks';
+import { taskEntryPath, taskSessionKey } from './work/taskSession';
 import { Projects } from './Projects';
 import styles from './app.module.css';
 
@@ -22,6 +23,18 @@ function Connecting() {
     <div className={styles.loading}>
       <Spin size="large" aria-label="正在载入" />
     </div>
+  );
+}
+
+function Home({ account }: { account: Session }) {
+  const project = lastProject(account);
+  if (!project) return <Navigate replace to="/projects" />;
+  const key = taskSessionKey(account.user.id, project.id);
+  return (
+    <Navigate
+      replace
+      to={taskEntryPath(project.id, sessionStorage.getItem(key))}
+    />
   );
 }
 
@@ -47,20 +60,11 @@ export function App() {
     );
   if (!account.data) return <Login />;
   const current = account.data;
-  const home = lastProject(current);
   const shell = <Shell key={current.user.id} session={current} />;
   return (
     <Suspense fallback={<Connecting />}>
       <Routes>
-        <Route
-          path="/"
-          element={
-            <Navigate
-              replace
-              to={home ? `/projects/${home.id}` : '/projects'}
-            />
-          }
-        />
+        <Route path="/" element={<Home account={current} />} />
         <Route element={shell}>
           <Route path="/projects" element={<Projects />} />
           <Route path="/inbox" element={<Inbox />} />

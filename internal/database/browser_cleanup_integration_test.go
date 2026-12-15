@@ -155,6 +155,12 @@ func TestBrowserSessionCleanupHTTP(t *testing.T) {
 	assertCleanup(manual)
 	t.Log("manual close and repeated close HTTP 200, status=closed; cross-project close HTTP 404; Docker container removed and quota released")
 
+	crashed := create()
+	verifyUnexpectedBrowserExit(t, ctx, docker, ownerAPI, owner.ID, crashed.session, crashed.container)
+	closeSession(ownerAPI, owner.ID, crashed.session.Id, http.StatusOK)
+	assertCleanup(crashed)
+	t.Log("Chromium 意外退出，运行时退出码 1，管理 API 显示 failed，导航返回 409，关闭会话后配额归零")
+
 	expiring := create()
 	deadline := time.NewTimer(25 * time.Second)
 	defer deadline.Stop()
