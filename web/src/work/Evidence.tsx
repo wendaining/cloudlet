@@ -113,10 +113,19 @@ function CheckDetail({ check }: { check: Check }) {
   );
 }
 
-export function Evidence({ task, check }: { task: Task; check?: Check }) {
+export function Evidence({
+  task,
+  check,
+  running,
+}: {
+  task: Task;
+  check?: Check;
+  running: boolean;
+}) {
   const { project, api, session, canWrite } = useWorkspace();
   const [edit, setEdit] = useState(false);
-  const loadSites = canWrite && (!check || edit);
+  const editable = canWrite && !running;
+  const loadSites = editable && (!check || edit);
   const key = ['work', session.user.id, project.id];
   const sites = useInfiniteQuery({
     queryKey: [...key, 'sites'],
@@ -149,6 +158,9 @@ export function Evidence({ task, check }: { task: Task; check?: Check }) {
         站点验收
       </h3>
       <p>通过 Gateway 访问已发布的站点，检查首页状态和响应正文。</p>
+      {running && canWrite && (
+        <p>执行期间仅当前执行端可复验。请先取消当前执行，再修改验收条件。</p>
+      )}
       {loadSites ? (
         <Form
           name="check"
@@ -193,7 +205,7 @@ export function Evidence({ task, check }: { task: Task; check?: Check }) {
           <p>
             预期 {check.host} 的首页包含 <strong>{check.expected_text}</strong>
           </p>
-          {canWrite && (
+          {editable && (
             <div className={s.buttons}>
               <Button
                 type="primary"

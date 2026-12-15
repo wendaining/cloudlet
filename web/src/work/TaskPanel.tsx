@@ -37,7 +37,9 @@ import s from './panel.module.css';
 function Checklist({ detail }: { detail: Detail }) {
   const { api, canWrite, project } = useWorkspace();
   const { task, checklist, dependencies } = detail;
-  const writable = canWrite && !['closed', 'done'].includes(task.status);
+  const running = detail.runs.some((r) => r.state === 'running');
+  const writable =
+    canWrite && !running && !['closed', 'done'].includes(task.status);
   const [form] = Form.useForm<{ title: string }>();
   const [q, setQ] = useState('');
   const all = useTasks({ q: q || undefined });
@@ -56,6 +58,11 @@ function Checklist({ detail }: { detail: Detail }) {
         <ListChecks size={18} />
         检查项
       </h3>
+      {canWrite && running && (
+        <p className={s.context}>
+          执行期间检查项已锁定。请先取消当前执行，再修改检查项。
+        </p>
+      )}
       {checklist.map((item) => (
         <div className={s.step} key={item.id}>
           <Checkbox
@@ -347,7 +354,11 @@ function Panel({
             label: '验收',
             children: (
               <>
-                <Evidence task={task} check={check} />
+                <Evidence
+                  task={task}
+                  check={check}
+                  running={runs.some((r) => r.state === 'running')}
+                />
                 <Evaluations detail={detail} />
               </>
             ),

@@ -18,7 +18,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { useChange, useWorkspace } from './hooks';
-import { type Detail, type Schema, type Task } from './api';
+import { type Detail, type Run, type Schema, type Task } from './api';
 import { actionText, activeRun, kindText, options } from './labels';
 import { Hint } from './Shared';
 import { TaskForm } from './TaskForm';
@@ -48,7 +48,11 @@ type ActionFormValues = Schema['TransitionWorkTaskRequest'] & {
 export function Actions({ detail }: { detail: Detail }) {
   const { members, canWrite, session, api, isOwner } = useWorkspace();
   const { task, runs, available_actions: actions } = detail;
-  const [dialog, setDialog] = useState<{ action: Action; task: Task }>();
+  const [dialog, setDialog] = useState<{
+    action: Action;
+    task: Task;
+    run?: Run;
+  }>();
   const run = activeRun(runs);
   const [form] = Form.useForm<ActionFormValues>();
   const mutation = useChange(() => setDialog(undefined));
@@ -97,7 +101,7 @@ export function Actions({ detail }: { detail: Detail }) {
   }
   function choose(action: Action) {
     mutation.reset();
-    setDialog({ action, task });
+    setDialog({ action, task, run });
   }
   const active = dialog?.action;
   function submit(values: ActionFormValues) {
@@ -111,8 +115,9 @@ export function Actions({ detail }: { detail: Detail }) {
           retries: values.retries,
         });
       if (active === 'cancel') {
-        if (!run) throw new Error('该次执行已经结束');
-        return api.cancel(run.id, { reason: values.reason });
+        if (!dialog.run || dialog.run.id !== run?.id)
+          throw new Error('执行轮次已变更，请关闭窗口并核对最新记录。');
+        return api.cancel(dialog.run.id, { reason: values.reason });
       }
       if (active === 'ask')
         return api.ask(id, {
@@ -229,13 +234,18 @@ export function Actions({ detail }: { detail: Detail }) {
                 </Form.Item>
               </>
             ) : active === 'cancel' ? (
-              <Form.Item
-                label="取消原因"
-                name="reason"
-                rules={[{ required: true, whitespace: true }]}
-              >
-                <Input.TextArea maxLength={2000} />
-              </Form.Item>
+              <>
+                <p className={s.note}>
+                  取消第 {dialog.run?.attempt} 次执行 · {dialog.run?.agent}
+                </p>
+                <Form.Item
+                  label="取消原因"
+                  name="reason"
+                  rules={[{ required: true, whitespace: true }]}
+                >
+                  <Input.TextArea maxLength={2000} />
+                </Form.Item>
+              </>
             ) : active === 'ask' ? (
               <>
                 <div className={s.pair}>
