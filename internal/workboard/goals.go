@@ -27,6 +27,8 @@ type ListGoalsFilter struct {
 }
 
 type UpdateGoalInput struct {
+	ReviewPlan      *ReviewPlan
+	StopReviews     bool
 	ExpectedVersion int
 	Title           *string
 	Description     *string
@@ -236,6 +238,9 @@ func (s *Store) UpdateGoal(ctx context.Context, projectID, goalID, actorID uuid.
 		if goal.Version != input.ExpectedVersion {
 			return conflict("目标已更新到版本 %d", goal.Version)
 		}
+		if err := planChanges(goal, actorID, input, updates); err != nil {
+			return err
+		}
 		if input.OwnerID != nil {
 			if err := ensureProjectMember(tx, projectID, *input.OwnerID); err != nil {
 				return err
@@ -291,6 +296,13 @@ func (s *Store) UnlinkGoalTask(ctx context.Context, projectID, goalID, taskID uu
 	return s.writeTransaction(ctx, func(tx *gorm.DB) error {
 		if _, err := s.loadGoal(tx, projectID, goalID, false); err != nil {
 			return err
+		}
+		var count int64
+		if err := tx.Table("work_goal_cycles").Where("goal_id = ? AND task_id = ?", goalID, taskID).Count(&count).Error; err != nil {
+			return fmt.Errorf("查询目标复查来源: %w", err)
+		}
+		if count > 0 {
+			return conflict("自动复查任务需要保留目标关联")
 		}
 		return tx.Exec("DELETE FROM work_goal_tasks WHERE project_id = ? AND goal_id = ? AND task_id = ?", projectID, goalID, taskID).Error
 	})

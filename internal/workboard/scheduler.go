@@ -67,7 +67,7 @@ func (s *Store) Reconcile(ctx context.Context) error {
 				return fmt.Errorf("记录到期任务 %s: %w", task.ID, err)
 			}
 		}
-		return nil
+		return s.issueReviews(ctx, tx, now)
 	})
 }
 

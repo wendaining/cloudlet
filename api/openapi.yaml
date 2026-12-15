@@ -6277,6 +6277,22 @@ components:
           $ref: '#/components/schemas/WorkTaskStatus'
         requester_email:
           type: string
+    ReviewPlan:
+      type: object
+      additionalProperties: false
+      required: [agent, minutes]
+      properties:
+        agent:
+          type: string
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$'
+        minutes:
+          type: integer
+          minimum: 1
+          maximum: 525600
+        next_at:
+          type: string
+          format: date-time
+          description: 首次执行时间。省略时立即开始，此后按原计划计算下一次时间。
     WorkGoal:
       type: object
       required:
@@ -6293,7 +6309,15 @@ components:
         - updated_at
         - task_count
         - completed_task_count
+        - review_count
       properties:
+        review_plan:
+          $ref: '#/components/schemas/ReviewPlan'
+        review_count:
+          type: integer
+        review_last_task_id:
+          type: string
+          format: uuid
         id:
           type: string
           format: uuid
@@ -6417,6 +6441,10 @@ components:
       required:
         - expected_version
       properties:
+        review_plan:
+          $ref: '#/components/schemas/ReviewPlan'
+        stop_reviews:
+          type: boolean
         expected_version:
           type: integer
           minimum: 1

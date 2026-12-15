@@ -1,0 +1,86 @@
+//go:build integration
+
+package controlplane_test
+
+import (
+	"github.com/wendaining/cloudlet/internal/apigen"
+	"github.com/wendaining/cloudlet/internal/workboard"
+	"testing"
+	"time"
+)
+
+func TestWorkReviewPlan(t *testing.T) {
+	b := newBoardTest(t)
+	goal := apigen.WorkGoal{}
+	requestJSON(t, b.owner, "POST", b.base+"/goals", map[string]string{"title": "验证前端版本", "outcome": "公开页面包含当前提交编号"}, 201, &goal)
+	url := b.base + "/goals/" + goal.Id.String()
+	plan := map[string]any{"agent": "lab", "minutes": 15, "next_at": time.Now().Add(-time.Hour)}
+	body := map[string]any{"review_plan": plan, "expected_version": 1}
+	requestJSON(t, b.viewer, "PATCH", url, body, 403, nil)
+	requestJSON(t, b.outsider, "PATCH", url, body, 404, nil)
+	requestJSON(t, b.owner, "PATCH", url, body, 200, &goal)
+	if goal.ReviewPlan == nil || goal.Version != 2 {
+		t.Fatalf("未保存计划 %+v", goal)
+	}
+	requestJSON(t, b.owner, "PATCH", url, body, 409, nil)
+	reconcile := func() {
+		t.Helper()
+		results := make(chan error, 2)
+		for range 2 {
+			board, err := workboard.NewStore(b.store.DB, "integration")
+			if err != nil {
+				t.Fatal(err)
+			}
+			go func() { results <- board.Reconcile(t.Context()) }()
+		}
+		for range 2 {
+			if err := <-results; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	detail := func() apigen.WorkGoalDetail {
+		t.Helper()
+		var d apigen.WorkGoalDetail
+		requestJSON(t, b.owner, "GET", url, nil, 200, &d)
+		return d
+	}
+	reconcile()
+	d := detail()
+	if len(d.Tasks) != 1 || d.Goal.ReviewCount != 1 || d.Goal.ReviewLastTaskId == nil || *d.Goal.ReviewLastTaskId != d.Tasks[0].Id || d.Goal.ReviewPlan.NextAt == nil || d.Goal.ReviewPlan.NextAt.Before(time.Now()) {
+		t.Fatalf("复查未按期创建 %+v", d)
+	}
+	task := d.Tasks[0]
+	requestJSON(t, b.owner, "DELETE", url+"/tasks/"+task.Id.String(), nil, 409, nil)
+	claim := b.claim(t, true)
+	if claim.Run.TaskId != task.Id {
+		t.Fatal("领取了其他任务")
+	}
+	requestJSON(t, b.owner, "POST", b.base+"/runs/"+claim.Run.Id.String()+"/events", map[string]any{"lease_token": *claim.LeaseToken, "kind": "decision", "recipient_id": b.viewerID, "summary": "版本要求", "detail": "采用哪个版本", "replay_key": claim.Run.Id}, 200, nil)
+	body["expected_version"] = d.Goal.Version
+	requestJSON(t, b.owner, "PATCH", url, body, 200, nil)
+	reconcile()
+	if len(detail().Tasks) != 1 {
+		t.Fatal("等待决策期间产生重复任务")
+	}
+	b.claim(t, false)
+	waiting := b.detail(t, task.Id)
+	requestJSON(t, b.viewer, "POST", b.base+"/requests/"+waiting.Requests[0].Id.String()+"/answer", map[string]string{"answer": "已发布版本"}, 200, nil)
+	resumed := b.claim(t, true)
+	requestJSON(t, b.owner, "POST", b.base+"/runs/"+resumed.Run.Id.String()+"/cancel", map[string]string{"reason": "改为手动验收"}, 200, nil)
+	started := b.transition(t, b.detail(t, task.Id).Task, "start", nil, 200)
+	b.transition(t, started, "complete", map[string]any{"outcome": "已复查当前版本"}, 200)
+	reconcile()
+	d = detail()
+	if d.Goal.Status != "active" || d.Goal.ReviewCount != 2 || d.Goal.CompletedTaskCount != 1 || len(d.Tasks) != 2 {
+		t.Fatal(d)
+	}
+	requestJSON(t, b.owner, "PATCH", url, map[string]any{"expected_version": d.Goal.Version, "status": "paused"}, 200, nil)
+	if detail().Goal.ReviewPlan != nil {
+		t.Fatal("暂停目标后计划仍然有效")
+	}
+	reconcile()
+	if detail().Goal.ReviewCount != 2 {
+		t.Fatal("停用后创建了新任务")
+	}
+}

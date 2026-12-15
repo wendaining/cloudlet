@@ -1090,6 +1090,15 @@ type ResourceAmounts struct {
 	MemoryBytes int64 `json:"memory_bytes"`
 }
 
+// ReviewPlan defines model for ReviewPlan.
+type ReviewPlan struct {
+	Agent   string `json:"agent"`
+	Minutes int    `json:"minutes"`
+
+	// NextAt 首次执行时间。省略时立即开始，此后按原计划计算下一次时间。
+	NextAt *time.Time `json:"next_at,omitempty"`
+}
+
 // S3Binding defines model for S3Binding.
 type S3Binding struct {
 	Bucket          string             `json:"bucket"`
@@ -1247,7 +1256,9 @@ type UpdateWorkGoalRequest struct {
 	ExpectedVersion int                 `json:"expected_version"`
 	Outcome         *string             `json:"outcome,omitempty"`
 	OwnerId         *openapi_types.UUID `json:"owner_id,omitempty"`
+	ReviewPlan      *ReviewPlan         `json:"review_plan,omitempty"`
 	Status          *WorkGoalStatus     `json:"status,omitempty"`
+	StopReviews     *bool               `json:"stop_reviews,omitempty"`
 	Tags            *[]string           `json:"tags,omitempty"`
 	Title           *string             `json:"title,omitempty"`
 }
@@ -1389,6 +1400,9 @@ type WorkGoal struct {
 	Outcome            string              `json:"outcome"`
 	OwnerId            *openapi_types.UUID `json:"owner_id,omitempty"`
 	ProjectId          openapi_types.UUID  `json:"project_id"`
+	ReviewCount        int                 `json:"review_count"`
+	ReviewLastTaskId   *openapi_types.UUID `json:"review_last_task_id,omitempty"`
+	ReviewPlan         *ReviewPlan         `json:"review_plan,omitempty"`
 	Status             WorkGoalStatus      `json:"status"`
 	Tags               []string            `json:"tags"`
 	TaskCount          int                 `json:"task_count"`
