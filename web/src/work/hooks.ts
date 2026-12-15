@@ -41,6 +41,8 @@ export function useTasks(
   filter: {
     q?: string;
     mine?: boolean;
+    owner_id?: string;
+    unassigned?: boolean;
     trial?: boolean;
     status?: Schema['WorkTaskStatus'];
   } = {},
