@@ -17,6 +17,27 @@ import (
 	"github.com/moby/moby/client"
 )
 
+// EngineTime returns the clock used to timestamp container logs. A Docker
+// virtual machine and its management API may have different wall clocks.
+func (a *Adapter) EngineTime(ctx context.Context) (time.Time, error) {
+	info, err := a.docker.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read Docker Engine clock: %w", err)
+	}
+	return parseEngineTime(info.Info.SystemTime)
+}
+
+func parseEngineTime(value string) (time.Time, error) {
+	now, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse Docker Engine clock %q: %w", value, err)
+	}
+	if now.IsZero() {
+		return time.Time{}, errors.New("Docker Engine returned a zero timestamp")
+	}
+	return now.UTC(), nil
+}
+
 const (
 	// DefaultLogWindow is the default lower bound for one bounded log read.
 	DefaultLogWindow = 15 * time.Minute

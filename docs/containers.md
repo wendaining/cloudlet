@@ -160,7 +160,9 @@ Idempotency-Key: config-b
 GET /api/v1/projects/{projectID}/containers/{containerID}/logs?since=<RFC3339>&until=<RFC3339>&tail=200
 ```
 
-`since` 省略时取 `until` 之前 15 分钟，`until` 省略时使用当前时间；两者组成的时间范围最多 1 小时，`until` 不能晚于当前时间。`tail` 省略时为 200，允许 1 至 1000。服务先按项目读取容器和活动执行，再通过 Docker 归属标签核对执行，之后才读取日志。
+`since` 省略时取 `until` 之前 15 分钟，`until` 省略时使用 Docker Engine 当前时间。两者组成的时间范围最多 1 小时，`until` 不能晚于 Docker Engine 当前时间。`tail` 省略时为 200，允许 1 至 1000。服务先按项目读取容器和活动执行，再通过 Docker 归属标签核对执行，之后才读取日志。
+
+Docker Engine 为日志写入时间戳。快照和流式回放使用同一台引擎的时钟并换算为 UTC。管理服务与 Docker 位于不同机器或虚拟机时，读取最新记录可以省略 `until`。无法读取或解析引擎时间时，接口返回 500。
 
 响应按 Docker 写入顺序返回 `stdout` 与 `stderr` 条目，每个条目包含 `stream` 和 `message`。返回的日志内容最多 64 KiB 或 2000 条记录；达到任一上限时 `truncated` 为 `true`，`bytes` 为实际返回日志文本的字节数。响应同时返回规范化的 `since`、`until` 和实际 `tail`，并设置 `Cache-Control: no-store`。
 
@@ -174,7 +176,7 @@ GET /api/v1/projects/{projectID}/containers/{containerID}/logs?since=<RFC3339>&u
 GET /api/v1/projects/{projectID}/containers/{containerID}/logs/stream?since=<RFC3339>&tail=200
 ```
 
-服务先按项目读取容器与活动执行，再通过 Docker 归属标签核对执行，之后才向 Docker Engine 请求跟随日志流。`since` 省略时取当前时间之前 15 分钟，`tail` 省略时为 200、允许 1 至 1000。`tail` 限定先回放多少条末尾记录，因此 `since` 可以早于快照日志的 1 小时窗口；`since` 不能晚于当前时间。跟随端点不接受 `until`，流本身没有总字节或条数上限。
+服务先按项目读取容器与活动执行，再通过 Docker 归属标签核对执行，之后才向 Docker Engine 请求跟随日志流。`since` 省略时取 Docker Engine 当前时间之前 15 分钟，不能晚于引擎当前时间。`tail` 省略时为 200，允许 1 至 1000。`tail` 限定先回放多少条末尾记录，因此 `since` 可以早于快照日志的 1 小时窗口。跟随端点不接受 `until`，流本身没有总字节或条数上限。
 
 回放完成后流保持打开，按 Docker 写入顺序推送新记录。响应设置 `Cache-Control: no-store`，并每 15 秒发送一次 `: keep-alive` 注释，避免代理按空闲时间断开。每个事件以空行结束，`data` 行是 JSON：
 

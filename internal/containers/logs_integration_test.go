@@ -30,6 +30,25 @@ func engineLogTime(t *testing.T, ctx context.Context, docker *client.Client) tim
 	return now.UTC()
 }
 
+func TestAdapterEngineTime(t *testing.T) {
+	ctx := t.Context()
+	docker, adapter := readinessAdapter(t, ctx)
+	before := engineLogTime(t, ctx, docker)
+	observed, err := adapter.EngineTime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := engineLogTime(t, ctx, docker)
+	if observed.Before(before) || observed.After(after) || observed.Location() != time.UTC {
+		t.Fatalf("Docker clock = %v, want UTC between %v and %v", observed, before, after)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if got, err := adapter.EngineTime(canceled); !errors.Is(err, context.Canceled) || !got.IsZero() {
+		t.Fatalf("canceled Docker clock request = %v %v", got, err)
+	}
+}
+
 func TestAdapterLogs(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -49,9 +68,10 @@ func TestAdapterLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	now := engineLogTime(t, ctx, docker)
 	options := containers.LogOptions{
-		Since:    time.Now().Add(-time.Minute),
-		Until:    time.Now().Add(time.Minute),
+		Since:    now.Add(-time.Minute),
+		Until:    now.Add(time.Minute),
 		Tail:     100,
 		MaxBytes: containers.MaxLogBytes,
 	}
@@ -87,8 +107,8 @@ func TestAdapterLogs(t *testing.T) {
 	}
 
 	future := options
-	future.Since = time.Now().Add(time.Minute)
-	future.Until = time.Now().Add(2 * time.Minute)
+	future.Since = now.Add(time.Minute)
+	future.Until = now.Add(2 * time.Minute)
 	futureResult, err := adapter.Logs(ctx, ownership, created.ID, future)
 	if err != nil {
 		t.Fatal(err)
@@ -126,9 +146,10 @@ func TestAdapterLogsByteLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	now := engineLogTime(t, ctx, docker)
 	options := containers.LogOptions{
-		Since:    time.Now().Add(-time.Minute),
-		Until:    time.Now().Add(time.Minute),
+		Since:    now.Add(-time.Minute),
+		Until:    now.Add(time.Minute),
 		Tail:     100,
 		MaxBytes: 1024,
 	}

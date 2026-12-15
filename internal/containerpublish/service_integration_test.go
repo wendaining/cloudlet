@@ -42,6 +42,19 @@ import (
 	"github.com/wendaining/cloudlet/internal/staticdeploy"
 )
 
+func dockerClock(t *testing.T, ctx context.Context, docker *client.Client) time.Time {
+	t.Helper()
+	info, err := docker.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := time.Parse(time.RFC3339Nano, info.Info.SystemTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return now.UTC()
+}
+
 func TestContainerPublicationHTTP(t *testing.T) {
 	testContainerPublicationHTTP(t, "")
 }
@@ -893,13 +906,19 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 	getPublicPath("/?tail=one")
 	getPublicPath("/?tail=two")
 
+	beforeSnapshot := dockerClock(t, ctx, docker)
 	_, defaultLogsBody := request(viewer, http.MethodGet, itemPath(project.ID, created.Id)+"/logs", "", nil, http.StatusOK)
+	afterSnapshot := dockerClock(t, ctx, docker)
 	var defaultLogs apigen.ContainerLogs
 	if err := json.Unmarshal(defaultLogsBody, &defaultLogs); err != nil {
 		t.Fatal(err)
 	}
 	if defaultLogs.Tail != 200 {
 		t.Fatalf("default logs tail = %d, want 200", defaultLogs.Tail)
+	}
+	if defaultLogs.Until.Before(beforeSnapshot) || defaultLogs.Until.After(afterSnapshot) ||
+		defaultLogs.Until.Sub(defaultLogs.Since) != containers.DefaultLogWindow {
+		t.Fatalf("snapshot window %s to %s, expected last %s ending between Docker times %s and %s", defaultLogs.Since, defaultLogs.Until, containers.DefaultLogWindow, beforeSnapshot, afterSnapshot)
 	}
 	logQuery := func(values url.Values) string {
 		return itemPath(project.ID, created.Id) + "/logs?" + values.Encode()
@@ -951,25 +970,8 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatalf("tail=2 returned older logs: %q", tailText)
 	}
 
-	// Docker timestamps log records on the daemon side. On a virtualized
-	// engine the test process and the daemon may use different clocks.
-	logTime := func() time.Time {
-		t.Helper()
-		info, err := docker.Info(ctx, client.InfoOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		now, err := time.Parse(time.RFC3339Nano, info.Info.SystemTime)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return now.UTC()
-	}
-	sinceWindow := logTime()
+	sinceWindow := dockerClock(t, ctx, docker)
 	getPublicPath("/?since-marker")
-	// A bounded request is only valid once the management API's current
-	// window includes the marker timestamp from the engine.
-	waitForAPILogs(logsPath, func(text string) bool { return strings.Contains(text, "/?since-marker") })
 	sinceText := waitForAPILogs(logQuery(url.Values{
 		"since": {sinceWindow.Format(time.RFC3339Nano)},
 		"tail":  {"100"},
@@ -978,7 +980,7 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatalf("since filter returned older logs: %q", sinceText)
 	}
 
-	untilWindow := logTime()
+	untilWindow := dockerClock(t, ctx, docker)
 	getPublicPath("/?until-marker")
 	waitForAPILogs(logQuery(url.Values{
 		"since": {untilWindow.Add(-time.Minute).Format(time.RFC3339Nano)},
@@ -1004,8 +1006,10 @@ func testContainerPublicationHTTP(t *testing.T, bindingKind string) {
 		t.Fatal(err)
 	}
 	request(outsider, http.MethodGet, itemPath(foreignLogsProject.ID, created.Id)+"/logs", "", nil, http.StatusNotFound)
-	logNow := time.Now().UTC()
+	logNow := dockerClock(t, ctx, docker)
 	invalidLogQueries := map[string]url.Values{
+		"zero end":          {"until": {time.Time{}.Format(time.RFC3339)}},
+		"zero start":        {"since": {time.Time{}.Format(time.RFC3339)}},
 		"zero tail":         {"tail": {"0"}},
 		"tail too large":    {"tail": {"1001"}},
 		"window too wide":   {"since": {logNow.Add(-2 * time.Hour).Format(time.RFC3339)}, "until": {logNow.Format(time.RFC3339)}},

@@ -40,35 +40,46 @@ type LogResult struct {
 	Tail      int
 }
 
-// Logs returns the recent standard output and standard error of one container.
-// The project and container identity are read from PostgreSQL first, and the
-// Docker container is inspected for its ownership labels before any log
-// content is read. A container from another project is not found, and a
-// container without a Docker execution returns ErrLogsUnavailable.
-func (s *Service) Logs(ctx context.Context, projectID, containerID uuid.UUID, request LogRequest) (LogResult, error) {
+// Resolve the project-scoped execution before contacting Docker. Both log
+// endpoints validate timestamps against the same clock as the log writer.
+func (s *Service) logTarget(ctx context.Context, projectID, containerID uuid.UUID) (Result, time.Time, error) {
 	if projectID == uuid.Nil || containerID == uuid.Nil {
-		return LogResult{}, fmt.Errorf("读取容器日志需要项目与容器标识: %w", fs.ErrInvalid)
+		return Result{}, time.Time{}, fmt.Errorf("读取容器日志需要项目与容器标识: %w", fs.ErrInvalid)
 	}
 	if s.store == nil || s.containers == nil {
-		return LogResult{}, fmt.Errorf("读取容器日志需要数据库与容器执行环境: %w", fs.ErrInvalid)
+		return Result{}, time.Time{}, fmt.Errorf("读取容器日志需要数据库与容器执行环境: %w", fs.ErrInvalid)
 	}
-	normalized, err := normalizeLogRequest(request, time.Now())
-	if err != nil {
-		return LogResult{}, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, logReadTimeout)
-	defer cancel()
 	container, execution, err := s.store.ContainerResult(ctx, projectID, containerID)
 	if err != nil {
-		return LogResult{}, err
+		return Result{}, time.Time{}, err
 	}
 	if execution.ProjectID != projectID || execution.ContainerID != containerID {
-		return LogResult{}, fmt.Errorf("%w: 执行 %s 不属于容器 %s", ErrLogsUnavailable, execution.ID, containerID)
+		return Result{}, time.Time{}, fmt.Errorf("%w: 执行 %s 不属于容器 %s", ErrLogsUnavailable, execution.ID, containerID)
 	}
 	if execution.DockerContainerID == "" {
-		return LogResult{}, fmt.Errorf("%w: 容器执行尚未启动", ErrLogsUnavailable)
+		return Result{}, time.Time{}, fmt.Errorf("%w: 容器执行尚未启动", ErrLogsUnavailable)
 	}
-	logs, err := s.containers.Logs(ctx, s.ownership(Result{Container: container, Execution: execution}), execution.DockerContainerID, containers.LogOptions{
+	now, err := s.containers.EngineTime(ctx)
+	if err != nil {
+		return Result{}, time.Time{}, fmt.Errorf("%w: 读取容器 %s 的 Docker 时钟: %w", ErrLogRead, containerID, err)
+	}
+	return Result{Container: container, Execution: execution}, now, nil
+}
+
+// Logs returns the recent standard output and standard error after checking
+// the project, container and Docker ownership labels.
+func (s *Service) Logs(ctx context.Context, projectID, containerID uuid.UUID, request LogRequest) (LogResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, logReadTimeout)
+	defer cancel()
+	target, now, err := s.logTarget(ctx, projectID, containerID)
+	if err != nil {
+		return LogResult{}, err
+	}
+	normalized, err := normalizeLogRequest(request, now)
+	if err != nil {
+		return LogResult{}, err
+	}
+	logs, err := s.containers.Logs(ctx, s.ownership(target), target.Execution.DockerContainerID, containers.LogOptions{
 		Since:    *normalized.Since,
 		Until:    *normalized.Until,
 		Tail:     *normalized.Tail,
@@ -109,6 +120,9 @@ func normalizeLogRequest(request LogRequest, now time.Time) (LogRequest, error) 
 	} else {
 		until = request.Until.UTC()
 	}
+	if until.IsZero() {
+		return LogRequest{}, fmt.Errorf("容器日志截止时间无效: %w", fs.ErrInvalid)
+	}
 	if until.After(now) {
 		return LogRequest{}, fmt.Errorf("容器日志截止时间不能晚于当前时间: %w", fs.ErrInvalid)
 	}
@@ -117,6 +131,9 @@ func normalizeLogRequest(request LogRequest, now time.Time) (LogRequest, error) 
 		since = until.Add(-containers.DefaultLogWindow)
 	} else {
 		since = request.Since.UTC()
+	}
+	if since.IsZero() {
+		return LogRequest{}, fmt.Errorf("容器日志起始时间无效: %w", fs.ErrInvalid)
 	}
 	if since.After(until) {
 		return LogRequest{}, fmt.Errorf("容器日志起始时间不能晚于截止时间: %w", fs.ErrInvalid)
@@ -182,29 +199,17 @@ func (s *LogStream) Close() error {
 // canceled context closes the Docker response, so Next returns and the
 // connection is released.
 func (s *Service) FollowLogs(ctx context.Context, projectID, containerID uuid.UUID, request FollowLogRequest) (*LogStream, error) {
-	if projectID == uuid.Nil || containerID == uuid.Nil {
-		return nil, fmt.Errorf("跟随容器日志需要项目与容器标识: %w", fs.ErrInvalid)
-	}
-	if s.store == nil || s.containers == nil {
-		return nil, fmt.Errorf("跟随容器日志需要数据库与容器执行环境: %w", fs.ErrInvalid)
-	}
-	normalized, err := normalizeFollowLogRequest(request, time.Now())
-	if err != nil {
-		return nil, err
-	}
 	readCtx, cancel := context.WithTimeout(ctx, logReadTimeout)
-	container, execution, err := s.store.ContainerResult(readCtx, projectID, containerID)
+	target, now, err := s.logTarget(readCtx, projectID, containerID)
 	cancel()
 	if err != nil {
 		return nil, err
 	}
-	if execution.ProjectID != projectID || execution.ContainerID != containerID {
-		return nil, fmt.Errorf("%w: 执行 %s 不属于容器 %s", ErrLogsUnavailable, execution.ID, containerID)
+	normalized, err := normalizeFollowLogRequest(request, now)
+	if err != nil {
+		return nil, err
 	}
-	if execution.DockerContainerID == "" {
-		return nil, fmt.Errorf("%w: 容器执行尚未启动", ErrLogsUnavailable)
-	}
-	stream, err := s.containers.FollowLogs(ctx, s.ownership(Result{Container: container, Execution: execution}), execution.DockerContainerID, containers.FollowLogOptions{
+	stream, err := s.containers.FollowLogs(ctx, s.ownership(target), target.Execution.DockerContainerID, containers.FollowLogOptions{
 		Since: *normalized.Since,
 		Tail:  *normalized.Tail,
 	})
@@ -236,6 +241,9 @@ func normalizeFollowLogRequest(request FollowLogRequest, now time.Time) (FollowL
 	since := now.Add(-containers.DefaultLogWindow)
 	if request.Since != nil {
 		since = request.Since.UTC()
+	}
+	if since.IsZero() {
+		return FollowLogRequest{}, fmt.Errorf("容器日志起始时间无效: %w", fs.ErrInvalid)
 	}
 	if since.After(now) {
 		return FollowLogRequest{}, fmt.Errorf("容器日志起始时间不能晚于当前时间: %w", fs.ErrInvalid)
