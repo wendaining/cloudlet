@@ -32,3 +32,7 @@ cloudlet operation wait --project PROJECT_ID --id OPERATION_ID --timeout 30s --o
 | 130 | 等待已取消 |
 
 查询使用项目范围的操作列表，并要求 API 会话对该项目有访问权限。
+
+## 任务协作
+
+用 `cloudlet inbox` 查看发给自己的请求、任务和目标。使用 `cloudlet tasks`、`cloudlet goals` 和 `cloudlet knowledge` 管理项目内的工作。参数与示例见[任务协作](workboard.md)。

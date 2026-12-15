@@ -31,6 +31,7 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | internal/config | 严格读取 JSON 配置并验证字段 |
 | internal/controlplane | 管理 HTTP 接口 |
 | internal/database | PostgreSQL 连接、迁移版本、账号与项目数据 |
+| internal/workboard | 项目任务、检查项、依赖、活动、收件箱、决策、目标评审与知识库，接口见[任务协作](workboard.md) |
 | internal/operations | 操作记录的幂等登记、按项目查询与阶段推进 |
 | internal/capacity | 主机与项目容量的事务预留、容器绑定、确认释放、占用查询与项目额度调整 |
 | internal/executions | 容量准入后的容器启动、绑定校验、失败清理与确认释放 |
