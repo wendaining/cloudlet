@@ -14,9 +14,9 @@ import {
   TriangleAlert,
   Waves,
 } from 'lucide-react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import type { useTimeline } from './history';
 import { Button, Form, Input, Tooltip } from 'antd';
-import type { Activity, Detail, Run } from './api';
+import type { Activity, Detail } from './api';
 import {
   agentLabel,
   clock,
@@ -31,17 +31,20 @@ import { useChange, useWorkspace } from './hooks';
 import { Hint } from './Shared';
 import s from './trace.module.css';
 
+type Timeline = ReturnType<typeof useTimeline>;
+
 export function Trace({
-  runs,
+  history,
   events,
   selected,
   select,
 }: {
-  runs: Run[];
+  history: Timeline['runs'];
   events: Activity[];
   selected?: string;
   select: (id?: string) => void;
 }) {
+  const runs = history.items;
   const [now, setNow] = useState(() => Date.now());
   const ticking = runs.some((run) => ['running', 'queued'].includes(run.state));
   useEffect(() => {
@@ -50,9 +53,32 @@ export function Trace({
     return () => clearInterval(timer);
   }, [ticking]);
   const timeline = trace(runs, now);
-  if (!timeline) return null;
+  const previous = (
+    <>
+      <Hint error={history.error} />
+      {history.hasMore && (
+        <Button
+          type="text"
+          size="small"
+          loading={history.loading}
+          onClick={history.load}
+        >
+          查看更早的执行
+        </Button>
+      )}
+    </>
+  );
+  if (!timeline) return previous;
   const { segments, active, idle } = timeline;
   const current = segments.find((t) => t.run.id === selected)?.run;
+  const toggle = (id: string) => select(id === selected ? undefined : id);
+  const stamps = new Map<string, Activity[]>();
+  for (const event of events) {
+    if (!event.run_id) continue;
+    const items = stamps.get(event.run_id);
+    if (items) items.push(event);
+    else stamps.set(event.run_id, [event]);
+  }
   const start = segments[0].run.started_at!;
   const end = segments[segments.length - 1].run.finished_at;
   return (
@@ -60,7 +86,10 @@ export function Trace({
       <div className={s.title}>
         <Waves size={18} />
         <strong>执行轨迹</strong>
-        <span>{segments.length} 次执行</span>
+        <span>
+          {history.hasMore ? '最近 ' : ''}
+          {segments.length} 次执行
+        </span>
         {current && <button onClick={() => select(undefined)}>查看全部</button>}
       </div>
       <div className={s.timings}>
@@ -70,7 +99,6 @@ export function Trace({
       <div className={s.scale}>
         {segments.map(({ run, left, width }) => {
           const ms = runTime(run, now);
-          const stamps = events.filter((e) => e.run_id === run.id);
           return (
             <Tooltip
               key={run.id}
@@ -82,7 +110,7 @@ export function Trace({
                 className={s.segment}
                 aria-label={`第 ${run.attempt} 次执行，${runText[run.state]}`}
                 aria-pressed={selected === run.id}
-                onClick={() => select(run.id === selected ? undefined : run.id)}
+                onClick={() => toggle(run.id)}
                 style={{ left: `${left}%`, width: `${width}%` }}
               >
                 {width > 3 && (
@@ -92,7 +120,7 @@ export function Trace({
                   </span>
                 )}
                 {ms > 0 &&
-                  stamps.map((event) => (
+                  stamps.get(run.id)?.map((event) => (
                     <i
                       key={event.id}
                       style={{
@@ -132,6 +160,23 @@ export function Trace({
           <span>共 {timeSpan(timeline.total)}</span>
         )}
       </div>
+      {segments.length > 1 && (
+        <div role="group" aria-label="按执行筛选活动" className={s.attempts}>
+          {segments.map(({ run }) => (
+            <button
+              key={run.id}
+              type="button"
+              data-state={run.state}
+              aria-pressed={selected === run.id}
+              onClick={() => toggle(run.id)}
+            >
+              第 {run.attempt} 次<strong>{runText[run.state]}</strong>
+              <span>{timeSpan(runTime(run, now))}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {previous}
     </section>
   );
 }
@@ -172,33 +217,21 @@ function eventIcon(kind: string) {
 
 export function ActivityStream({
   detail,
+  timeline,
   selected,
   clear,
 }: {
   detail: Detail;
+  timeline: Timeline;
   selected?: string;
   clear: () => void;
 }) {
-  const { session, api, project, canWrite } = useWorkspace();
+  const { api, canWrite } = useWorkspace();
   const [form] = Form.useForm<{ summary: string }>();
   const { task } = detail;
   const log = useChange(() => form.resetFields());
-  const history = useInfiniteQuery({
-    queryKey: ['work', session.user.id, project.id, 'history', task.id],
-    initialPageParam: detail.activity.at(-1)?.id,
-    queryFn: ({ pageParam }) =>
-      api.activity(task.id, { before: pageParam, limit: 50 }),
-    getNextPageParam: (page) => page.next_before,
-    enabled: false,
-  });
-  const events = [
-    ...new Map(
-      [
-        ...detail.activity,
-        ...(history.data?.pages.flatMap((p) => p.events) ?? []),
-      ].map((e) => [e.id, e]),
-    ).values(),
-  ];
+  const { activity: history, runs } = timeline;
+  const events = history.items;
   const groups = groupActivity(
     events.filter((e) => !selected || e.run_id === selected),
   );
@@ -242,7 +275,7 @@ export function ActivityStream({
         {groups.map((group) => {
           const event = group[0];
           const Icon = eventIcon(event.kind);
-          const run = detail.runs.find((r) => r.id === event.run_id);
+          const run = runs.items.find((r) => r.id === event.run_id);
           const lines = group.length > 1;
           const actor = run
             ? agentLabel(run.agent) + ' / ' + run.attempt
@@ -290,14 +323,11 @@ export function ActivityStream({
           );
         })}
       </ol>
-      {groups.length === 0 && (
+      {groups.length === 0 && !history.loading && !history.error && (
         <p className={s.selection}>当前页没有这次执行的活动。</p>
       )}
-      {(!history.data ? detail.activity.length >= 50 : history.hasNextPage) && (
-        <Button
-          loading={history.isFetching}
-          onClick={() => void history.fetchNextPage()}
-        >
+      {history.hasMore && (
+        <Button loading={history.loading} onClick={history.load}>
           查看更早的活动
         </Button>
       )}

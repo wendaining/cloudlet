@@ -28,7 +28,9 @@ import {
   Tags,
 } from './Shared';
 import { ActivityStream, Trace } from './Trace';
+import { useTimeline } from './history';
 import { Actions } from './Actions';
+import { WatchButton } from './ActivityFeed';
 import { Evidence, EvidenceBar } from './Evidence';
 import { Resources } from './Resources';
 import { Evaluations } from './Evaluations';
@@ -202,12 +204,15 @@ function Panel({
   fullscreen: boolean;
 }) {
   const { members, session, isOwner } = useWorkspace();
-  const { task, requests, activity, check, runs } = detail;
+  const { task, requests, check, runs } = detail;
+  const timeline = useTimeline(detail);
   const { hash } = useLocation();
   const [tab, setTab] = useState(
     !detail.evaluation_source_id && hash.startsWith('#evaluation')
       ? 'evidence'
-      : 'activity',
+      : hash === '#requests' && !detail.evaluation_source_id
+        ? 'requests'
+        : 'activity',
   );
   const [selected, select] = useState<string>();
   const recent = runs[0];
@@ -220,6 +225,7 @@ function Panel({
   const action = (id?: string) => {
     select(id);
     setTab('activity');
+    if (id) timeline.showRun(id);
   };
   return (
     <article className={s.panel} aria-label="任务详情">
@@ -252,6 +258,7 @@ function Panel({
           {owner?.email ?? '未分配'}
         </span>
         <Priority task={task} />
+        <WatchButton taskID={task.id} />
         {task.due_at && <span>截止 {date(task.due_at)}</span>}
         {task.eta_at && <span>预计 {date(task.eta_at)}</span>}
         <Tags tags={task.tags} />
@@ -299,8 +306,8 @@ function Panel({
         </div>
       )}
       <Trace
-        runs={runs}
-        events={activity}
+        history={timeline.runs}
+        events={timeline.activity.items}
         selected={selected}
         select={action}
       />
@@ -321,6 +328,7 @@ function Panel({
             children: (
               <ActivityStream
                 detail={detail}
+                timeline={timeline}
                 selected={selected}
                 clear={() => select(undefined)}
               />

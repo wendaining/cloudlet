@@ -128,6 +128,50 @@
 .legend > :last-child {
   margin-left: auto;
 }
+.attempts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  margin-top: 12px;
+  gap: 4px 6px;
+  max-height: 116px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  font-variant-numeric: tabular-nums;
+}
+.attempts button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 9px;
+  color: #515b7d;
+  border: 1px solid transparent;
+  background: #ffffff91;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.attempts button:hover,
+.attempts button[aria-pressed='true'] {
+  border-color: #7476df;
+  background: white;
+}
+.attempts span {
+  margin-left: auto;
+  color: var(--subtle);
+}
+.attempts strong {
+  color: var(--blue-dark);
+}
+.attempts [data-state='failed'] strong,
+.attempts [data-state='interrupted'] strong {
+  color: var(--red);
+}
+.attempts [data-state='waiting'] strong {
+  color: var(--amber);
+}
+.attempts [data-state='succeeded'] strong {
+  color: var(--green);
+}
 .events {
   padding: 0;
   margin: 0;

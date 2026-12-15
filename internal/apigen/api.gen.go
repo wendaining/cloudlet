@@ -79,6 +79,27 @@ func (e BrowserSessionStatus) Valid() bool {
 	}
 }
 
+// Defines values for ChangeWorkWatchRequestAction.
+const (
+	Read    ChangeWorkWatchRequestAction = "read"
+	Unwatch ChangeWorkWatchRequestAction = "unwatch"
+	Watch   ChangeWorkWatchRequestAction = "watch"
+)
+
+// Valid indicates whether the value is a known member of the ChangeWorkWatchRequestAction enum.
+func (e ChangeWorkWatchRequestAction) Valid() bool {
+	switch e {
+	case Read:
+		return true
+	case Unwatch:
+		return true
+	case Watch:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ContainerLogEntryStream.
 const (
 	Stderr ContainerLogEntryStream = "stderr"
@@ -675,6 +696,17 @@ type CaptureBrowserDownloadRequest struct {
 	Selector  string `json:"selector"`
 	TimeoutMs *int   `json:"timeout_ms,omitempty"`
 }
+
+// ChangeWorkWatchRequest defines model for ChangeWorkWatchRequest.
+type ChangeWorkWatchRequest struct {
+	Action ChangeWorkWatchRequestAction `json:"action"`
+
+	// ThroughEventId 仅 read 操作需要，必须是当前关注的任务产生的有效更新。
+	ThroughEventId *int64 `json:"through_event_id,omitempty"`
+}
+
+// ChangeWorkWatchRequestAction defines model for ChangeWorkWatchRequest.Action.
+type ChangeWorkWatchRequestAction string
 
 // CheckWorkSiteRequest defines model for CheckWorkSiteRequest.
 type CheckWorkSiteRequest struct {
@@ -1623,6 +1655,12 @@ type WithdrawWorkRequestRequest struct {
 	Reason string `json:"reason"`
 }
 
+// WorkActivityFeed defines model for WorkActivityFeed.
+type WorkActivityFeed struct {
+	Items      []WorkFeedItem `json:"items"`
+	NextBefore *int64         `json:"next_before,omitempty"`
+}
+
 // WorkCheck defines model for WorkCheck.
 type WorkCheck struct {
 	ActorId           openapi_types.UUID `json:"actor_id"`
@@ -1708,6 +1746,17 @@ type WorkEvaluations struct {
 	Evaluations []WorkEvaluation `json:"evaluations"`
 }
 
+// WorkFeedItem defines model for WorkFeedItem.
+type WorkFeedItem struct {
+	Event       WorkTaskEvent `json:"event"`
+	ProjectName string        `json:"project_name"`
+	TaskNumber  int64         `json:"task_number"`
+	TaskTitle   string        `json:"task_title"`
+
+	// Unread 在个人更新列表中表示尚未读过的活动。项目活动不包含个人已读状态。
+	Unread bool `json:"unread"`
+}
+
 // WorkGoal defines model for WorkGoal.
 type WorkGoal struct {
 	CompletedTaskCount int                 `json:"completed_task_count"`
@@ -1760,6 +1809,9 @@ type WorkInbox struct {
 	Goals    []WorkGoal         `json:"goals"`
 	Requests []WorkInboxRequest `json:"requests"`
 	Tasks    []WorkTask         `json:"tasks"`
+
+	// UnreadUpdates 当前账号关注后的未读活动总数。
+	UnreadUpdates int64 `json:"unread_updates"`
 }
 
 // WorkInboxRequest defines model for WorkInboxRequest.
@@ -1827,6 +1879,12 @@ type WorkRequest struct {
 	TaskId      openapi_types.UUID  `json:"task_id"`
 	Title       string              `json:"title"`
 	UpdatedAt   time.Time           `json:"updated_at"`
+}
+
+// WorkRequestHistory defines model for WorkRequestHistory.
+type WorkRequestHistory struct {
+	NextBefore *openapi_types.UUID `json:"next_before,omitempty"`
+	Requests   []WorkInboxRequest  `json:"requests"`
 }
 
 // WorkRequestKind defines model for WorkRequestKind.
@@ -1986,6 +2044,20 @@ type WorkTaskPriority string
 // WorkTaskStatus defines model for WorkTaskStatus.
 type WorkTaskStatus string
 
+// WorkTaskWatch defines model for WorkTaskWatch.
+type WorkTaskWatch struct {
+	// LatestEventId 关注后最新一条更新的编号。尚无更新时省略。
+	LatestEventId *int64             `json:"latest_event_id,omitempty"`
+	ProjectId     openapi_types.UUID `json:"project_id"`
+	ProjectName   string             `json:"project_name"`
+	SubscribedAt  *time.Time         `json:"subscribed_at,omitempty"`
+	TaskId        openapi_types.UUID `json:"task_id"`
+	TaskNumber    int64              `json:"task_number"`
+	TaskTitle     string             `json:"task_title"`
+	UnreadCount   int64              `json:"unread_count"`
+	Watching      bool               `json:"watching"`
+}
+
 // WorkTrial defines model for WorkTrial.
 type WorkTrial struct {
 	Agent            string              `json:"agent"`
@@ -2012,6 +2084,12 @@ type WorkVerification struct {
 	// OutputResourceId 对照任务登记的独立交付文件。
 	OutputResourceId *openapi_types.UUID `json:"output_resource_id,omitempty"`
 	Sha256           string              `json:"sha256"`
+}
+
+// WorkWatchPage defines model for WorkWatchPage.
+type WorkWatchPage struct {
+	NextBefore *openapi_types.UUID `json:"next_before,omitempty"`
+	Watches    []WorkTaskWatch     `json:"watches"`
 }
 
 // WorkerDeployment defines model for WorkerDeployment.
@@ -2275,6 +2353,40 @@ type WorkerDeploymentPageCursor = string
 
 // WorkerDeploymentPageLimit defines model for WorkerDeploymentPageLimit.
 type WorkerDeploymentPageLimit = int
+
+// ListWorkInboxHistoryParams defines parameters for ListWorkInboxHistory.
+type ListWorkInboxHistoryParams struct {
+	// Before 上一页的 next_before。
+	Before *openapi_types.UUID `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int                `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListWorkUpdatesParams defines parameters for ListWorkUpdates.
+type ListWorkUpdatesParams struct {
+	// Before 上一页的 next_before。
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// UnreadOnly 只查看尚未标记已读的更新。
+	UnreadOnly *bool `form:"unread_only,omitempty" json:"unread_only,omitempty"`
+}
+
+// ListWorkWatchesParams defines parameters for ListWorkWatches.
+type ListWorkWatchesParams struct {
+	// Before 上一页的 next_before。
+	Before *openapi_types.UUID `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int                `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListWorkProjectActivityParams defines parameters for ListWorkProjectActivity.
+type ListWorkProjectActivityParams struct {
+	// Before 上一页的 next_before。
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// DecisionsOnly 只查看请求、评审和决策相关的活动。
+	DecisionsOnly *bool `form:"decisions_only,omitempty" json:"decisions_only,omitempty"`
+}
 
 // ListBrowserSessionsParams defines parameters for ListBrowserSessions.
 type ListBrowserSessionsParams struct {
@@ -2608,6 +2720,9 @@ type QueueWorkRunJSONRequestBody = QueueWorkRunRequest
 // TransitionWorkTaskJSONRequestBody defines body for TransitionWorkTask for application/json ContentType.
 type TransitionWorkTaskJSONRequestBody = TransitionWorkTaskRequest
 
+// ChangeWorkWatchJSONRequestBody defines body for ChangeWorkWatch for application/json ContentType.
+type ChangeWorkWatchJSONRequestBody = ChangeWorkWatchRequest
+
 // SetProjectWebhookJSONRequestBody defines body for SetProjectWebhook for application/json ContentType.
 type SetProjectWebhookJSONRequestBody SetProjectWebhookJSONBody
 
@@ -2713,6 +2828,21 @@ type ClientInterface interface {
 	// 汇总当前账号负责的未完成任务、发给当前账号的开放请求和负责的活跃目标。.
 	GetWorkInbox(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListWorkInboxHistory performs a GET /api/v1/inbox/history (the `ListWorkInboxHistory` operationId) request.
+	//
+	// 按处理时间倒序读取发给自己或由自己处理的已答复和已撤回请求。.
+	ListWorkInboxHistory(ctx context.Context, params *ListWorkInboxHistoryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListWorkUpdates performs a GET /api/v1/inbox/updates (the `ListWorkUpdates` operationId) request.
+	//
+	// 跨项目查看当前账号关注后的新活动，不包含逐条工具日志。.
+	ListWorkUpdates(ctx context.Context, params *ListWorkUpdatesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListWorkWatches performs a GET /api/v1/inbox/watches (the `ListWorkWatches` operationId) request.
+	//
+	// 按关注时间倒序列出当前账号关注的任务和未读更新数。.
+	ListWorkWatches(ctx context.Context, params *ListWorkWatchesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListProjects performs a GET /api/v1/projects (the `ListProjects` operationId) request.
 	ListProjects(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2738,6 +2868,11 @@ type ClientInterface interface {
 	//
 	// 更新项目显示名称；仅项目所有者可以调用，项目 ID 与成员关系保持不变。.
 	RenameProject(ctx context.Context, projectID string, body RenameProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListWorkProjectActivity performs a GET /api/v1/projects/{projectID}/activity (the `ListWorkProjectActivity` operationId) request.
+	//
+	// 按登记顺序倒序读取当前项目的任务活动。.
+	ListWorkProjectActivity(ctx context.Context, projectID openapi_types.UUID, params *ListWorkProjectActivityParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListBrowserSessions performs a GET /api/v1/projects/{projectID}/browser-sessions (the `ListBrowserSessions` operationId) request.
 	ListBrowserSessions(ctx context.Context, projectID BrowserProjectID, params *ListBrowserSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3493,6 +3628,23 @@ type ClientInterface interface {
 	// 执行受控任务状态转换。完成前置任务时，同一事务会将仅等待依赖的任务恢复为待处理。.
 	TransitionWorkTask(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body TransitionWorkTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetWorkWatch performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/watch (the `GetWorkWatch` operationId) request.
+	//
+	// 读取当前账号对指定任务的关注状态。.
+	GetWorkWatch(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ChangeWorkWatchWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/watch (the `ChangeWorkWatch` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。.
+	ChangeWorkWatchWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ChangeWorkWatch performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/watch (the `ChangeWorkWatch` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。.
+	ChangeWorkWatch(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body ChangeWorkWatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeleteProjectWebhook performs a DELETE /api/v1/projects/{projectID}/webhook (the `DeleteProjectWebhook` operationId) request.
 	//
 	// 所有者删除订阅及投递记录。.
@@ -3655,6 +3807,51 @@ func (c *Client) GetWorkInbox(ctx context.Context, reqEditors ...RequestEditorFn
 	return c.Client.Do(req)
 }
 
+// ListWorkInboxHistory performs a GET /api/v1/inbox/history (the `ListWorkInboxHistory` operationId) request.
+//
+// 按处理时间倒序读取发给自己或由自己处理的已答复和已撤回请求。.
+func (c *Client) ListWorkInboxHistory(ctx context.Context, params *ListWorkInboxHistoryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkInboxHistoryRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListWorkUpdates performs a GET /api/v1/inbox/updates (the `ListWorkUpdates` operationId) request.
+//
+// 跨项目查看当前账号关注后的新活动，不包含逐条工具日志。.
+func (c *Client) ListWorkUpdates(ctx context.Context, params *ListWorkUpdatesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkUpdatesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListWorkWatches performs a GET /api/v1/inbox/watches (the `ListWorkWatches` operationId) request.
+//
+// 按关注时间倒序列出当前账号关注的任务和未读更新数。.
+func (c *Client) ListWorkWatches(ctx context.Context, params *ListWorkWatchesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkWatchesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListProjects performs a GET /api/v1/projects (the `ListProjects` operationId) request.
 func (c *Client) ListProjects(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListProjectsRequest(c.Server)
@@ -3731,6 +3928,21 @@ func (c *Client) RenameProjectWithBody(ctx context.Context, projectID string, co
 // 更新项目显示名称；仅项目所有者可以调用，项目 ID 与成员关系保持不变。.
 func (c *Client) RenameProject(ctx context.Context, projectID string, body RenameProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRenameProjectRequest(c.Server, projectID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListWorkProjectActivity performs a GET /api/v1/projects/{projectID}/activity (the `ListWorkProjectActivity` operationId) request.
+//
+// 按登记顺序倒序读取当前项目的任务活动。.
+func (c *Client) ListWorkProjectActivity(ctx context.Context, projectID openapi_types.UUID, params *ListWorkProjectActivityParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkProjectActivityRequest(c.Server, projectID, params)
 	if err != nil {
 		return nil, err
 	}
@@ -6005,6 +6217,53 @@ func (c *Client) TransitionWorkTask(ctx context.Context, projectID openapi_types
 	return c.Client.Do(req)
 }
 
+// GetWorkWatch performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/watch (the `GetWorkWatch` operationId) request.
+//
+// 读取当前账号对指定任务的关注状态。.
+func (c *Client) GetWorkWatch(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkWatchRequest(c.Server, projectID, taskID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ChangeWorkWatchWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/watch (the `ChangeWorkWatch` operationId) request,
+// with any type of body and a specified content type.
+//
+// 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。.
+func (c *Client) ChangeWorkWatchWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewChangeWorkWatchRequestWithBody(c.Server, projectID, taskID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ChangeWorkWatch performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/watch (the `ChangeWorkWatch` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。.
+func (c *Client) ChangeWorkWatch(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body ChangeWorkWatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewChangeWorkWatchRequest(c.Server, projectID, taskID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // DeleteProjectWebhook performs a DELETE /api/v1/projects/{projectID}/webhook (the `DeleteProjectWebhook` operationId) request.
 //
 // 所有者删除订阅及投递记录。.
@@ -6382,6 +6641,216 @@ func NewGetWorkInboxRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewListWorkInboxHistoryRequest constructs an http.Request for the ListWorkInboxHistory method
+func NewListWorkInboxHistoryRequest(server string, params *ListWorkInboxHistoryParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/inbox/history")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Before != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListWorkUpdatesRequest constructs an http.Request for the ListWorkUpdates method
+func NewListWorkUpdatesRequest(server string, params *ListWorkUpdatesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/inbox/updates")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Before != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.UnreadOnly != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "unread_only", *params.UnreadOnly, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListWorkWatchesRequest constructs an http.Request for the ListWorkWatches method
+func NewListWorkWatchesRequest(server string, params *ListWorkWatchesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/inbox/watches")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Before != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListProjectsRequest constructs an http.Request for the ListProjects method
 func NewListProjectsRequest(server string) (*http.Request, error) {
 	var err error
@@ -6526,6 +6995,91 @@ func NewRenameProjectRequestWithBody(server string, projectID string, contentTyp
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListWorkProjectActivityRequest constructs an http.Request for the ListWorkProjectActivity method
+func NewListWorkProjectActivityRequest(server string, projectID openapi_types.UUID, params *ListWorkProjectActivityParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/activity", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Before != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.DecisionsOnly != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "decisions_only", *params.DecisionsOnly, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -12124,6 +12678,101 @@ func NewTransitionWorkTaskRequestWithBody(server string, projectID openapi_types
 	return req, nil
 }
 
+// NewGetWorkWatchRequest constructs an http.Request for the GetWorkWatch method
+func NewGetWorkWatchRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/watch", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewChangeWorkWatchRequest calls the generic ChangeWorkWatch builder with application/json body
+func NewChangeWorkWatchRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, body ChangeWorkWatchJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewChangeWorkWatchRequestWithBody(server, projectID, taskID, "application/json", bodyReader)
+}
+
+// NewChangeWorkWatchRequestWithBody constructs an http.Request for the ChangeWorkWatch method, with any body, and a specified content type
+func NewChangeWorkWatchRequestWithBody(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/watch", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewDeleteProjectWebhookRequest constructs an http.Request for the DeleteProjectWebhook method
 func NewDeleteProjectWebhookRequest(server string, projectID string) (*http.Request, error) {
 	var err error
@@ -12774,6 +13423,27 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetWorkInboxWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetWorkInboxResponse, error)
 
+	// ListWorkInboxHistoryWithResponse performs a GET /api/v1/inbox/history (the `ListWorkInboxHistory` operationId) request.
+	//
+	// 按处理时间倒序读取发给自己或由自己处理的已答复和已撤回请求。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWorkInboxHistoryWithResponse(ctx context.Context, params *ListWorkInboxHistoryParams, reqEditors ...RequestEditorFn) (*ListWorkInboxHistoryResponse, error)
+
+	// ListWorkUpdatesWithResponse performs a GET /api/v1/inbox/updates (the `ListWorkUpdates` operationId) request.
+	//
+	// 跨项目查看当前账号关注后的新活动，不包含逐条工具日志。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWorkUpdatesWithResponse(ctx context.Context, params *ListWorkUpdatesParams, reqEditors ...RequestEditorFn) (*ListWorkUpdatesResponse, error)
+
+	// ListWorkWatchesWithResponse performs a GET /api/v1/inbox/watches (the `ListWorkWatches` operationId) request.
+	//
+	// 按关注时间倒序列出当前账号关注的任务和未读更新数。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWorkWatchesWithResponse(ctx context.Context, params *ListWorkWatchesParams, reqEditors ...RequestEditorFn) (*ListWorkWatchesResponse, error)
+
 	// ListProjectsWithResponse performs a GET /api/v1/projects (the `ListProjects` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -12807,6 +13477,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// 更新项目显示名称；仅项目所有者可以调用，项目 ID 与成员关系保持不变。.
 	RenameProjectWithResponse(ctx context.Context, projectID string, body RenameProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*RenameProjectResponse, error)
+
+	// ListWorkProjectActivityWithResponse performs a GET /api/v1/projects/{projectID}/activity (the `ListWorkProjectActivity` operationId) request.
+	//
+	// 按登记顺序倒序读取当前项目的任务活动。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWorkProjectActivityWithResponse(ctx context.Context, projectID openapi_types.UUID, params *ListWorkProjectActivityParams, reqEditors ...RequestEditorFn) (*ListWorkProjectActivityResponse, error)
 
 	// ListBrowserSessionsWithResponse performs a GET /api/v1/projects/{projectID}/browser-sessions (the `ListBrowserSessions` operationId) request.
 	//
@@ -13770,6 +14447,27 @@ type ClientWithResponsesInterface interface {
 	// 执行受控任务状态转换。完成前置任务时，同一事务会将仅等待依赖的任务恢复为待处理。.
 	TransitionWorkTaskWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body TransitionWorkTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*TransitionWorkTaskResponse, error)
 
+	// GetWorkWatchWithResponse performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/watch (the `GetWorkWatch` operationId) request.
+	//
+	// 读取当前账号对指定任务的关注状态。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWorkWatchWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkWatchResponse, error)
+
+	// ChangeWorkWatchWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/watch (the `ChangeWorkWatch` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ChangeWorkWatchWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ChangeWorkWatchResponse, error)
+
+	// ChangeWorkWatchWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/watch (the `ChangeWorkWatch` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。.
+	ChangeWorkWatchWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body ChangeWorkWatchJSONRequestBody, reqEditors ...RequestEditorFn) (*ChangeWorkWatchResponse, error)
+
 	// DeleteProjectWebhookWithResponse performs a DELETE /api/v1/projects/{projectID}/webhook (the `DeleteProjectWebhook` operationId) request.
 	//
 	// 所有者删除订阅及投递记录。.
@@ -14142,6 +14840,192 @@ func (r GetWorkInboxResponse) ContentType() string {
 	return ""
 }
 
+type ListWorkInboxHistoryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkRequestHistory
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkInboxHistoryResponse) GetJSON200() *WorkRequestHistory {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListWorkInboxHistoryResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListWorkInboxHistoryResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListWorkInboxHistoryResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkInboxHistoryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkInboxHistoryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkInboxHistoryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkInboxHistoryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListWorkUpdatesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkActivityFeed
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkUpdatesResponse) GetJSON200() *WorkActivityFeed {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListWorkUpdatesResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListWorkUpdatesResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListWorkUpdatesResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkUpdatesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkUpdatesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkUpdatesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkUpdatesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListWorkWatchesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkWatchPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkWatchesResponse) GetJSON200() *WorkWatchPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListWorkWatchesResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListWorkWatchesResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListWorkWatchesResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkWatchesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkWatchesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkWatchesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkWatchesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListProjectsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -14391,6 +15275,75 @@ func (r RenameProjectResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RenameProjectResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListWorkProjectActivityResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkActivityFeed
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkProjectActivityResponse) GetJSON200() *WorkActivityFeed {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListWorkProjectActivityResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListWorkProjectActivityResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListWorkProjectActivityResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListWorkProjectActivityResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkProjectActivityResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkProjectActivityResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkProjectActivityResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkProjectActivityResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -21974,6 +22927,144 @@ func (r TransitionWorkTaskResponse) ContentType() string {
 	return ""
 }
 
+type GetWorkWatchResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkTaskWatch
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWorkWatchResponse) GetJSON200() *WorkTaskWatch {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWorkWatchResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetWorkWatchResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWorkWatchResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetWorkWatchResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkWatchResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkWatchResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkWatchResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkWatchResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ChangeWorkWatchResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkTaskWatch
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ChangeWorkWatchResponse) GetJSON200() *WorkTaskWatch {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ChangeWorkWatchResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ChangeWorkWatchResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ChangeWorkWatchResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ChangeWorkWatchResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ChangeWorkWatchResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ChangeWorkWatchResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ChangeWorkWatchResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ChangeWorkWatchResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type DeleteProjectWebhookResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -23067,6 +24158,45 @@ func (c *ClientWithResponses) GetWorkInboxWithResponse(ctx context.Context, reqE
 	return ParseGetWorkInboxResponse(rsp)
 }
 
+// ListWorkInboxHistoryWithResponse performs a GET /api/v1/inbox/history (the `ListWorkInboxHistory` operationId) request.
+//
+// 按处理时间倒序读取发给自己或由自己处理的已答复和已撤回请求。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWorkInboxHistoryWithResponse(ctx context.Context, params *ListWorkInboxHistoryParams, reqEditors ...RequestEditorFn) (*ListWorkInboxHistoryResponse, error) {
+	rsp, err := c.ListWorkInboxHistory(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkInboxHistoryResponse(rsp)
+}
+
+// ListWorkUpdatesWithResponse performs a GET /api/v1/inbox/updates (the `ListWorkUpdates` operationId) request.
+//
+// 跨项目查看当前账号关注后的新活动，不包含逐条工具日志。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWorkUpdatesWithResponse(ctx context.Context, params *ListWorkUpdatesParams, reqEditors ...RequestEditorFn) (*ListWorkUpdatesResponse, error) {
+	rsp, err := c.ListWorkUpdates(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkUpdatesResponse(rsp)
+}
+
+// ListWorkWatchesWithResponse performs a GET /api/v1/inbox/watches (the `ListWorkWatches` operationId) request.
+//
+// 按关注时间倒序列出当前账号关注的任务和未读更新数。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWorkWatchesWithResponse(ctx context.Context, params *ListWorkWatchesParams, reqEditors ...RequestEditorFn) (*ListWorkWatchesResponse, error) {
+	rsp, err := c.ListWorkWatches(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkWatchesResponse(rsp)
+}
+
 // ListProjectsWithResponse performs a GET /api/v1/projects (the `ListProjects` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -23135,6 +24265,19 @@ func (c *ClientWithResponses) RenameProjectWithResponse(ctx context.Context, pro
 		return nil, err
 	}
 	return ParseRenameProjectResponse(rsp)
+}
+
+// ListWorkProjectActivityWithResponse performs a GET /api/v1/projects/{projectID}/activity (the `ListWorkProjectActivity` operationId) request.
+//
+// 按登记顺序倒序读取当前项目的任务活动。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWorkProjectActivityWithResponse(ctx context.Context, projectID openapi_types.UUID, params *ListWorkProjectActivityParams, reqEditors ...RequestEditorFn) (*ListWorkProjectActivityResponse, error) {
+	rsp, err := c.ListWorkProjectActivity(ctx, projectID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkProjectActivityResponse(rsp)
 }
 
 // ListBrowserSessionsWithResponse performs a GET /api/v1/projects/{projectID}/browser-sessions (the `ListBrowserSessions` operationId) request.
@@ -25005,6 +26148,45 @@ func (c *ClientWithResponses) TransitionWorkTaskWithResponse(ctx context.Context
 	return ParseTransitionWorkTaskResponse(rsp)
 }
 
+// GetWorkWatchWithResponse performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/watch (the `GetWorkWatch` operationId) request.
+//
+// 读取当前账号对指定任务的关注状态。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWorkWatchWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkWatchResponse, error) {
+	rsp, err := c.GetWorkWatch(ctx, projectID, taskID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkWatchResponse(rsp)
+}
+
+// ChangeWorkWatchWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/watch (the `ChangeWorkWatch` operationId) request,
+// with any type of body and a specified content type.
+//
+// 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ChangeWorkWatchWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ChangeWorkWatchResponse, error) {
+	rsp, err := c.ChangeWorkWatchWithBody(ctx, projectID, taskID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseChangeWorkWatchResponse(rsp)
+}
+
+// ChangeWorkWatchWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/watch (the `ChangeWorkWatch` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。.
+func (c *ClientWithResponses) ChangeWorkWatchWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body ChangeWorkWatchJSONRequestBody, reqEditors ...RequestEditorFn) (*ChangeWorkWatchResponse, error) {
+	rsp, err := c.ChangeWorkWatch(ctx, projectID, taskID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseChangeWorkWatchResponse(rsp)
+}
+
 // DeleteProjectWebhookWithResponse performs a DELETE /api/v1/projects/{projectID}/webhook (the `DeleteProjectWebhook` operationId) request.
 //
 // 所有者删除订阅及投递记录。.
@@ -25394,6 +26576,147 @@ func ParseGetWorkInboxResponse(rsp *http.Response) (*GetWorkInboxResponse, error
 	return response, nil
 }
 
+// ParseListWorkInboxHistoryResponse parses an HTTP response from a ListWorkInboxHistoryWithResponse call
+func ParseListWorkInboxHistoryResponse(rsp *http.Response) (*ListWorkInboxHistoryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkInboxHistoryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkRequestHistory
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListWorkUpdatesResponse parses an HTTP response from a ListWorkUpdatesWithResponse call
+func ParseListWorkUpdatesResponse(rsp *http.Response) (*ListWorkUpdatesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkUpdatesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkActivityFeed
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListWorkWatchesResponse parses an HTTP response from a ListWorkWatchesWithResponse call
+func ParseListWorkWatchesResponse(rsp *http.Response) (*ListWorkWatchesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkWatchesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkWatchPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListProjectsResponse parses an HTTP response from a ListProjectsWithResponse call
 func ParseListProjectsResponse(rsp *http.Response) (*ListProjectsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -25569,6 +26892,60 @@ func ParseRenameProjectResponse(rsp *http.Response) (*RenameProjectResponse, err
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListWorkProjectActivityResponse parses an HTTP response from a ListWorkProjectActivityWithResponse call
+func ParseListWorkProjectActivityResponse(rsp *http.Response) (*ListWorkProjectActivityResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkProjectActivityResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkActivityFeed
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
@@ -31732,6 +33109,114 @@ func ParseTransitionWorkTaskResponse(rsp *http.Response) (*TransitionWorkTaskRes
 	return response, nil
 }
 
+// ParseGetWorkWatchResponse parses an HTTP response from a GetWorkWatchWithResponse call
+func ParseGetWorkWatchResponse(rsp *http.Response) (*GetWorkWatchResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkWatchResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkTaskWatch
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseChangeWorkWatchResponse parses an HTTP response from a ChangeWorkWatchWithResponse call
+func ParseChangeWorkWatchResponse(rsp *http.Response) (*ChangeWorkWatchResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ChangeWorkWatchResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkTaskWatch
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseDeleteProjectWebhookResponse parses an HTTP response from a DeleteProjectWebhookWithResponse call
 func ParseDeleteProjectWebhookResponse(rsp *http.Response) (*DeleteProjectWebhookResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -32632,6 +34117,15 @@ type ServerInterface interface {
 	// (GET /api/v1/inbox)
 	GetWorkInbox(c *gin.Context)
 
+	// (GET /api/v1/inbox/history)
+	ListWorkInboxHistory(c *gin.Context, params ListWorkInboxHistoryParams)
+
+	// (GET /api/v1/inbox/updates)
+	ListWorkUpdates(c *gin.Context, params ListWorkUpdatesParams)
+
+	// (GET /api/v1/inbox/watches)
+	ListWorkWatches(c *gin.Context, params ListWorkWatchesParams)
+
 	// (GET /api/v1/projects)
 	ListProjects(c *gin.Context)
 
@@ -32643,6 +34137,9 @@ type ServerInterface interface {
 
 	// (PATCH /api/v1/projects/{projectID})
 	RenameProject(c *gin.Context, projectID string)
+
+	// (GET /api/v1/projects/{projectID}/activity)
+	ListWorkProjectActivity(c *gin.Context, projectID openapi_types.UUID, params ListWorkProjectActivityParams)
 
 	// (GET /api/v1/projects/{projectID}/browser-sessions)
 	ListBrowserSessions(c *gin.Context, projectID BrowserProjectID, params ListBrowserSessionsParams)
@@ -32956,6 +34453,12 @@ type ServerInterface interface {
 	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/transitions)
 	TransitionWorkTask(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
 
+	// (GET /api/v1/projects/{projectID}/tasks/{taskID}/watch)
+	GetWorkWatch(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
+
+	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/watch)
+	ChangeWorkWatch(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
+
 	// (DELETE /api/v1/projects/{projectID}/webhook)
 	DeleteProjectWebhook(c *gin.Context, projectID string)
 
@@ -33067,6 +34570,119 @@ func (siw *ServerInterfaceWrapper) GetWorkInbox(c *gin.Context) {
 	siw.Handler.GetWorkInbox(c)
 }
 
+// ListWorkInboxHistory operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkInboxHistory(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkInboxHistoryParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", c.Request.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter before: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWorkInboxHistory(c, params)
+}
+
+// ListWorkUpdates operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkUpdates(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkUpdatesParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", c.Request.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter before: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "unread_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "unread_only", c.Request.URL.Query(), &params.UnreadOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter unread_only: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWorkUpdates(c, params)
+}
+
+// ListWorkWatches operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkWatches(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkWatchesParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", c.Request.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter before: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWorkWatches(c, params)
+}
+
 // ListProjects operation middleware
 func (siw *ServerInterfaceWrapper) ListProjects(c *gin.Context) {
 
@@ -33141,6 +34757,58 @@ func (siw *ServerInterfaceWrapper) RenameProject(c *gin.Context) {
 	}
 
 	siw.Handler.RenameProject(c, projectID)
+}
+
+// ListWorkProjectActivity operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkProjectActivity(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkProjectActivityParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", c.Request.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter before: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "decisions_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "decisions_only", c.Request.URL.Query(), &params.DecisionsOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter decisions_only: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWorkProjectActivity(c, projectID, params)
 }
 
 // ListBrowserSessions operation middleware
@@ -37131,6 +38799,74 @@ func (siw *ServerInterfaceWrapper) TransitionWorkTask(c *gin.Context) {
 	siw.Handler.TransitionWorkTask(c, projectID, taskID)
 }
 
+// GetWorkWatch operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkWatch(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetWorkWatch(c, projectID, taskID)
+}
+
+// ChangeWorkWatch operation middleware
+func (siw *ServerInterfaceWrapper) ChangeWorkWatch(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ChangeWorkWatch(c, projectID, taskID)
+}
+
 // DeleteProjectWebhook operation middleware
 func (siw *ServerInterfaceWrapper) DeleteProjectWebhook(c *gin.Context) {
 
@@ -37711,6 +39447,12 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/requests", wrapper.CreateWorkTaskRequest)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/requests/:requestID/answer", wrapper.AnswerWorkRequest)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/requests/:requestID/withdraw", wrapper.WithdrawWorkRequest)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/activity", wrapper.ListWorkProjectActivity)
+	router.GET(options.BaseURL+"/api/v1/inbox/updates", wrapper.ListWorkUpdates)
+	router.GET(options.BaseURL+"/api/v1/inbox/history", wrapper.ListWorkInboxHistory)
+	router.GET(options.BaseURL+"/api/v1/inbox/watches", wrapper.ListWorkWatches)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/watch", wrapper.GetWorkWatch)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/watch", wrapper.ChangeWorkWatch)
 	router.GET(options.BaseURL+"/api/v1/inbox", wrapper.GetWorkInbox)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/goals", wrapper.ListWorkGoals)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/goals", wrapper.CreateWorkGoal)

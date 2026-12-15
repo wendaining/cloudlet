@@ -109,14 +109,29 @@
   background: #e2e5ef;
   margin: 12px 10px;
 }
+.inboxIcon {
+  display: inline-flex;
+  position: relative;
+}
+.unread {
+  position: absolute;
+  right: -3px;
+  top: -2px;
+  outline: 2px solid #f6f7fb;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--blue);
+}
 .count {
+  margin-left: auto;
   background: #565ada;
   color: white;
   min-width: 20px;
   border-radius: 10px;
   font-size: 12px;
   text-align: center;
-  margin-left: auto;
+  padding-inline: 5px;
 }
 .navBottom {
   margin-top: auto;

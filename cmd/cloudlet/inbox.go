@@ -94,6 +94,10 @@ func writeWorkInbox(cmd *cobra.Command, inbox apigen.WorkInbox) error {
 			return err
 		}
 	}
+	if inbox.UnreadUpdates > 0 {
+		_, err := fmt.Fprintf(out, "关注任务有 %d 条未读更新\n", inbox.UnreadUpdates)
+		return err
+	}
 	if len(inbox.Tasks) == 0 && len(inbox.Requests) == 0 && len(inbox.Goals) == 0 {
 		_, err := fmt.Fprintln(out, "收件箱为空")
 		return err

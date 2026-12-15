@@ -29,6 +29,27 @@ async function empty(pending: Promise<Reply<unknown>>) {
 }
 
 export const inbox = () => data(client.GET('/api/v1/inbox'));
+export const inboxHistory = (before?: string) =>
+  data(client.GET('/api/v1/inbox/history', { params: { query: { before } } }));
+export const watches = (before?: string) =>
+  data(client.GET('/api/v1/inbox/watches', { params: { query: { before } } }));
+export const watchedUpdates = (before?: number, unreadOnly?: boolean) =>
+  data(
+    client.GET('/api/v1/inbox/updates', {
+      params: { query: { before, unread_only: unreadOnly } },
+    }),
+  );
+export const changeWatch = (
+  projectID: string,
+  taskID: string,
+  body: Schema['ChangeWorkWatchRequest'],
+) =>
+  data(
+    client.POST('/api/v1/projects/{projectID}/tasks/{taskID}/watch', {
+      params: { path: { projectID, taskID } },
+      body,
+    }),
+  );
 
 export function boardAPI(projectID: string) {
   return {
@@ -75,6 +96,21 @@ export function boardAPI(projectID: string) {
       data(
         client.GET('/api/v1/projects/{projectID}/tasks/{taskID}', {
           params: { path: { projectID, taskID } },
+        }),
+      ),
+    watch: (taskID: string) =>
+      data(
+        client.GET('/api/v1/projects/{projectID}/tasks/{taskID}/watch', {
+          params: { path: { projectID, taskID } },
+        }),
+      ),
+    projectActivity: (before?: number, decisionsOnly?: boolean) =>
+      data(
+        client.GET('/api/v1/projects/{projectID}/activity', {
+          params: {
+            path: { projectID },
+            query: { before, decisions_only: decisionsOnly },
+          },
         }),
       ),
     activity: (

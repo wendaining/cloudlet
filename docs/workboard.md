@@ -38,6 +38,10 @@ cloudlet inbox --output json
 | --- | --- | --- |
 | 任务 | tasks、transitions | list_tasks、get_task、create_task、update_task、transition_task |
 | 活动 | activity | list_task_activity、add_task_activity |
+| 项目活动 | /api/v1/projects/{projectID}/activity | list_project_activity |
+| 任务关注 | tasks/{taskID}/watch | get_task_watch、change_task_watch |
+| 个人更新 | /api/v1/inbox/watches、/api/v1/inbox/updates | list_watched_tasks、list_watched_updates |
+| 已处理的请求 | /api/v1/inbox/history | list_inbox_history |
 | 检查项 | checklist | add_checklist_item、update_checklist_item、remove_checklist_item |
 | 依赖 | dependencies | add_task_dependency、remove_task_dependency |
 | 决策与评审 | requests | request_decision、answer_request、withdraw_request |
@@ -70,6 +74,26 @@ cloudlet tasks knowledge unpin "$TASK" "$REFERENCE" --project "$PROJECT" \
 ```
 
 对应接口为 `DELETE tasks/{taskID}/knowledge/{referenceID}?expected_version=N`。从任务详情的 `knowledge` 数组读取引用编号，从 `task.version` 读取当前任务版本。
+
+## 关注任务和回顾决策
+
+进入执行记录，选择项目活动，可以按登记顺序查看不同任务的最新进展。勾选只看请求与决策，查阅原始问题、答复和撤回原因。点击来源任务打开对应的请求页签。
+
+项目成员在任务标题下选择关注任务。收件箱的更新页签显示关注后新增的活动，逐条工具日志保留在执行轨迹和项目活动中。标记已读只影响该任务截至所选活动的更新。其他任务和之后到达的活动保持未读。自己答复或撤回请求及由此解除阻塞的记录按已读显示。
+
+导航栏中，收件箱右侧的数字表示待答复请求数，图标上的圆点表示有未读更新。打开收件箱时优先显示待答复请求。没有待答复请求且有未读更新时，直接打开更新页签。提交答复和标记已读都会保留当前页签。
+
+已关注页签列出所有关注的任务，包括尚无更新的任务。停止关注会移除该任务的个人更新，重新关注从当时开始。关注和已读状态只属于当前账号，不修改任务版本。项目移除成员时删除对应的关注关系。收件箱的已处理页签显示当前项目成员收到或处理过的答复和撤回记录。
+
+GET 和 POST tasks/{taskID}/watch 分别查询与更新关注状态。POST 使用以下请求体。
+
+| 操作 | 请求体 | 行为 |
+| --- | --- | --- |
+| 关注 | `{"action":"watch"}` | 重复关注保留已有更新和阅读位置 |
+| 标记已读 | `{"action":"read","through_event_id":18}` | 使用列表中的实际活动编号，旧编号不会将阅读位置回退。其他任务或关注范围外的记录返回 404 |
+| 停止关注 | `{"action":"unwatch"}` | 重复执行保留未关注状态 |
+
+项目活动使用 decisions_only 筛选请求与决策。个人更新使用 unread_only 筛选未读事件。活动、更新、请求历史与关注列表均接受 before 和 limit。首次查询省略 before，后续传入同一列表上一页的 next_before。每页默认 50 条，最多 100 条。
 
 ## 执行与接手
 
@@ -124,7 +148,7 @@ cloudlet tasks check-site "$TASK" --project "$PROJECT" --expected-version "$VERS
 
 项目入口为 `/projects/{projectID}`。分享任务时使用 `/projects/{projectID}/tasks/{taskID}`。收件箱位于 `/inbox`。用户重新登录后仍需通过项目授权。
 
-执行轨迹按各轮的起止时间绘制。区间长度表示从领取到提交结束记录或判定失联的时间，包含服务等待租约到期的时间。间隔表示前一轮结束到下一轮开始的时间，可能包括等待决策和等待执行端。点击时间段可以筛选关联事件。
+执行轨迹按各轮的起止时间绘制。区间长度表示从领取到提交结束记录或判定失联的时间，包含服务等待租约到期的时间。间隔表示前一轮结束到下一轮开始的时间，可能包括等待决策和等待执行端。点击时间段或下方的执行编号可以筛选关联事件，工作台会自动查找所选执行的活动。查看更早的执行或活动后，新的进展和已读取的历史会一起保留在当前任务详情中。
 
 ## 让目标定期复查
 
