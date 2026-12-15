@@ -84,6 +84,10 @@ func newAgentCommand() *cobra.Command {
 	watch.Flags().DurationVar(&cfg.Poll, "poll", 3*time.Second, "waiting time between empty claims")
 	watch.Flags().IntVar(&cfg.Turns, "turns", 3, "maximum Codex turns per claim (1 to 20)")
 	watch.Flags().BoolVar(&cfg.Once, "once", false, "check the queue once and exit after at most one claim")
+	watch.Flags().StringVar(&cfg.Preview.Directory, "preview-dir", "", "publish only index.html from this directory inside the workspace")
+	watch.Flags().StringVar(&cfg.Preview.Site, "preview-site", "", "dedicated preview site to publish at NAME.localhost")
+	watch.Flags().StringVar(&cfg.Preview.Contains, "preview-contains", "", "required preview page text")
+	watch.MarkFlagsRequiredTogether("preview-dir", "preview-site", "preview-contains")
 	if err := watch.MarkFlagRequired("workspace"); err != nil {
 		panic(err)
 	}

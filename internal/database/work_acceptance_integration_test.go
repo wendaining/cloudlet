@@ -19,6 +19,7 @@ import (
 	"github.com/wendaining/cloudlet/internal/routes"
 	"github.com/wendaining/cloudlet/internal/staticdeploy"
 	"github.com/wendaining/cloudlet/migrations"
+	"github.com/wendaining/cloudlet/pkg/client"
 )
 
 func TestWorkAcceptance(t *testing.T) {
@@ -175,4 +176,59 @@ func TestWorkAcceptance(t *testing.T) {
 		t.Fatal("历史结果和当前有效性未分开")
 	}
 	t.Logf("两站点通过，替换其中一项后重验失败，切换版本后通过。原始发布 %s，未通过 %s，通过 %s", one.VersionId, failed.VersionId, ok.VersionId)
+	t.Run("preview publication", func(t *testing.T) {
+		cli, err := client.New(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cli.Login(ctx, emails[0], password); err != nil {
+			t.Fatal(err)
+		}
+		const name = "deliverable"
+		previous, err := cli.SitePublication(ctx, project.ID, name)
+		if err != nil || previous != nil {
+			t.Fatalf("初次发布前查询 %v %v", previous, err)
+		}
+		create := func(name, content string) apigen.StaticSiteVersion {
+			t.Helper()
+			v, err := cli.UploadPreview(ctx, project.ID, name, siteZIP(t, content))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v
+		}
+		first := create(name, "版本 1")
+		if _, err := cli.ActivatePreview(ctx, project.ID, name, first, previous); err != nil {
+			t.Fatal(err)
+		}
+		baseline, err := cli.SitePublication(ctx, project.ID, name)
+		if err != nil || baseline == nil || baseline.VersionId != first.Id {
+			t.Fatal(baseline, err)
+		}
+		second := create(name, "版本 2")
+		if _, err := cli.ActivatePreview(ctx, project.ID, name, second, baseline); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cli.ActivatePreview(ctx, project.ID, name, first, baseline); err == nil {
+			t.Fatal("接受了过期发布修订值")
+		}
+		active, err := cli.SitePublication(ctx, project.ID, name)
+		if err != nil || active.VersionId != second.Id {
+			t.Fatal("活动版本被覆盖")
+		}
+		conflicting := create("different", "其他站点")
+		if _, err := cli.PublishStaticSiteVersion(ctx, project.ID, "different", conflicting.Id, active.Hostname); err == nil {
+			t.Fatal("已使用域名没有被拒绝")
+		}
+		if _, err := cli.PublishStaticSiteVersion(ctx, project.ID, "different", conflicting.Id, "separate.localhost"); err != nil {
+			t.Fatal(err)
+		}
+		other, err := cli.SitePublication(ctx, project.ID, "different")
+		if err != nil || other == nil {
+			t.Fatal(err)
+		}
+		if _, err := cli.ActivatePreview(ctx, project.ID, "different", create("different", "变更"), other); err == nil {
+			t.Fatal("不允许更改其他域名的站点")
+		}
+	})
 }
