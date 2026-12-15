@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 
 export async function signedIn(page) {
   await expect(page.locator("header h1")).toHaveText(
-    /^(全部项目|任务板|项目工具|收件箱|目标|知识库|执行记录)$/,
+    /^(全部项目|任务板|项目工具|收件箱|目标|知识库|执行记录|功能演化)$/,
   );
 }
 
