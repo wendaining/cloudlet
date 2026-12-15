@@ -230,3 +230,32 @@ test("实际站点切换后标出过期证据，重新验收并保留历史", as
     fullPage: true,
   });
 });
+
+test("负责人可按计划复查目标并停止后续分派", async ({ page }) => {
+  const project = await workspace(page);
+  await navigate(page, "目标");
+  await page.getByRole("button", { name: "新建目标" }).click();
+  await page.getByLabel("目标名称").fill("复查公开版本");
+  await page.getByLabel("验收标准").fill("核对公共页面的版本");
+  await page.getByRole("button", { name: "创建目标" }).click();
+  await page.getByRole("button", { name: "安排复查" }).click();
+  await page.getByRole("button", { name: "保存计划" }).click();
+  await expect(page.getByRole("link", { name: /第 1 次复查 \// })).toBeVisible({
+    timeout: 12000,
+  });
+  await page.getByRole("button", { name: "停止复查" }).click();
+  await page.getByRole("button", { name: "确定", exact: true }).click();
+  await expect(page.getByText("复查计划未启用。")).toBeVisible();
+  await page.reload();
+  await page.getByRole("link", { name: /第 1 次复查 \// }).click();
+  await expect(
+    page.getByRole("heading", { name: /第 1 次复查/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("按目标计划复查", { exact: true }).first(),
+  ).toBeVisible();
+  const result = await page.request.get(`/api/v1/projects/${project}/runs`);
+  const history = await result.json();
+  expect(history.runs).toHaveLength(1);
+  expect(history.runs[0].state).toBe("queued");
+});

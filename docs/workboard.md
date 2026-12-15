@@ -97,3 +97,20 @@ cloudlet tasks check-site "$TASK" --project "$PROJECT" --expected-version "$VERS
 项目入口为 `/projects/{projectID}`。分享任务时使用 `/projects/{projectID}/tasks/{taskID}`。收件箱位于 `/inbox`。用户重新登录后仍需通过项目授权。
 
 执行轨迹按各轮的起止时间绘制。区间长度表示从领取到提交结束记录或判定失联的时间，包含服务等待租约到期的时间。间隔表示前一轮结束到下一轮开始的时间，可能包括等待决策和等待执行端。点击时间段可以筛选关联事件。
+
+## 让目标定期复查
+
+目标负责人填写验收标准后，可以在目标详情中选择复查间隔、首次时间和本地执行端。首次时间留空表示立即安排。使用 CLI 时，下面的命令按 1440 分钟的间隔复查。修改前先读取目标的最新版本。
+
+```sh
+cloudlet goals update "$GOAL" --project "$PROJECT" --expected-version "$VERSION" \
+  --review-agent codex --review-minutes 1440
+cloudlet goals get "$GOAL" --project "$PROJECT" --output json
+cloudlet goals update "$GOAL" --project "$PROJECT" --expected-version "$CURRENT" --stop-reviews
+```
+
+MCP 的 update_goal 和管理 API 的 PATCH goals/{goalID} 接受 review_plan，其中 agent 为执行端名称，minutes 是 1 到 525600 的整数，next_at 是可选的首次复查时间。设置 stop_reviews 停止后续分派。
+
+计划按数据库时间运行。到期后调度器在同一事务中创建并关联任务、排队、登记轮次和更新目标版本。任务保留本次验收标准、上一轮结果摘要和下一步。每次复查使用独立的任务和执行记录。服务停机期间错过多个周期时只补一次，之后仍按原计划计算。负责人必须保有项目写入权限。
+
+上一轮等待答复、失败后待处理或仍有其他未完成工作时，计划等待该任务完成或关闭。暂停、达成、关闭目标或转交负责人时，计划停止，已有任务保留。每轮结果在关联任务中查看，目标达成由成员根据证据评审。

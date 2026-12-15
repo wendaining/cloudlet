@@ -481,3 +481,7 @@ go test -v -count=1 -tags=integration,codex -run '^TestCodexExecution$' ./intern
 ## 工作台界面
 
 运行 `make web-check` 验证执行时间、工具事件分组和验收有效性，以及接口类型与前端构建。运行 `make test-e2e` 在桌面和手机尺寸下验证任务创建、检查项、分派与取消、收件箱答复、目标评审、知识来源、状态筛选、站点切换、证据过期及重新验收。浏览器使用实际管理 API、PostgreSQL 和 Gateway。
+
+## 定期复查
+
+TestWorkReviewPlan 在真实 PostgreSQL 和 HTTP 上并发调度、重新创建调度器、等待决策并完成一轮任务。核对未解决请求期间无重复任务、过期目标版本返回 409、到期轮次保持唯一以及暂停后的计划状态。工作台浏览器测试在桌面与手机验证负责人启用、查看来源任务和停用计划。
