@@ -329,6 +329,7 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 			if err != nil {
 				return empty, err
 			}
+			evidence := fmt.Sprintf("验收程序 %s\n退出码 %d\nSHA-256 %s", proof.Name, *proof.ExitCode, proof.Sha256)
 			if *proof.ExitCode == 0 {
 				if r.cfg.trial != nil {
 					if err := r.uploadTrial(ctx, c, &proof); err != nil {
@@ -336,6 +337,9 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 					}
 				} else if r.cfg.Preview.enabled() {
 					if err := r.publishPreview(ctx, c, previous); err != nil {
+						if why, ok := errors.AsType[previewRejection](err); ok {
+							return apigen.ReportWorkRunRequest{Kind: "fail", Summary: "本地验收程序通过，" + why.Error(), Detail: &evidence}, nil
+						}
 						return empty, err
 					}
 				} else if detail.Check != nil {
@@ -348,13 +352,12 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 						return empty, err
 					}
 					if !check.Passed {
-						return apigen.ReportWorkRunRequest{Kind: "fail", Summary: "本地程序通过，已发布页面未满足验收条件"}, nil
+						return apigen.ReportWorkRunRequest{Kind: "fail", Summary: "本地程序通过，已发布页面未满足验收条件", Detail: &evidence}, nil
 					}
 				}
 				return apigen.ReportWorkRunRequest{Kind: "complete", Summary: res.Summary, Verification: &proof}, nil
 			}
 			summary := fmt.Sprintf("验收未通过，退出码 %d", *proof.ExitCode)
-			evidence := fmt.Sprintf("%s\nSHA-256 %s", proof.Name, proof.Sha256)
 			failed := apigen.ReportWorkRunRequest{Kind: "tool", Summary: summary, Detail: &evidence}
 			if turn == r.cfg.Turns {
 				failed.Kind = "fail"

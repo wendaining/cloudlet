@@ -25,6 +25,12 @@ type Preview struct {
 	Contains  string
 }
 
+// Only validation of the task's deliverable can return a public rejection.
+// Filesystem, workspace safety and publication failures stop the watcher.
+type previewRejection string
+
+func (reason previewRejection) Error() string { return string(reason) }
+
 var previewName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 func (p Preview) enabled() bool { return p != (Preview{}) }
@@ -59,6 +65,14 @@ func (p Preview) archive(workspace string) ([]byte, string, error) {
 	return archiveIndex(workspace, p.Directory, p.Contains)
 }
 
+func previewPath(root *os.Root, name string) (os.FileInfo, error) {
+	info, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %w", previewRejection("未生成预览首页 index.html"), err)
+	}
+	return info, err
+}
+
 func archiveIndex(workspace, directory, contains string) ([]byte, string, error) {
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
@@ -68,7 +82,7 @@ func archiveIndex(workspace, directory, contains string) ([]byte, string, error)
 	dir := "."
 	for part := range strings.SplitSeq(directory, "/") {
 		dir = path.Join(dir, part)
-		info, err := root.Lstat(dir)
+		info, err := previewPath(root, dir)
 		if err != nil {
 			return nil, "", err
 		}
@@ -77,7 +91,7 @@ func archiveIndex(workspace, directory, contains string) ([]byte, string, error)
 		}
 	}
 	filename := path.Join(directory, "index.html")
-	info, err := root.Lstat(filename)
+	info, err := previewPath(root, filename)
 	if err != nil {
 		return nil, "", err
 	}
@@ -101,8 +115,15 @@ func archiveIndex(workspace, directory, contains string) ([]byte, string, error)
 	if err != nil {
 		return nil, "", err
 	}
-	if len(data) == 0 || len(data) > limit || !utf8.Valid(data) || !bytes.Contains(data, []byte(contains)) {
-		return nil, "", errors.New("preview must be a UTF-8 page up to 2 MiB containing the expected text")
+	switch {
+	case len(data) == 0:
+		return nil, "", previewRejection("预览首页为空")
+	case len(data) > limit:
+		return nil, "", previewRejection("预览首页超过 2 MiB")
+	case !utf8.Valid(data):
+		return nil, "", previewRejection("预览首页需要使用 UTF-8 编码")
+	case !bytes.Contains(data, []byte(contains)):
+		return nil, "", previewRejection("预览首页缺少要求的正文")
 	}
 	var archive bytes.Buffer
 	w := zip.NewWriter(&archive)
