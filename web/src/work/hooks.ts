@@ -55,6 +55,30 @@ export function useTasks(
   });
 }
 
+export function useKnowledge(q: string, tag = '', include = false) {
+  const { project, session, api } = useWorkspace();
+  return useInfiniteQuery({
+    queryKey: [
+      'work',
+      session.user.id,
+      project.id,
+      'knowledge',
+      q,
+      tag,
+      include,
+    ],
+    queryFn: ({ pageParam }) =>
+      api.knowledge({
+        q: q || undefined,
+        tag: tag || undefined,
+        cursor: pageParam,
+        include_archived: include,
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor,
+  });
+}
+
 export function useChange<T = unknown>(onSuccess?: (value: T) => void) {
   const cache = useQueryClient();
   return useMutation({

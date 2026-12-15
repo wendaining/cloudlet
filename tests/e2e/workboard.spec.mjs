@@ -445,3 +445,114 @@ test("执行期间保留人工检查并提示锁定原因", async ({ page }) => 
   await expect(check).toBeChecked();
   await expect(check).toBeEnabled();
 });
+
+test("引用知识时核对版本，归档后保留原文并允许撤回", async ({ page }, info) => {
+  test.setTimeout(90000);
+  const project = await workspace(page);
+  const task = await createTask(page, "核实发布版本");
+  const api = `/api/v1/projects/${project}`;
+  const create = async (path, data) => {
+    const response = await page.request.post(api + path, { data });
+    expect(response.status()).toBe(201);
+    return response.json();
+  };
+  const source = await create("/tasks", { title: "复验流程" });
+  const entry = await create("/knowledge", {
+    title: "发布文件格式",
+    body: "写入版本号。",
+    source_task_id: source.id,
+  });
+  await create("/knowledge", { title: "日志格式", body: "记录日期。" });
+  const patch = async (data) => {
+    const response = await page.request.patch(api + "/knowledge/" + entry.id, {
+      data,
+    });
+    expect(response.ok()).toBe(true);
+  };
+  const refs = page.getByRole("region", { name: "任务引用的知识" });
+  const open = refs.getByRole("button", { name: "引用知识", exact: true });
+  await open.click();
+  const picker = page.getByRole("dialog", { name: "引用知识", exact: true });
+  await expect(picker.getByRole("button", { name: /日志格式/ })).toBeVisible();
+  await expect(picker).toHaveCSS("opacity", "1");
+  await page.screenshot({
+    path: info.outputPath("select-knowledge.png"),
+    fullPage: true,
+  });
+  await picker.getByLabel("搜索知识").fill("发布文件");
+  await expect(picker.getByRole("button", { name: /日志格式/ })).toHaveCount(0);
+  await picker.getByRole("button", { name: /发布文件格式.*第 1 版/ }).click();
+  await expect(picker.getByText(entry.body, { exact: true })).toBeVisible();
+  const body = "在项目根目录保存完整 Git 提交编号。保留末尾换行。";
+  await patch({ expected_version: 1, body });
+  await picker.getByRole("button", { name: "确认引用" }).click();
+  await expect(picker.getByRole("alert")).toContainText("请重新核对正文");
+  await picker.getByRole("button", { name: "重新选择" }).click();
+  await picker.getByRole("button", { name: /发布文件格式.*第 2 版/ }).click();
+  await expect(picker.getByText(body, { exact: true })).toBeVisible();
+  await expect(picker.getByRole("link", { name: "来源任务" })).toHaveAttribute(
+    "href",
+    `/projects/${project}/tasks/${source.id}`,
+  );
+  await picker.getByRole("button", { name: "确认引用" }).click();
+  const pinned = refs.getByRole("button", { name: /发布文件格式.*第 2 版/ });
+  await expect(pinned).toBeVisible();
+  await patch({
+    expected_version: 2,
+    archived: true,
+    title: "新版格式",
+    body: "仅保存简短编号。",
+  });
+  await page.reload();
+  await expect(pinned).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath("task-knowledge.png"),
+    fullPage: true,
+  });
+  await pinned.click();
+  const read = page.getByRole("dialog", { name: "已引用的知识" });
+  await expect(read.getByText(body, { exact: true })).toBeVisible();
+  await expect(
+    read.getByRole("link", { name: "查看知识条目" }),
+  ).toHaveAttribute("href", `/projects/${project}/knowledge/${entry.id}`);
+  await expect(read.getByRole("link", { name: "来源任务" })).toHaveAttribute(
+    "href",
+    `/projects/${project}/tasks/${source.id}`,
+  );
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await expect(read).toHaveCSS("opacity", "1");
+  await page.screenshot({
+    path: info.outputPath("read-version.png"),
+    fullPage: true,
+  });
+  await read.getByRole("link", { name: "查看知识条目" }).click();
+  await expect(page.getByRole("heading", { name: "新版格式" })).toBeVisible();
+  await expect(page.getByText("已归档", { exact: true })).toBeVisible();
+  await page.goBack();
+  await page.getByRole("button", { name: "交给 Agent" }).click();
+  await page.getByRole("button", { name: "确认分派" }).click();
+  await expect(open).toHaveCount(0);
+  await pinned.click();
+  await expect(read.getByText(body, { exact: true })).toBeVisible();
+  await expect(read.getByRole("button", { name: "移除引用" })).toHaveCount(0);
+  await read.getByRole("link", { name: "来源任务" }).click();
+  await expect(page.getByRole("heading", { name: source.title })).toBeVisible();
+  await page.goBack();
+  await page.getByRole("button", { name: "取消执行" }).click();
+  await page.getByLabel("取消原因").fill("调整交付约定");
+  await page.getByRole("button", { name: "确认取消执行" }).click();
+  await expect(open).toBeVisible();
+  await pinned.click();
+  await read.getByRole("button", { name: "移除引用" }).click();
+  await page.getByRole("button", { name: "确认移除" }).click();
+  await expect(pinned).toHaveCount(0);
+  const result = await page.request.get(api + "/tasks/" + task);
+  expect((await result.json()).knowledge).toEqual([]);
+  await open.click();
+  await expect(picker.getByRole("button", { name: /日志格式/ })).toBeVisible();
+  await expect(picker.getByRole("button", { name: /新版格式/ })).toHaveCount(0);
+});

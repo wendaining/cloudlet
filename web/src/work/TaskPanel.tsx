@@ -32,6 +32,7 @@ import { Actions } from './Actions';
 import { Evidence, EvidenceBar } from './Evidence';
 import { Resources } from './Resources';
 import { Evaluations } from './Evaluations';
+import { TaskKnowledge } from './TaskKnowledge';
 import s from './panel.module.css';
 
 function Checklist({ detail }: { detail: Detail }) {
@@ -270,6 +271,9 @@ function Panel({
           </summary>
           <p>{task.description}</p>
         </details>
+      )}
+      {!detail.evaluation_source_id && (
+        <TaskKnowledge key={task.id} detail={detail} />
       )}
       {recent &&
         (!recent.finished_at ||
