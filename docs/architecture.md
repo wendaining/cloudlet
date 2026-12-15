@@ -29,6 +29,7 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | cmd/server | 配置加载、信号处理和服务启动 |
 | cmd/cloudlet | 基于共享客户端的命令行入口 |
 | internal/config | 严格读取 JSON 配置并验证字段 |
+| web/src/work | 项目任务、跨项目收件箱、执行轨迹、验收、目标与知识库，使用管理 API 和会话权限 |
 | internal/controlplane | 管理 HTTP 接口 |
 | internal/database | PostgreSQL 连接、迁移版本、账号与项目数据 |
 | internal/workboard | 项目任务、执行队列、失联恢复、站点验收、活动、收件箱、决策、目标评审与知识库，接口见[任务协作](workboard.md) |
