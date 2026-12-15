@@ -121,6 +121,9 @@ const launchTimeout = 30000;
 const remainingAtLaunch = sessionDeadline === undefined ? Infinity : sessionDeadline - Date.now();
 const browser = await chromium.launch({
   downloadsPath, chromiumSandbox: true, handleSIGTERM: false, handleSIGINT: false,
+  // Desktop container hosts may forward these aliases to loopback-only
+  // services. Apply the rule to every Chromium context and subresource.
+  args: ['--host-resolver-rules=MAP *.docker.internal ~NOTFOUND,MAP *.lima.internal ~NOTFOUND'],
   timeout: Math.min(launchTimeout, Math.max(1, remainingAtLaunch)),
 }).catch((error: unknown) => {
   if (error instanceof errors.TimeoutError && remainingAtLaunch <= launchTimeout &&

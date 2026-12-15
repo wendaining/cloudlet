@@ -340,7 +340,7 @@ Node 测试验证不同调用目录的产物字节一致，配置外入口在写
 
 ## Browser Run 验证
 
-Docker Desktop 的网桥地址可能位于独立虚拟机内。在 WSL 运行数据库包的 Browser Run 测试时，可设置 `CLOUDLET_BROWSER_TEST_HOST=host.docker.internal`，让 Chromium 通过 Docker Desktop 的主机名访问本次启动的测试页面。
+Browser Run 测试使用容器可以访问的本机 IPv4 地址。Linux 默认选择 Docker 网桥地址，macOS 选择一个本机非回环 IPv4 地址。WSL 或具有多个网络接口的开发机可以通过 `CLOUDLET_BROWSER_TEST_HOST` 指定监听的本机 IPv4 地址。临时测试页只应在受信任的开发网络运行。测试同时检查公开页可达，管理网桥、宿主回环和 Docker 宿主别名不可达。
 
 在 Node.js 24 和本机 Linux Docker Engine 下执行：
 
