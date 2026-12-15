@@ -234,7 +234,7 @@ func registerWorkboardTools(server *mcp.Server, endpoint string) {
 		func(ctx context.Context, api *client.Client, in goalRef) (apigen.WorkGoalDetail, error) {
 			return api.GetWorkGoal(ctx, in.ProjectID, in.GoalID)
 		})
-	boardTool(server, endpoint, "update_goal", "Revise a goal at an expected version.",
+	boardTool(server, endpoint, "update_goal", "Revise a goal at an expected version. Its owner can set review_plan (agent, minutes, optional next_at) or stop_reviews.",
 		func(ctx context.Context, api *client.Client, in struct {
 			goalRef
 			apigen.UpdateWorkGoalRequest

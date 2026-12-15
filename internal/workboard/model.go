@@ -191,6 +191,11 @@ type TaskActivityPage struct {
 }
 
 type Goal struct {
+	ReviewAgent        string
+	ReviewMinutes      int
+	ReviewNextAt       *time.Time
+	ReviewCount        int
+	ReviewLastTaskID   *uuid.UUID
 	ID                 uuid.UUID  `gorm:"column:id;primaryKey"`
 	ProjectID          uuid.UUID  `gorm:"column:project_id"`
 	Title              string     `gorm:"column:title"`

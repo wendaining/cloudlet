@@ -121,6 +121,9 @@ func newGoalsUpdateCommand(endpoint, cookie, output, project *string) *cobra.Com
 	var title, description, outcome, status, owner, due string
 	var clearDue bool
 	var tags []string
+	var reviewAgent, firstReview string
+	var minutes int
+	var stopReviews bool
 	command := &cobra.Command{
 		Use: "update <goal-id>", Short: "Update a goal", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -130,6 +133,20 @@ func newGoalsUpdateCommand(endpoint, cookie, output, project *string) *cobra.Com
 			}
 			body := apigen.UpdateWorkGoalRequest{ExpectedVersion: expectedVersion, ClearDueAt: optionalBool(clearDue)}
 			changed := clearDue
+			if stopReviews {
+				body.StopReviews = &stopReviews
+				changed = true
+			}
+			if cmd.Flags().Changed("review-minutes") {
+				next, err := optionalTime(firstReview, "first-review")
+				if err != nil {
+					return err
+				}
+				body.ReviewPlan = &apigen.ReviewPlan{Agent: reviewAgent, Minutes: minutes, NextAt: next}
+				changed = true
+			} else if cmd.Flags().Changed("first-review") {
+				return fmt.Errorf("--first-review requires --review-minutes and --review-agent")
+			}
 			if cmd.Flags().Changed("title") {
 				body.Title = &title
 				changed = true
@@ -185,6 +202,12 @@ func newGoalsUpdateCommand(endpoint, cookie, output, project *string) *cobra.Com
 	command.Flags().StringVar(&due, "due", "", "due time in RFC3339 format")
 	command.Flags().BoolVar(&clearDue, "clear-due", false, "remove the due time")
 	command.Flags().StringSliceVar(&tags, "tag", nil, "replace tags")
+	command.Flags().StringVar(&reviewAgent, "review-agent", "", "local executor name for automated reviews")
+	command.Flags().IntVar(&minutes, "review-minutes", 0, "minutes between reviews")
+	command.Flags().StringVar(&firstReview, "first-review", "", "first review in RFC3339 format; omit for immediate review")
+	command.Flags().BoolVar(&stopReviews, "stop-reviews", false, "stop creating new review tasks")
+	command.MarkFlagsRequiredTogether("review-agent", "review-minutes")
+	command.MarkFlagsMutuallyExclusive("review-minutes", "stop-reviews")
 	_ = command.MarkFlagRequired("expected-version")
 	return command
 }
@@ -291,6 +314,13 @@ func writeWorkGoal(w io.Writer, goal apigen.WorkGoal, format string) error {
 	}
 	_, err := fmt.Fprintf(w, "ID\t%s\nSTATUS\t%s\nVERSION\t%d\nOWNER\t%s\nDUE\t%s\nTASKS\t%d/%d\nTITLE\t%s\nOUTCOME\t%s\n",
 		goal.Id, goal.Status, goal.Version, owner, due, goal.CompletedTaskCount, goal.TaskCount, goal.Title, goal.Outcome)
+	if err == nil && goal.ReviewPlan != nil {
+		p := goal.ReviewPlan
+		if p.NextAt == nil {
+			return fmt.Errorf("goal %s is missing its next review time", goal.Id)
+		}
+		_, err = fmt.Fprintf(w, "REVIEW AGENT\t%s\nINTERVAL\t%d minutes\nNEXT REVIEW\t%s\nISSUED\t%d\n", p.Agent, p.Minutes, p.NextAt.Format(time.RFC3339), goal.ReviewCount)
+	}
 	return err
 }
 

@@ -474,6 +474,10 @@ func (h *handler) UpdateWorkGoal(c *gin.Context, projectID, goalID uuid.UUID) {
 		ExpectedVersion: body.ExpectedVersion, Title: body.Title, Description: body.Description,
 		Outcome: body.Outcome, OwnerID: body.OwnerId, DueAt: body.DueAt,
 		ClearDueAt: boolValue(body.ClearDueAt), Tags: body.Tags,
+		StopReviews: boolValue(body.StopReviews),
+	}
+	if plan := body.ReviewPlan; plan != nil {
+		input.ReviewPlan = &workboard.ReviewPlan{Agent: plan.Agent, Minutes: plan.Minutes, NextAt: plan.NextAt}
 	}
 	if body.Status != nil {
 		status := string(*body.Status)
@@ -704,7 +708,12 @@ func workTaskActivityPageResponse(page workboard.TaskActivityPage) apigen.WorkTa
 }
 
 func workGoalResponse(goal workboard.Goal) apigen.WorkGoal {
+	var review *apigen.ReviewPlan
+	if goal.ReviewNextAt != nil {
+		review = &apigen.ReviewPlan{Agent: goal.ReviewAgent, Minutes: goal.ReviewMinutes, NextAt: goal.ReviewNextAt}
+	}
 	return apigen.WorkGoal{
+		ReviewPlan: review, ReviewCount: goal.ReviewCount, ReviewLastTaskId: goal.ReviewLastTaskID,
 		Id: goal.ID, ProjectId: goal.ProjectID, Title: goal.Title, Description: goal.Description,
 		Outcome: goal.Outcome, Status: apigen.WorkGoalStatus(goal.Status), OwnerId: goal.OwnerID,
 		DueAt: goal.DueAt, Tags: append([]string{}, goal.Tags...), Version: goal.Version,

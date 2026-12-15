@@ -7,6 +7,7 @@ import type { Goal, Schema } from './api';
 import { date, goalText, options, reviewText } from './labels';
 import { useChange, useTasks, useWorkspace } from './hooks';
 import { EmptyState, Hint, Loading, Status, Tags } from './Shared';
+import { ReviewPlan } from './ReviewPlan';
 import s from './pages.module.css';
 import f from './forms.module.css';
 
@@ -103,7 +104,7 @@ function GoalView({ id, edit }: { id: string; edit: (goal: Goal) => void }) {
   const data = useQuery({
     queryKey: ['work', session.user.id, project.id, 'goal', id],
     queryFn: () => api.goal(id),
-    refetchInterval: 9000,
+    refetchInterval: (q) => (q.state.data?.goal.review_plan ? 3000 : 9000),
   });
   const tasks = useTasks({ q: q || undefined });
   if (data.error) return <Hint error={data.error} />;
@@ -121,7 +122,10 @@ function GoalView({ id, edit }: { id: string; edit: (goal: Goal) => void }) {
       </Link>
       <div className={s.heading}>
         <h2>{goal.title}</h2>
-        {canWrite && <Button onClick={() => edit(goal)}>编辑目标</Button>}
+        {canWrite &&
+          (!goal.review_plan || goal.owner_id === session.user.id) && (
+            <Button onClick={() => edit(goal)}>编辑目标</Button>
+          )}
       </div>
       <div className={s.entryMeta}>
         <span>
@@ -137,6 +141,7 @@ function GoalView({ id, edit }: { id: string; edit: (goal: Goal) => void }) {
           <p className={s.prose}>{goal.outcome}</p>
         </>
       )}
+      <ReviewPlan goal={goal} tasks={linked} />
       <h3>
         关联任务
         <span>
@@ -158,7 +163,7 @@ function GoalView({ id, edit }: { id: string; edit: (goal: Goal) => void }) {
           <Link to={`/projects/${project.id}/tasks/${t.id}`}>
             #{t.number} {t.title}
           </Link>
-          {canWrite && (
+          {canWrite && t.id !== goal.review_last_task_id && (
             <Popconfirm
               title="移除任务关联？"
               onConfirm={() => change.mutate(() => api.unlink(id, t.id))}

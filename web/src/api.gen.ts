@@ -2766,7 +2766,20 @@ export interface components {
             task_status: components["schemas"]["WorkTaskStatus"];
             requester_email: string;
         };
+        ReviewPlan: {
+            agent: string;
+            minutes: number;
+            /**
+             * Format: date-time
+             * @description 首次执行时间。省略时立即开始，此后按原计划计算下一次时间。
+             */
+            next_at?: string;
+        };
         WorkGoal: {
+            review_plan?: components["schemas"]["ReviewPlan"];
+            review_count: number;
+            /** Format: uuid */
+            review_last_task_id?: string;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -2821,6 +2834,8 @@ export interface components {
             tags?: string[];
         };
         UpdateWorkGoalRequest: {
+            review_plan?: components["schemas"]["ReviewPlan"];
+            stop_reviews?: boolean;
             expected_version: number;
             title?: string;
             description?: string;

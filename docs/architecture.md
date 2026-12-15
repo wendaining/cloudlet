@@ -32,7 +32,7 @@ Cloudlet 在一台 Linux 服务器上管理计算资源。本地开发在成员�
 | web/src/work | 项目任务、跨项目收件箱、执行轨迹、验收、目标与知识库，使用管理 API 和会话权限 |
 | internal/controlplane | 管理 HTTP 接口 |
 | internal/database | PostgreSQL 连接、迁移版本、账号与项目数据 |
-| internal/workboard | 项目任务、执行队列、失联恢复、站点验收、活动、收件箱、决策、目标评审与知识库，接口见[任务协作](workboard.md) |
+| internal/workboard | 项目任务、执行队列、失联恢复、定期复查、站点验收、活动、收件箱、决策、目标评审与知识库，接口见[任务协作](workboard.md) |
 | internal/agent | 本地 Codex 进程、租约续期、运行记录、独立验收和终止处理，见[本地执行端](agent-runner.md) |
 | internal/operations | 操作记录的幂等登记、按项目查询与阶段推进 |
 | internal/capacity | 主机与项目容量的事务预留、容器绑定、确认释放、占用查询与项目额度调整 |
