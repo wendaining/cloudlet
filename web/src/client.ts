@@ -17,7 +17,7 @@ export type StaticSiteSummary = components['schemas']['StaticSiteSummary'];
 export type StaticSitePage = components['schemas']['StaticSitePage'];
 export type StaticSiteActivePublication =
   components['schemas']['StaticSiteActivePublication'];
-const client = createClient<paths>();
+export const client = createClient<paths>();
 
 export async function session() {
   const { data, error, response } = await client.GET('/api/v1/auth/session');

@@ -1,106 +1,190 @@
-.login {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
+.login,
+.loading {
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  padding: 25px;
 }
-
-.loginCard {
-  width: 100%;
-  max-width: 420px;
+.projects,
+.detail {
+  padding: 36px clamp(18px, 4vw, 56px) 70px;
+  max-width: 1280px;
+  margin: auto;
+  min-width: 0;
 }
-
-.overview {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 48px 24px;
+.projects {
+  max-width: 860px;
+  display: grid;
+  gap: 40px;
 }
-
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 24px;
-  flex-wrap: wrap;
-  margin-bottom: 24px;
-}
-
-.notice {
+.projects h2,
+.detail h2 {
+  font-size: 22px;
   margin-bottom: 16px;
 }
-
-.projects {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 48px 24px;
+.first {
+  padding: 30px 32px 25px;
+  background: linear-gradient(122deg, #f1f3fe, #f8f9fd);
+  border: 1px solid #e7eaff;
+  border-radius: 19px;
 }
-
-.projectsHeader {
+.first > svg {
+  color: var(--blue);
+  margin-bottom: 14px;
+}
+.first h2 {
+  margin-bottom: 6px;
+}
+.first p {
+  color: #5a647c;
+}
+.first form {
+  display: flex;
+  gap: 12px;
+  align-items: start;
+  margin-top: 22px;
+}
+.first form > div {
+  flex: 1;
+  margin: 0;
+}
+.first form > button {
+  margin-top: 30px;
+}
+.projectRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.projectRow strong {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.projectRow svg,
+.toolsHead a {
+  color: var(--blue);
+}
+.projectRow:hover {
+  background: var(--wash);
+}
+.toolsHead {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 24px;
-  flex-wrap: wrap;
-  margin-bottom: 24px;
+  gap: 20px;
+  align-items: baseline;
 }
-
-.createCard {
-  width: min(100%, 420px);
+.toolsHead a {
+  flex: none;
 }
-
-.listCard {
-  margin-bottom: 24px;
-}
-
-.detail {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 48px 24px;
-}
-
-.section {
-  margin-top: 24px;
-}
-
-.loadMore {
-  margin-top: 16px;
+.toolsNav {
   display: flex;
-  justify-content: center;
-}
-
-.members {
-  margin-top: 24px;
-}
-
-.memberForm {
-  margin-top: 24px;
-  gap: 8px;
+  gap: 22px;
   flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  margin: 6px 0 28px;
 }
-
-.loading {
-  width: 240px;
-  height: 100px;
+.toolsNav a {
+  padding: 10px 0;
+  color: var(--subtle);
+  font-weight: 550;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
 }
-
+.toolsNav a.selected {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.resource {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin: 8px 0 16px;
+}
+.resource b {
+  color: var(--subtle);
+  width: 80px;
+}
+.resource span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notice {
+  margin-block: 16px;
+}
+.section,
+.members,
+.memberForm,
 .renameForm {
-  margin-top: 16px;
-  max-width: 420px;
+  margin-top: 24px;
 }
-
-.renameActions {
-  margin-top: 16px;
-}
-
+.memberForm,
 .operationFilters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+}
+.renameForm {
+  max-width: 440px;
+}
+.loadMore {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+.operationFilters {
   margin-bottom: 16px;
 }
-
 .operationFilterSelect {
-  min-width: 160px;
+  min-width: 150px;
+}
+.detail :global(.ant-table-wrapper) {
+  max-width: 100%;
+  overflow: auto;
+}
+.detail :global(.ant-card) {
+  min-width: 0;
+  overflow: hidden;
+}
+.detail :global(.ant-card-body) {
+  min-width: 0;
+}
+.detail :global(.ant-card-head) {
+  padding: 0 22px;
+  border-color: var(--line);
+}
+@media (max-width: 700px) {
+  .projects,
+  .detail {
+    padding: 22px 16px 50px;
+  }
+  .first {
+    padding: 21px;
+  }
+  .first form {
+    display: grid;
+  }
+  .first form > button {
+    margin-top: 4px;
+  }
+  .toolsNav {
+    gap: 14px;
+    font-size: 13px;
+  }
+  .detail :global(.ant-card-body) {
+    padding: 14px;
+  }
+  .detail :global(.ant-card-head) {
+    padding: 0 14px;
+  }
+  .resource {
+    display: grid;
+    gap: 6px;
+  }
+  .resource button {
+    justify-self: start;
+  }
 }

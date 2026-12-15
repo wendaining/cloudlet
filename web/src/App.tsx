@@ -1,23 +1,37 @@
+import { lazy, Suspense } from 'react';
 import { Alert, Button, Result, Spin } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { Route, Routes } from 'react-router';
+import { Navigate, Route, Routes } from 'react-router';
 import { session } from './client';
 import { Login } from './Login';
-import { Overview } from './Overview';
+import { Shell } from './Shell';
+import { lastProject } from './work/hooks';
 import { Projects } from './Projects';
-import { ProjectDetail } from './ProjectDetail';
 import styles from './app.module.css';
 
-function AuthenticatedRoutes() {
-  const account = useQuery({ queryKey: ['session'], queryFn: session });
-  if (account.isPending)
-    return (
-      <main className={styles.login}>
-        <Spin description="正在连接管理服务" size="large">
-          <div className={styles.loading} />
-        </Spin>
-      </main>
-    );
+const Board = lazy(() => import('./work/Board'));
+const Inbox = lazy(() => import('./work/Inbox'));
+const Goals = lazy(() => import('./work/Goals'));
+const Knowledge = lazy(() => import('./work/Knowledge'));
+const Runs = lazy(() => import('./work/Runs'));
+const Tools = lazy(() => import('./ProjectDetail'));
+
+function Connecting() {
+  return (
+    <div className={styles.loading}>
+      <Spin size="large" aria-label="正在载入" />
+    </div>
+  );
+}
+
+export function App() {
+  const account = useQuery({
+    queryKey: ['session'],
+    queryFn: session,
+    refetchInterval: 30000,
+    refetchOnWindowFocus: true,
+  });
+  if (account.isPending) return <Connecting />;
   if (account.error)
     return (
       <main className={styles.login}>
@@ -31,16 +45,44 @@ function AuthenticatedRoutes() {
       </main>
     );
   if (!account.data) return <Login />;
+  const current = account.data;
+  const home = lastProject(current);
+  const shell = <Shell key={current.user.id} session={current} />;
   return (
-    <Routes>
-      <Route path="/" element={<Overview session={account.data} />} />
-      <Route path="/projects" element={<Projects />} />
-      <Route path="/projects/:projectID" element={<ProjectDetail />} />
-      <Route path="*" element={<Result status="404" title="页面不存在" />} />
-    </Routes>
+    <Suspense fallback={<Connecting />}>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <Navigate
+              replace
+              to={home ? `/projects/${home.id}` : '/projects'}
+            />
+          }
+        />
+        <Route element={shell}>
+          <Route path="/projects" element={<Projects />} />
+          <Route path="/inbox" element={<Inbox />} />
+        </Route>
+        <Route path="/projects/:projectID" element={shell}>
+          <Route index element={<Board />} />
+          <Route path="tasks/:taskID?" element={<Board />} />
+          <Route path="runs" element={<Runs />} />
+          <Route path="goals/:goalID?" element={<Goals />} />
+          <Route path="knowledge/:entryID?" element={<Knowledge />} />
+          <Route path="tools/:section?" element={<Tools />} />
+        </Route>
+        <Route
+          path="*"
+          element={
+            <Result
+              status="404"
+              title="页面不存在"
+              extra={<a href="/">返回工作台</a>}
+            />
+          }
+        />
+      </Routes>
+    </Suspense>
   );
-}
-
-export function App() {
-  return <AuthenticatedRoutes />;
 }

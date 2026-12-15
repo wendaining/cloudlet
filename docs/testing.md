@@ -477,3 +477,7 @@ go test -v -count=1 -tags=integration,codex -run '^TestCodexExecution$' ./intern
 ## 站点验收依据
 
 执行 `go test -race -count=1 -tags=integration -run '^TestWorkAcceptance$' ./internal/database`。使用两个真实静态站点、PostgreSQL、Gateway 和管理 API，验证切换其中一个版本只影响对应任务，HTTP 200 但内容不符时拒绝完成，正确版本通过后仍可以读取历史记录。
+
+## 工作台界面
+
+运行 `make web-check` 验证执行时间、工具事件分组和验收有效性，以及接口类型与前端构建。运行 `make test-e2e` 在桌面和手机尺寸下验证任务创建、检查项、分派与取消、收件箱答复、目标评审、知识来源、状态筛选、站点切换、证据过期及重新验收。浏览器使用实际管理 API、PostgreSQL 和 Gateway。

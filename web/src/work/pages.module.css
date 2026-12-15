@@ -1,0 +1,332 @@
+.page {
+  max-width: 1240px;
+  margin: auto;
+  padding: 34px clamp(23px, 4vw, 64px) 65px;
+  min-width: 0;
+}
+.page h2 {
+  font-size: 24px;
+  line-height: 1.45;
+  letter-spacing: -0.02em;
+}
+.page h3 {
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 24px 0 14px;
+}
+.page h3 span {
+  font-weight: 500;
+  color: var(--subtle);
+  margin-left: 4px;
+}
+.page p {
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--subtle);
+}
+.intro {
+  margin-bottom: 24px;
+}
+.intro p {
+  margin-top: 8px;
+}
+.inbox {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
+  gap: 36px;
+}
+.inbox aside {
+  padding-left: 29px;
+  border-left: 1px solid var(--line);
+  min-height: 56svh;
+}
+.inboxRow,
+.incoming,
+.runRow,
+.checkRow,
+.block,
+.review,
+.goalTask {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.inboxRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.inboxRow div > span {
+  display: block;
+  color: var(--subtle);
+  font-size: 12px;
+  margin-top: 3px;
+}
+.inboxRow:hover,
+.reference,
+.goalTask a:hover {
+  color: var(--blue);
+}
+.incoming {
+  margin: 24px 0 32px;
+}
+.reference {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.reference:hover {
+  text-decoration: underline;
+}
+.runList {
+  margin-top: 25px;
+}
+.runRow,
+.checkRow {
+  display: grid;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 8px;
+  border-top: 1px solid var(--line);
+}
+.runRow {
+  grid-template-columns: 40px minmax(0, 1fr) 83px minmax(124px, auto) 125px 16px;
+}
+.checkRow {
+  grid-template-columns: minmax(0, 1fr) auto 130px 16px;
+}
+.runRow:hover,
+.checkRow:hover {
+  background: #f8f9fc;
+}
+.metrics,
+.duration,
+.checkRow time,
+.runRow > svg,
+.checkRow > svg {
+  font-size: 13px;
+  color: var(--subtle);
+}
+.metrics time {
+  display: block;
+  font-size: 12px;
+}
+.duration {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.runRow p,
+.checkRow p {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.runIcon {
+  background: var(--wash);
+  color: var(--blue);
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  height: 40px;
+}
+.state {
+  font-weight: 600;
+  color: var(--subtle);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.state::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 100%;
+  margin-right: 7px;
+}
+.state[data-state='running'] {
+  color: var(--blue);
+}
+.state[data-state='succeeded'] {
+  color: var(--green);
+}
+.state[data-state='waiting'] {
+  color: var(--amber);
+}
+.state[data-state='failed'],
+.state[data-state='interrupted'] {
+  color: var(--red);
+}
+.heading,
+.buttons,
+.actions,
+.entryMeta,
+.goalTask,
+.reviewLine,
+.filter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.heading {
+  justify-content: space-between;
+  margin-bottom: 22px;
+}
+.filter {
+  margin: 16px 0 25px;
+}
+.filter > :first-child {
+  max-width: 330px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 35px;
+  margin-top: 23px;
+}
+.columns > aside {
+  border-right: 1px solid var(--line);
+  padding-right: 16px;
+}
+.block {
+  display: block;
+  padding: 15px 16px;
+  border-radius: 12px;
+  margin-bottom: 6px;
+}
+.block:hover {
+  background: var(--wash);
+}
+.block[aria-current='page'] {
+  background: var(--blue-light);
+  color: var(--blue-dark);
+}
+.block > span,
+.entryMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--subtle);
+  font-size: 12px;
+  margin-top: 8px;
+}
+.block strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.entry {
+  min-width: 0;
+}
+.entryMeta {
+  margin: 12px 0;
+}
+.entry h2 {
+  font-size: 22px;
+}
+.entry .prose {
+  color: var(--text);
+  white-space: pre-wrap;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+  margin: 18px 0;
+}
+.review {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.reviewLine {
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--subtle);
+  margin-bottom: 6px;
+}
+.review p {
+  white-space: pre-wrap;
+}
+.goalTask {
+  flex-wrap: nowrap;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+.goalTask a {
+  flex: 1;
+}
+.actions {
+  margin-top: 20px;
+}
+.buttons {
+  gap: 7px;
+}
+@media (max-width: 1160px) {
+  .runRow {
+    grid-template-columns: minmax(0, 1fr) 80px minmax(115px, auto) 15px;
+  }
+  .runIcon,
+  .duration {
+    display: none;
+  }
+  .columns {
+    grid-template-columns: 240px minmax(0, 1fr);
+    gap: 24px;
+  }
+}
+@media (max-width: 760px) {
+  .page {
+    padding: 22px 18px 50px;
+  }
+  .columns,
+  .inbox {
+    display: block;
+  }
+  .inbox aside,
+  .columns > aside {
+    border: 0;
+    padding: 0;
+    min-height: 0;
+  }
+  .columns > aside {
+    margin-bottom: 25px;
+  }
+  .columns[data-open='true'] > aside,
+  .columns[data-open='false'] > .entry {
+    display: none;
+  }
+  .columns .block {
+    padding: 13px 10px;
+  }
+  .runRow,
+  .checkRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 14px;
+    padding: 16px 0;
+  }
+  .metrics {
+    display: flex;
+    gap: 12px;
+    grid-column: 1/-1;
+  }
+  .runRow > svg,
+  .checkRow > svg {
+    display: none;
+  }
+  .heading {
+    margin-bottom: 16px;
+  }
+  .page h2 {
+    font-size: 21px;
+  }
+  .filter > :first-child {
+    max-width: none;
+  }
+}
+@media (min-width: 761px) {
+  .mobileBack {
+    display: none;
+  }
+}

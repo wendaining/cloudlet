@@ -1,3 +1,4 @@
+import { signedIn, navigate, openTool } from "./navigation.mjs";
 import { test, expect } from "@playwright/test";
 import { loadConfig } from "../../scripts/development/config.mjs";
 import { capture } from "../../scripts/development/process.mjs";
@@ -21,20 +22,21 @@ test("所有者管理项目成员且非所有者只读", async ({ page, browser 
     .getByLabel("密码", { exact: true })
     .fill(config.env.CLOUDLET_DEV_PASSWORD);
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "环境概览" })).toBeVisible();
-  await page.getByRole("button", { name: "进入项目控制台" }).click();
-  await expect(page.getByRole("heading", { name: "项目" })).toBeVisible();
+  await signedIn(page);
+  await navigate(page, '全部项目');
+  await expect(page.getByRole("heading", { name: "全部项目", exact: true })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "项目名称" })).toBeVisible();
 
   await page.getByRole("textbox", { name: "项目名称" }).fill(projectName);
   await page.getByRole("button", { name: "创建项目", exact: true }).click();
+  await openTool(page);
   await expect(page.getByText("项目标识")).toBeVisible();
 
   const detailURL = page.url();
-  const projectID = detailURL.split("/projects/")[1];
+  const projectID = new URL(detailURL).pathname.split("/")[2];
   await page.reload();
   await expect(
-    page.getByText(projectName, { exact: true }).first(),
+    page.getByRole("heading", { name: projectName, exact: true }),
   ).toBeVisible();
   expect(projectID).toMatch(/^[0-9a-f-]{36}$/i);
 
@@ -87,10 +89,8 @@ test("所有者管理项目成员且非所有者只读", async ({ page, browser 
   await memberPage.getByRole("textbox", { name: "邮箱" }).fill(memberEmail);
   await memberPage.getByLabel("密码", { exact: true }).fill(memberPassword);
   await memberPage.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(
-    memberPage.getByRole("heading", { name: "环境概览" }),
-  ).toBeVisible();
-  await memberPage.goto(`/projects/${projectID}`);
+  await signedIn(memberPage);
+  await memberPage.goto(detailURL);
   await expect(
     memberPage.getByRole("row", { name: new RegExp(memberEmail) }),
   ).toContainText("观察者");
@@ -122,11 +122,11 @@ test("所有者管理项目成员且非所有者只读", async ({ page, browser 
   await page.getByRole("button", { name: "保存名称" }).click();
   await expect(page.getByText("项目名称已更新")).toBeVisible();
   await expect(
-    page.getByText(supplementaryProjectName, { exact: true }).first(),
+    page.getByRole("heading", { name: supplementaryProjectName, exact: true }),
   ).toBeVisible();
   await page.reload();
   await expect(
-    page.getByText(supplementaryProjectName, { exact: true }).first(),
+    page.getByRole("heading", { name: supplementaryProjectName, exact: true }),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "编辑名称" }).click();
@@ -136,11 +136,11 @@ test("所有者管理项目成员且非所有者只读", async ({ page, browser 
   await page.getByRole("button", { name: "保存名称" }).click();
   await expect(page.getByText("项目名称已更新")).toBeVisible();
   await expect(
-    page.getByText(renamedProjectName, { exact: true }).first(),
+    page.getByRole("heading", { name: renamedProjectName, exact: true }),
   ).toBeVisible();
   await page.reload();
   await expect(
-    page.getByText(renamedProjectName, { exact: true }).first(),
+    page.getByRole("heading", { name: renamedProjectName, exact: true }),
   ).toBeVisible();
 
   // 二次确认取消后成员仍在，刷新后仍在
@@ -206,17 +206,17 @@ test("所有者管理项目成员且非所有者只读", async ({ page, browser 
     page.getByRole("link", { name: renamedProjectName }),
   ).toBeVisible();
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "环境概览" })).toBeVisible();
-  await page.getByRole("button", { name: "退出登录" }).click();
+  await signedIn(page);
+  await navigate(page, '退出登录', 'button');
   await expect(page.getByRole("button", { name: "登录" })).toBeVisible();
 
   // 使用被移除账号登录并访问项目
   await page.getByRole("textbox", { name: "邮箱" }).fill(memberEmail);
   await page.getByLabel("密码", { exact: true }).fill(memberPassword);
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "环境概览" })).toBeVisible();
-  await page.getByRole("button", { name: "进入项目控制台" }).click();
-  await expect(page.getByRole("heading", { name: "项目" })).toBeVisible();
+  await signedIn(page);
+  await navigate(page, '全部项目');
+  await expect(page.getByRole("heading", { name: "全部项目", exact: true })).toBeVisible();
   await expect(
     page.getByRole("link", { name: renamedProjectName }),
   ).toHaveCount(0);
