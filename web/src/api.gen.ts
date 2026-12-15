@@ -1218,6 +1218,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/knowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 引用本项目知识条目的指定版本。普通任务最多五条，标题和正文共计最多 16000 个字符。 */
+        post: operations["pinWorkKnowledge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/knowledge/{referenceID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                referenceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description 按引用编号移除任务使用的知识，不影响源条目。 */
+        delete: operations["unpinWorkKnowledge"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/tasks/{taskID}/checklist": {
         parameters: {
             query?: never;
@@ -2870,6 +2911,8 @@ export interface components {
             updated_at: string;
         };
         WorkTaskDetail: {
+            /** @description 当前任务明确引用的知识版本。评测任务始终为空。 */
+            knowledge: components["schemas"]["WorkKnowledgeReference"][];
             last_checkpoint?: components["schemas"]["WorkTaskEvent"];
             /**
              * Format: uuid
@@ -3077,6 +3120,32 @@ export interface components {
             assessment: components["schemas"]["WorkGoalAssessment"];
             summary: string;
             next_action?: string;
+        };
+        PinWorkKnowledgeRequest: {
+            /** Format: uuid */
+            entry_id: string;
+            /** @description 已查看并确认的知识版本。 */
+            entry_version: number;
+            /** @description 当前任务版本。 */
+            expected_version: number;
+        };
+        WorkKnowledgeReference: {
+            /**
+             * Format: uuid
+             * @description 本次引用的唯一编号。
+             */
+            id: string;
+            /** Format: uuid */
+            entry_id: string;
+            entry_version: number;
+            title: string;
+            body: string;
+            /** Format: uuid */
+            source_task_id?: string;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
         };
         WorkKnowledgeEntry: {
             /** Format: uuid */
@@ -6418,6 +6487,69 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkTaskEvent"];
                 };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    pinWorkKnowledge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinWorkKnowledgeRequest"];
+            };
+        };
+        responses: {
+            /** @description 已保存选定版本及其来源。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkKnowledgeReference"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    unpinWorkKnowledge: {
+        parameters: {
+            query: {
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                referenceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已移除引用。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];

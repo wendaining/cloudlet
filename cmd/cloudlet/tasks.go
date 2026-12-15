@@ -24,6 +24,7 @@ func newTasksCommand() *cobra.Command {
 	_ = tasks.MarkPersistentFlagRequired("project")
 
 	tasks.AddCommand(
+		newTaskKnowledgeCommand(&endpoint, &cookie, &project),
 		newTaskResourcesCommand(&endpoint, &cookie, &project),
 		newSiteCheckCommand(&endpoint, &cookie, &project),
 		newTasksListCommand(&endpoint, &cookie, &output, &project),
@@ -632,6 +633,16 @@ func writeWorkTaskDetail(w io.Writer, detail apigen.WorkTaskDetail, format strin
 		}
 		if _, err := fmt.Fprintf(w, "ACTIONS\t%s\n", strings.Join(actions, ", ")); err != nil {
 			return err
+		}
+	}
+	if len(detail.Knowledge) > 0 {
+		if _, err := fmt.Fprintln(w, "\nKNOWLEDGE"); err != nil {
+			return err
+		}
+		for _, ref := range detail.Knowledge {
+			if _, err := fmt.Fprintf(w, "%s\tv%d\t%s\n", ref.Id, ref.EntryVersion, ref.Title); err != nil {
+				return err
+			}
 		}
 	}
 	if len(detail.Checklist) > 0 {

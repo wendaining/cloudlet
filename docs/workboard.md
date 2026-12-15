@@ -44,8 +44,32 @@ cloudlet inbox --output json
 | 个人收件箱 | /api/v1/inbox | list_inbox |
 | 目标 | goals、reviews | list_goals、get_goal、create_goal、update_goal、record_goal_review、link_goal_task、unlink_goal_task |
 | 知识库 | knowledge | list_knowledge、get_knowledge、create_knowledge、update_knowledge |
+| 任务引用的知识 | tasks/{taskID}/knowledge | pin_task_knowledge、unpin_task_knowledge |
 
 知识条目支持标签、文本搜索、来源任务和归档。归档后仍能通过原 ID 查询。活动、答复和知识条目对项目成员可见，避免写入凭据及含有敏感信息的终端输出。
+
+## 引用知识
+
+例如，第一次发布时确定了交付文件的命名规则。把规则写进知识库，注明来源任务。下次发布时，在普通任务详情选择引用知识，搜索并核对标题、来源、版本和正文。确认后，执行端会读取这个版本。编辑或归档原条目不会改变已经确认的内容。
+
+项目所有者和开发者可以在分派前添加或移除引用。排队或执行期间需先取消执行。已完成、已关闭的任务保留引用供查阅。评测任务不能引用知识。每项任务最多引用 5 条，标题和正文合计最多 16000 个字符。超出限制时整个请求失败。
+
+```sh
+cloudlet knowledge get "$ENTRY" --project "$PROJECT" --output json
+cloudlet tasks get "$TASK" --project "$PROJECT" --output json
+cloudlet tasks knowledge pin "$TASK" "$ENTRY" --project "$PROJECT" \
+  --expected-version "$TASK_VERSION" --entry-version "$ENTRY_VERSION"
+```
+
+对应的 POST 请求同时核对任务和知识版本。新引用的 `id` 是引用编号，`entry_id` 是原条目的编号。切换版本时，先移除旧引用，再核对新版。每次变更都会更新任务版本，在活动中登记操作者、标题、条目编号与版本。移除后，后续执行不再收到此引用。
+
+```sh
+cloudlet tasks get "$TASK" --project "$PROJECT" --output json
+cloudlet tasks knowledge unpin "$TASK" "$REFERENCE" --project "$PROJECT" \
+  --expected-version "$CURRENT_TASK_VERSION"
+```
+
+对应接口为 `DELETE tasks/{taskID}/knowledge/{referenceID}?expected_version=N`。从任务详情的 `knowledge` 数组读取引用编号，从 `task.version` 读取当前任务版本。
 
 ## 执行与接手
 
