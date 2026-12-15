@@ -19,10 +19,10 @@
     "agent:brief": "node scripts/github.mjs agent-brief"
   },
   "devDependencies": {
-    "@commitlint/cli": "21.2.4",
+    "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
-    "@commitlint/lint": "21.2.4",
-    "@commitlint/load": "21.2.4",
+    "@commitlint/lint": "21.3.0",
+    "@commitlint/load": "21.3.0",
     "@octokit/rest": "22.0.1",
     "@playwright/test": "1.65.1",
     "concurrently": "10.0.7",
