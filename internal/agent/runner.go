@@ -157,19 +157,23 @@ func (r *runner) execute(parent context.Context, c apigen.WorkClaim) error {
 		return parent.Err()
 	}
 	if expired {
-		runErr = fmt.Errorf("time budget exceeded: %w", context.DeadlineExceeded)
+		if err := r.report(parent, c, apigen.ReportWorkRunRequest{Kind: "fail", Summary: "本次执行超过时间限制"}); err != nil {
+			return errors.Join(context.DeadlineExceeded, err)
+		}
+		if r.cfg.Once {
+			return fmt.Errorf("time budget exceeded: %w", context.DeadlineExceeded)
+		}
+		return nil
 	}
 	if runErr != nil {
-		message := "本地执行中止，请检查执行端日志"
-		if expired {
-			message = "本次执行超过时间限制"
-		}
-		return errors.Join(runErr, r.report(parent, c, apigen.ReportWorkRunRequest{Kind: "fail", Summary: message}))
+		return errors.Join(runErr, r.report(parent, c, apigen.ReportWorkRunRequest{Kind: "fail", Summary: "本地执行中止，请检查执行端日志"}))
 	}
 	if err := r.report(parent, c, result); err != nil {
 		return err
 	}
-	if result.Kind == "fail" {
+	// In continuous mode the server has acknowledged the failure. An
+	// operational error above still stops the watcher, including a lost lease.
+	if result.Kind == "fail" && r.cfg.Once {
 		return fmt.Errorf("task failed: %s", result.Summary)
 	}
 	return nil
@@ -200,6 +204,7 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 		Steps                        []step
 		Decisions                    []decision
 		Activity                     []note
+		LastCheckpoint               *note  `json:"last_checkpoint,omitempty"`
 		LastCheck                    string `json:"local_verification,omitempty"`
 	}{Title: d.Task.Title, Description: d.Task.Description, NextStep: d.Task.NextStep, LastCheck: feedback}
 	if trial {
@@ -212,7 +217,13 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 			input.Decisions = append(input.Decisions, decision{Question: q.Title, Context: q.Body, Status: string(q.Status), Answer: q.Answer})
 		}
 	}
+	if e := d.LastCheckpoint; e != nil && e.Kind == "checkpoint" && e.RunId != nil {
+		input.LastCheckpoint = &note{e.Kind, e.Summary, e.Detail}
+	}
 	for _, e := range d.Activity {
+		if input.LastCheckpoint != nil && e.Id == d.LastCheckpoint.Id {
+			continue
+		}
 		if trial && (e.Kind != "checkpoint" || e.RunId == nil) {
 			continue
 		}
@@ -237,6 +248,11 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWorkRunRequest, error) {
 	var empty apigen.ReportWorkRunRequest
 	detail := *c.Detail
+	if pending := incompleteChecks(detail.Checklist); pending > 0 {
+		return apigen.ReportWorkRunRequest{
+			Kind: "fail", Summary: fmt.Sprintf("有 %d 个检查项尚未完成，请确认后重新分派", pending),
+		}, nil
+	}
 	previous, err := r.preparePreview(ctx, c)
 	if err != nil {
 		return empty, err
@@ -319,9 +335,7 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 					if err != nil {
 						return empty, err
 					}
-					check, err := r.api.CheckWorkSite(ctx, r.cfg.ProjectID, c.Run.TaskId.String(), apigen.CheckWorkSiteRequest{
-						ExpectedVersion: current.Task.Version, SiteName: detail.Check.SiteName, ExpectedText: detail.Check.ExpectedText,
-					})
+					check, err := r.verifySite(ctx, c, current, detail.Check.SiteName, detail.Check.ExpectedText)
 					if err != nil {
 						return empty, err
 					}
@@ -347,4 +361,14 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 		}
 	}
 	return apigen.ReportWorkRunRequest{Kind: "fail", Summary: "已达到本次执行的轮数上限"}, nil
+}
+
+func incompleteChecks(items []apigen.WorkChecklistItem) int {
+	remaining := 0
+	for _, item := range items {
+		if item.CompletedAt == nil {
+			remaining++
+		}
+	}
+	return remaining
 }

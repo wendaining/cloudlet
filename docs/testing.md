@@ -470,9 +470,12 @@ TestWorkRunHandoff 使用真实的 45 秒租约，两个客户端竞争一项任
 
 ```sh
 go test -v -count=1 -tags=integration,codex -run '^TestCodexExecution$' ./internal/controlplane
+go test -race -v -count=1 -tags=integration,codex -run '^TestCodexWatchQueue$' ./internal/controlplane
 ```
 
 测试创建独立的 Git 仓库与 PostgreSQL 项目。第一次执行请求用户选择版本文件名，检查答复前工作目录干净。提交答复后，第二个 CLI 进程接手任务。本地 cmp 核实文件内容与 git rev-parse HEAD 的完整输出一致。
+
+TestCodexWatchQueue 使用同一个常驻 CLI 处理两项工作。第一项只读核对说明，独立的 cmp 因缺少版本文件返回非零。第二项写入完整提交编号并生成预览页。测试核对本地文件、Gateway 响应和归档版本。随后以单次模式领取包含未完成检查项的任务，核对退出状态、站点版本和文件归属。TestClaimPreservesAcceptanceAndCheckpoint 使用 51 条真实工具记录验证接手信息，并核对执行期间保留的人工确认。
 
 ## 站点验收依据
 
