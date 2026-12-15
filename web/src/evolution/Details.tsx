@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -64,7 +65,7 @@ export function StageDetail({
       </div>
       <div>
         <h4 className={s.sectionTitle}>
-          关联提交（{commits.length}）
+          关联提交（{commits.length}）<span className={s.total}>区间累计</span>
           <LineChanges
             insertions={group.totalInsertions}
             deletions={group.totalDeletions}
@@ -93,15 +94,19 @@ export function StageDetail({
 
 export function CommitDetail({
   commit,
+  previous,
   group,
   history,
   showStage,
 }: {
   commit: EvolutionCommit;
+  previous?: EvolutionCommit;
   group: StageMetrics;
   history: Verification[];
   showStage: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const files = expanded ? commit.diff_files : commit.diff_files.slice(0, 5);
   const checks = history.toSorted(
     (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
   );
@@ -142,20 +147,47 @@ export function CommitDetail({
               deletions={commit.deletions}
             />
           </h4>
-          {commit.diff_files.map((f) => (
-            <div key={f.path} className={s.file}>
-              <code>{f.path}</code>
-              <LineChanges {...f} />
-            </div>
-          ))}
+          <p className={s.basis}>
+            {previous ? (
+              <>
+                相较上一个选定版本{' '}
+                <code title={previous.commit_sha}>{previous.short_sha}</code>
+              </>
+            ) : (
+              '首个版本与第一父提交比较，根提交与空目录比较。'
+            )}
+          </p>
+          <ul className={s.files} aria-label="变更文件">
+            {files.map((f) => (
+              <li key={f.path} className={s.file}>
+                <code>{f.path}</code>
+                <LineChanges {...f} />
+              </li>
+            ))}
+          </ul>
+          {commit.diff_files.length > 5 && (
+            <button
+              className={s.moreFiles}
+              type="button"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded
+                ? '收起文件'
+                : `展开其余 ${commit.diff_files.length - 5} 个文件`}
+              <ChevronDown size={14} />
+            </button>
+          )}
           {commit.files_changed === 0 && (
             <p className={s.muted}>没有文件变更</p>
           )}
           {commit.files_changed > commit.diff_files.length && (
-            <p className={s.muted}>显示前 {commit.diff_files.length} 个文件</p>
+            <p className={s.muted}>
+              仅保存了前 {commit.diff_files.length} 个文件的明细。
+            </p>
           )}
         </div>
-        <div>
+        <div className={s.verifications}>
           <h4 className={s.sectionTitle}>
             <Terminal size={16} />
             隔离验证（{checks.length}）

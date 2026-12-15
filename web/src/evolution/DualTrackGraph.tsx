@@ -70,12 +70,12 @@ function Chart({ detail, model }: Props) {
   const [params, setParams] = useSearchParams();
   const stageKey = params.get('stage');
   const sha = params.get('commit');
-  const commit = sha ? model.commitBySHA.get(sha) : undefined;
-  const selected = commit
-    ? model.stageByKey.get(commit.stage_key)
-    : stageKey
-      ? model.stageByKey.get(stageKey)
-      : undefined;
+  const commitIndex = model.commits.findIndex((c) => c.commit_sha === sha);
+  const commit = model.commits[commitIndex];
+  const selectedIndex = model.stages.findIndex(
+    (group) => group.stage.stage_key === (commit?.stage_key ?? stageKey),
+  );
+  const selected = model.stages[selectedIndex];
   const invalid =
     (!!stageKey && !!sha) || (!!sha && !commit) || (!!stageKey && !selected);
   const active = invalid ? undefined : (selected ?? model.stages[0]);
@@ -85,7 +85,6 @@ function Chart({ detail, model }: Props) {
     () => computeDualTrackLayout(model, width),
     [model, width],
   );
-  const activeIndex = active ? model.stages.indexOf(active) : -1;
   const pick = (selection?: Selection) =>
     setParams({ run: detail.run.id, ...selection }, { replace: true });
   const isLinked = (c: EvolutionCommit) =>
@@ -139,7 +138,9 @@ function Chart({ detail, model }: Props) {
       case 'ArrowDown': {
         if (row !== 'stage') return;
         track = 'commit';
-        index = model.commits.indexOf(model.stages[i].commits[0]);
+        index = model.commits.findIndex(
+          (c) => c.stage_key === model.stages[i].stage.stage_key,
+        );
         break;
       }
       case 'ArrowUp': {
@@ -272,9 +273,9 @@ function Chart({ detail, model }: Props) {
                   key={stage.id}
                   type="button"
                   data-track="stage"
-                  aria-pressed={selected === group && !commit}
+                  aria-pressed={selectedIndex === i && !commit}
                   title={stage.title}
-                  data-highlighted={active === group}
+                  data-highlighted={active?.stage.stage_key === stage.stage_key}
                   data-testid={`evolution-stage-${stage.stage_key}`}
                   style={{ left: x, top: y, width, height }}
                   onKeyDown={(e) => move(e, 'stage', i)}
@@ -296,7 +297,7 @@ function Chart({ detail, model }: Props) {
                 key={c.id}
                 type="button"
                 data-track="commit"
-                aria-pressed={commit === c}
+                aria-pressed={commitIndex === i}
                 data-highlighted={isLinked(c)}
                 data-testid={`evolution-commit-${c.short_sha}`}
                 style={{ left: x, top: y, width, height }}
@@ -328,6 +329,9 @@ function Chart({ detail, model }: Props) {
           </div>
         </div>
       </div>
+      <p className={s.legend}>
+        文件和行数按相邻选定版本比较。选择提交可查看比较基准。
+      </p>
       {invalid ? (
         <p role="alert" className={s.invalid}>
           指定的阶段或提交不在这份分析中。
@@ -340,7 +344,9 @@ function Chart({ detail, model }: Props) {
           <div data-testid="evolution-detail-panel" className={s.details}>
             {commit ? (
               <CommitDetail
+                key={commit.id}
                 commit={commit}
+                previous={model.commits[commitIndex - 1]}
                 group={selected}
                 showStage={() => pick({ stage: selected.stage.stage_key })}
                 history={detail.verifications.filter(
@@ -350,7 +356,7 @@ function Chart({ detail, model }: Props) {
             ) : (
               <StageDetail
                 group={selected}
-                index={activeIndex}
+                index={selectedIndex}
                 showCommit={(value) => pick({ commit: value })}
               />
             )}

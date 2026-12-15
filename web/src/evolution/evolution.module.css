@@ -470,6 +470,40 @@
 .commitDetail {
   margin-top: 24px;
 }
+.legend,
+.basis,
+.total {
+  color: var(--subtle);
+  font-size: 12px;
+  font-weight: 450;
+  line-height: 1.6;
+}
+.legend {
+  margin: 10px 2px 0;
+}
+.basis {
+  margin-bottom: 12px;
+}
+.basis code {
+  color: var(--text);
+}
+.files {
+  padding: 0;
+  margin: 0;
+}
+.moreFiles {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--blue-dark);
+  background: transparent;
+  border: none;
+  padding: 10px 0;
+  font-size: 13px;
+}
+.moreFiles[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
 .file,
 .check {
   font-size: 13px;
@@ -526,6 +560,9 @@
   color: var(--subtle);
 }
 @media (max-width: 900px) {
+  .verifications {
+    grid-row: 1;
+  }
   .stageDetail,
   .commitDetail {
     grid-template-columns: minmax(0, 1fr);

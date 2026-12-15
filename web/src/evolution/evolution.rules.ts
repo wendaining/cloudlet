@@ -89,18 +89,18 @@ export function buildDualTrackModel(
       return entry;
     });
   const commits = detail.commits.toSorted((a, b) => a.ordinal - b.ordinal);
-  const commitBySHA = new Map<string, EvolutionCommit>();
+  const seen = new Set<string>();
   for (const commit of commits) {
     const group = stageByKey.get(commit.stage_key);
     if (!group) throw new Error(`提交 ${commit.short_sha} 找不到所属阶段`);
-    if (commitBySHA.has(commit.commit_sha))
+    if (seen.has(commit.commit_sha))
       throw new Error(`提交编号重复，${commit.commit_sha}`);
     group.commits.push(commit);
     group.totalInsertions += commit.insertions;
     group.totalDeletions += commit.deletions;
-    commitBySHA.set(commit.commit_sha, commit);
+    seen.add(commit.commit_sha);
   }
-  return { stages, commits, stageByKey, commitBySHA };
+  return { stages, commits };
 }
 
 type DualTrackModel = ReturnType<typeof buildDualTrackModel>;

@@ -51,6 +51,28 @@ async function localRepository() {
     "router.mjs",
     'export function route(path) { return new URL(path, "https://example.test").pathname === "/health" ? 200 : 404 }\n',
   );
+  const paths = [
+    "/health?",
+    "/health?a",
+    "/health?a=1&b=2",
+    "/health?a=1",
+    "/health?alert=false",
+    "/health?lang=zh",
+  ];
+  for (const [i, route] of paths.entries()) {
+    const filename = `query-${i}.txt`;
+    writeFileSync(path.join(work, filename), route + "\n");
+    git("-C", work, "add", filename);
+  }
+  git(
+    "-C",
+    work,
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-qm",
+    "docs(router): 列出查询参数的使用示例",
+  );
   commit(
     "test(router): 验证查询参数不会影响匹配",
     "router.test.mjs",
@@ -250,6 +272,18 @@ test("从 Git 和 MCP 创建功能演化记录，联动阶段、提交和验证�
       page.getByTestId("evolution-commit-" + commits[1].short_sha),
     ).toHaveAttribute("data-highlighted", "false");
     await expect(panel).toContainText("按路径匹配请求");
+    await expect(panel).toContainText("区间累计");
+    const refreshAnalysis = async () => {
+      const updated = page.waitForResponse(
+        (response) =>
+          response.url().endsWith(`/evolutions/${run.id}`) && response.ok(),
+      );
+      await page.getByRole("button", { name: "刷新分析" }).click();
+      await (await updated).finished();
+    };
+    await refreshAnalysis();
+    await expect(stage).toHaveAttribute("aria-pressed", "true");
+    await expect(panel).toContainText("第 2 阶段");
     await page.screenshot({
       path: info.outputPath("stage.png"),
       fullPage: true,
@@ -265,6 +299,27 @@ test("从 Git 和 MCP 创建功能演化记录，联动阶段、提交和验证�
     ).toHaveAttribute("data-highlighted", "true");
     await expect(panel).toContainText("query string");
     await expect(panel).toContainText("退出码 0");
+    await expect(panel).toContainText("相较上一个选定版本");
+    await expect(panel).toContainText(commits[2].short_sha);
+    await expect(panel).toContainText("变更文件（7）");
+    await refreshAnalysis();
+    await expect(current).toHaveAttribute("aria-pressed", "true");
+    await expect(panel).toContainText(commits[2].short_sha);
+    const files = panel.getByRole("list", { name: "变更文件" });
+    await expect(files.getByRole("listitem")).toHaveCount(5);
+    await panel.getByRole("button", { name: "展开其余 2 个文件" }).click();
+    await expect(files.getByRole("listitem")).toHaveCount(7);
+    await panel.getByRole("button", { name: "收起文件" }).click();
+    await expect(files.getByRole("listitem")).toHaveCount(5);
+    if (page.viewportSize().width < 900) {
+      const verification = await panel
+        .getByRole("heading", { name: /隔离验证/ })
+        .boundingBox();
+      const fileHeading = await panel
+        .getByRole("heading", { name: /变更文件/ })
+        .boundingBox();
+      expect(verification.y).toBeLessThan(fileHeading.y);
+    }
     await expect(panel).toContainText(repo.commits[3]);
     await expect(panel).toContainText("兼容查询参数");
     await page.reload();
@@ -291,6 +346,9 @@ test("从 Git 和 MCP 创建功能演化记录，联动阶段、提交和验证�
     await panel.getByRole("button", { name: /支持带查询参数的请求/ }).click();
     await expect(panel).toContainText(repo.commits[2]);
     await expect(panel).toContainText("尚未验证");
+    await expect(panel).toContainText(commits[1].short_sha);
+    await page.getByTestId("evolution-commit-" + commits[0].short_sha).click();
+    await expect(panel).toContainText("根提交");
     await page.getByRole("button", { name: "收起详情" }).click();
     await expect(panel).toHaveCount(0);
     await guide.click();
