@@ -41,6 +41,11 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 	if cfg.Agent == "" || cfg.Timeout <= 0 || cfg.Poll < time.Second || cfg.Turns < 1 || cfg.Turns > 20 {
 		return errors.New("provide a name, a positive timeout, a poll interval of at least 1s and 1 to 20 turns")
 	}
+	preview, err := cfg.Preview.Resolve()
+	if err != nil {
+		return err
+	}
+	cfg.Preview = preview
 	programs, err := resolve(cfg)
 	if err != nil {
 		return err

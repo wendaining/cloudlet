@@ -481,7 +481,7 @@ go test -race -v -count=1 -tags=integration,codex -run '^TestCodexPinnedKnowledg
 
 TestCodexPinnedKnowledge 将随机文件名写入知识正文。任务引用该版本后，测试修改文件名并归档原条目。仅运行一轮 Codex，核对原文件名和提交编号，检查其他版本中的文件未生成。
 
-TestCodexWatchQueue 使用同一个常驻 CLI 处理三项工作。第一项只读核对说明，独立的 cmp 因缺少版本文件返回非零。第二项的版本文件通过 cmp，预览首页只写入短编号，缺少要求的完整编号。第三项生成完整报告并发布。测试核对两次失败的记录与领取顺序，检查只有合格的报告上传并通过 Gateway 验收。随后以单次模式领取包含未完成检查项的任务，核对退出状态、站点版本和文件归属。TestClaimPreservesAcceptanceAndCheckpoint 使用 51 条真实工具记录验证接手信息，并核对执行期间保留的人工确认。
+TestCodexWatchQueue 使用同一个常驻 CLI 处理三项工作。第一项只读核对说明，独立的 cmp 因缺少版本文件返回非零。第二项的版本文件通过 cmp，预览首页只写入短编号，缺少要求的完整编号。第三项生成完整报告并发布到 revision 站点。测试核对两次失败的记录与领取顺序，检查只有合格的报告上传，并通过指定域名 review.localhost 的 Gateway 验收。随后以单次模式分别领取检查项未完成和验收域名冲突的任务，核对退出状态、站点版本、验收记录和文件归属。TestClaimPreservesAcceptanceAndCheckpoint 使用 51 条真实工具记录验证接手信息，并核对执行期间保留的人工确认。
 
 ## 站点验收依据
 

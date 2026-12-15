@@ -54,13 +54,18 @@ Codex 可以提交检查点、请求决策、报告受阻或申请验收。下�
 ```sh
 bin/cloudlet agent watch --project "$PROJECT" --name codex \
   --email "$EMAIL" --workspace "$CHECKOUT" --sandbox workspace-write \
-  --preview-dir public --preview-site revision --preview-contains "$REVISION" \
+  --preview-dir public --preview-site revision --preview-host review.localhost \
+  --preview-contains "$REVISION" \
   -- grep -qF "$REVISION" public/index.html
 ```
 
-这里发布 public/index.html，域名为 revision.localhost。以执行端为单位配置一个专用目录和站点。启动前确认目录仅用于交付，首页不含敏感内容。上传的归档会关联到来源任务，作为验收依据保留。执行端只打包这一个 UTF-8 文件，最大 2 MiB，拒绝隐藏目录、越界路径、符号链接和硬链接。页面需要的样式、脚本和图片应内嵌在文件中。预览响应使用限制外部资源和表单的内容安全策略。
+这里把 public/index.html 发布到 revision 站点，使用 review.localhost。省略 `--preview-host` 时，域名默认为站点名称加 `.localhost`，本例为 revision.localhost。负责人可以指定一个 `NAME.localhost` 域名。NAME 由 1 至 63 个英文字母、数字或连字符组成，首尾必须是字母或数字。请勿填写协议、端口或路径。实际访问端口由 Gateway 配置决定。
 
-执行端在工作开始前读取当前发布修订值，验收程序通过后核对上传摘要。首次发布绑定域名，后续激活要求当前修订值仍然匹配。站点已使用其他主域名时停止执行。发布后，执行端通过[站点验收](workboard.md#站点验收与重验)核实已发布版本、归档摘要、预期正文和实际首页摘要。失联后重试可能产生新的历史版本，已经发布的页面保留供审查。
+每个执行端使用独立目录和专用站点。启动前确认目录仅用于交付，首页不含敏感内容。上传的归档会关联到来源任务，作为验收依据保留。执行端只打包这一个 UTF-8 文件，最大 2 MiB，拒绝隐藏目录、越界路径、符号链接和硬链接。页面需要的样式、脚本和图片应内嵌在文件中。预览响应使用限制外部资源和表单的内容安全策略。
+
+执行端在调用模型前检查已有的验收条件、站点域名和当前发布修订值。验收域名不符或站点还绑定了其他域名时，执行端停止。首次发布遇到域名占用会失败。后续切换版本时，服务会在同一事务中核对修订值和唯一域名。执行期间新增别名也会阻止切换，原版本继续提供服务。
+
+验收程序通过后，执行端核对上传摘要。发布后，执行端通过[站点验收](workboard.md#站点验收与重验)核实域名、站点、已发布版本、归档摘要、预期正文和实际首页摘要。失联后重试可能产生新的历史版本，已经发布的页面保留供审查。
 
 ## 运行对照评测
 

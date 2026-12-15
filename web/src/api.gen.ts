@@ -2162,6 +2162,8 @@ export interface components {
              * @description 最近一次从发布查询或切换响应取得的修订值。
              */
             expected_revision: string;
+            /** @description 指定后，站点必须只绑定这个域名。切换时域名不符或有其他别名会返回 409。 */
+            expected_single_hostname?: string;
         };
         StaticSiteActivePublication: {
             /** Format: uuid */

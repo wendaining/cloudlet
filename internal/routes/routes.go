@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"regexp"
 	"sync"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/wendaining/cloudlet/internal/config"
@@ -107,13 +106,13 @@ func (p *Publisher) ActivateStaticSite(ctx context.Context, projectID string, ve
 }
 
 // SwitchStaticSite updates the active version of an existing site route and applies the committed snapshot.
-func (p *Publisher) SwitchStaticSite(ctx context.Context, projectID string, version database.StaticSiteVersion, expectedRevision time.Time) (database.StaticSitePublication, error) {
+func (p *Publisher) SwitchStaticSite(ctx context.Context, projectID string, version database.StaticSiteVersion, request database.StaticSiteSwitch) (database.StaticSitePublication, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := p.verifyStaticSiteFiles(version); err != nil {
 		return database.StaticSitePublication{}, err
 	}
-	publication, snapshot, err := p.store.SwitchStaticSiteVersion(ctx, projectID, version.SiteID, version.ID, expectedRevision)
+	publication, snapshot, err := p.store.SwitchStaticSiteVersion(ctx, projectID, version.SiteID, version.ID, request)
 	if err != nil {
 		return database.StaticSitePublication{}, err
 	}

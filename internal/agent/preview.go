@@ -17,11 +17,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/wendaining/cloudlet/internal/apigen"
+	"github.com/wendaining/cloudlet/internal/sitehttp"
 )
 
 type Preview struct {
 	Directory string
 	Site      string
+	Host      string
 	Contains  string
 }
 
@@ -35,31 +37,40 @@ var previewName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 func (p Preview) enabled() bool { return p != (Preview{}) }
 
-func (p Preview) validate() error {
+// Resolve validates the local preview settings and returns the canonical host.
+func (p Preview) Resolve() (Preview, error) {
 	if !p.enabled() {
-		return nil
+		return p, nil
 	}
 	if !fs.ValidPath(p.Directory) || p.Directory == "." || strings.ContainsAny(p.Directory, "\\\x00") {
-		return errors.New("preview directory must be a relative child of the workspace")
+		return Preview{}, errors.New("preview directory must be a relative child of the workspace")
 	}
 	for part := range strings.SplitSeq(p.Directory, "/") {
 		if strings.HasPrefix(part, ".") {
-			return errors.New("hidden paths cannot be published")
+			return Preview{}, errors.New("hidden paths cannot be published")
 		}
 	}
 	if !previewName.MatchString(p.Site) || len(p.Site) > 63 {
-		return errors.New("invalid preview site name")
+		return Preview{}, errors.New("invalid preview site name")
 	}
 	if p.Contains == "" || strings.TrimSpace(p.Contains) != p.Contains || utf8.RuneCountInString(p.Contains) > 500 {
-		return errors.New("preview needs 1 to 500 characters of expected text")
+		return Preview{}, errors.New("preview needs 1 to 500 characters of expected text")
 	}
-	return nil
+	if p.Host == "" {
+		p.Host = p.Site + ".localhost"
+	}
+	host, err := sitehttp.PreviewHostname(p.Host)
+	if err != nil {
+		return Preview{}, err
+	}
+	p.Host = host
+	return p, nil
 }
 
 // Package a single, explicitly selected document. Other files in the checkout
 // and in the output directory never enter the upload.
 func (p Preview) archive(workspace string) ([]byte, string, error) {
-	if err := p.validate(); err != nil {
+	if _, err := p.Resolve(); err != nil {
 		return nil, "", err
 	}
 	return archiveIndex(workspace, p.Directory, p.Contains)
@@ -145,17 +156,10 @@ func (r *runner) preparePreview(ctx context.Context, c apigen.WorkClaim) (*apige
 	if !p.enabled() {
 		return nil, nil
 	}
-	if check := c.Detail.Check; check != nil && (check.SiteName != p.Site || check.ExpectedText != p.Contains) {
+	if check := c.Detail.Check; check != nil && (check.SiteName != p.Site || check.Host != p.Host || check.ExpectedText != p.Contains) {
 		return nil, errors.New("local preview settings conflict with this task's saved acceptance criteria")
 	}
-	previous, err := r.api.SitePublication(ctx, r.cfg.ProjectID, p.Site)
-	if err != nil {
-		return nil, err
-	}
-	if previous != nil && previous.Hostname != p.Site+".localhost" {
-		return nil, fmt.Errorf("site %s already serves a different host", p.Site)
-	}
-	return previous, nil
+	return r.api.PreviewPublication(ctx, r.cfg.ProjectID, p.Site, p.Host)
 }
 
 func (r *runner) publishPreview(ctx context.Context, c apigen.WorkClaim, previous *apigen.StaticSiteActivePublication) error {
@@ -183,7 +187,7 @@ func (r *runner) publishPreview(ctx context.Context, c apigen.WorkClaim, previou
 	if _, err := r.api.RenewWorkRun(ctx, project, c.Run.Id.String(), apigen.RenewWorkRunRequest{LeaseToken: c.LeaseToken}); err != nil {
 		return err
 	}
-	link, err := r.api.ActivatePreview(ctx, project, p.Site, version, previous)
+	link, err := r.api.ActivatePreviewAt(ctx, project, p.Site, p.Host, version, previous)
 	if err != nil {
 		return err
 	}
@@ -199,7 +203,8 @@ func (r *runner) publishPreview(ctx context.Context, c apigen.WorkClaim, previou
 	if err != nil {
 		return err
 	}
-	if !check.Passed || check.ResponseDigest != indexDigest || check.ArtifactDigest != version.ArtifactDigest || check.VersionId != version.Id {
+	if !check.Passed || check.Host != p.Host || check.SiteName != p.Site || check.SiteId != version.SiteId ||
+		check.ResponseDigest != indexDigest || check.ArtifactDigest != version.ArtifactDigest || check.VersionId != version.Id {
 		return errors.New("the Gateway did not serve the verified local preview")
 	}
 	return nil

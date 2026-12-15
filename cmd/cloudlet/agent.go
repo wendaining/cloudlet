@@ -69,6 +69,15 @@ func newAgentCommand() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cfg.Preview.Host != "" && !cmd.Flags().Changed("preview-site") {
+				return errors.New("--preview-host requires --preview-dir, --preview-site and --preview-contains")
+			}
+			if cmd.Flags().Changed("preview-site") && cfg.Preview.Site == "" {
+				return errors.New("--preview-site requires a site name")
+			}
+			if _, err := cfg.Preview.Resolve(); err != nil {
+				return err
+			}
 			api, err := connect(cmd)
 			if err != nil {
 				return err
@@ -85,7 +94,14 @@ func newAgentCommand() *cobra.Command {
 	watch.Flags().IntVar(&cfg.Turns, "turns", 3, "maximum Codex turns per claim (1 to 20)")
 	watch.Flags().BoolVar(&cfg.Once, "once", false, "check the queue once and exit after at most one claim")
 	watch.Flags().StringVar(&cfg.Preview.Directory, "preview-dir", "", "publish only index.html from this directory inside the workspace")
-	watch.Flags().StringVar(&cfg.Preview.Site, "preview-site", "", "dedicated preview site to publish at NAME.localhost")
+	watch.Flags().StringVar(&cfg.Preview.Site, "preview-site", "", "dedicated preview site name")
+	watch.Flags().Func("preview-host", "publish at a single `NAME.localhost` (defaults to SITE.localhost)", func(host string) error {
+		if host == "" || cfg.Preview.Host != "" {
+			return errors.New("provide exactly one nonempty --preview-host")
+		}
+		cfg.Preview.Host = host
+		return nil
+	})
 	watch.Flags().StringVar(&cfg.Preview.Contains, "preview-contains", "", "required preview page text")
 	watch.MarkFlagsRequiredTogether("preview-dir", "preview-site", "preview-contains")
 	if err := watch.MarkFlagRequired("workspace"); err != nil {

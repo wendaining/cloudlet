@@ -79,16 +79,24 @@ func TestPreviewBoundary(t *testing.T) {
 }
 
 func TestPreviewConfig(t *testing.T) {
-	if err := (Preview{}).validate(); err != nil {
+	if p, err := (Preview{}).Resolve(); err != nil || p.enabled() {
 		t.Fatal(err)
+	}
+	for input, want := range map[string]string{"": "site.localhost", "Test-1.LOCALHOST.": "test-1.localhost"} {
+		p, err := (Preview{Directory: "dist", Site: "site", Host: input, Contains: "text"}).Resolve()
+		if err != nil || p.Host != want {
+			t.Errorf("preview host %q = %q, %v, want %q", input, p.Host, err, want)
+		}
 	}
 	for _, p := range []Preview{
 		{Directory: "dist"},
+		{Host: "site.localhost"},
+		{Directory: "dist", Site: "site", Host: "review.example.org", Contains: "text"},
 		{Directory: "dist", Site: "www.example.org", Contains: "text"},
 		{Directory: "dist", Site: "site", Contains: ""},
 		{Directory: "dist", Site: "site", Contains: "    "},
 	} {
-		if p.validate() == nil {
+		if _, err := p.Resolve(); err == nil {
 			t.Fatal("允许不完整的预览配置")
 		}
 	}
