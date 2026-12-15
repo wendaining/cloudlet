@@ -31,6 +31,10 @@ README 最多 90 行，AGENTS.md 最多 70 行，CONTRIBUTING.md 最多 110 行�
 
 容器检查在实际 Docker 中构建并运行服务，验证 readyz、CLI、Gateway 转发与未知域名响应。运行时使用普通用户、只读文件系统、资源限制和已移除的 Linux capabilities。
 
+`make container-check` 默认使用 Go 工具链的模块代理设置。需要指定公开镜像或本机代理时，在构建终端设置 `GOPROXY`。地址必须能从 Docker 构建网络访问，不能包含账号、密码、查询参数或片段。BuildKit 只在下载模块和执行 `go mod verify` 时提供该设置。请保留 `go.sum` 中的校验值。使用本机代理时，仅向构建网络提供本项目的公开依赖。
+
+Docker 可用内存较少时，可运行 `GOMAXPROCS=1 GOMEMLIMIT=512MiB make container-check`，降低编译并行度并为每个 Go 进程设置内存软限制。这两项设置仅用于编译，运行镜像使用自己的配置。
+
 ## 容器交付
 
 Release 完成版本与提交验证、完整 CI 后调用 Delivery，将镜像发布到 GHCR。镜像同时使用版本标签与 sha- 加上完整提交标识，构建时写入 version 和 commit。

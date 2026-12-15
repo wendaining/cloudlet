@@ -16,13 +16,15 @@ RUN set -eu; \
 FROM toolchain AS build
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=secret,id=GOPROXY,env=GOPROXY go mod download && go mod verify
 COPY cmd ./cmd
 COPY internal ./internal
 COPY pkg ./pkg
 COPY migrations ./migrations
 ARG VERSION=dev
 ARG COMMIT=unknown
+ARG GOMAXPROCS
+ARG GOMEMLIMIT
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/wendaining/cloudlet/internal/version.Version=${VERSION} -X github.com/wendaining/cloudlet/internal/version.Commit=${COMMIT}" -o /out/cloudlet-server ./cmd/server \
     && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/wendaining/cloudlet/internal/version.Version=${VERSION} -X github.com/wendaining/cloudlet/internal/version.Commit=${COMMIT}" -o /out/cloudlet ./cmd/cloudlet
 

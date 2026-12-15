@@ -97,7 +97,11 @@ run:
 	go run ./cmd/server -config configs/cloudlet.json
 
 container-check:
-	docker build --build-arg HTTP_PROXY --build-arg HTTPS_PROXY --build-arg NO_PROXY --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t cloudlet:check .
+	@case "$${GOPROXY:-}" in *'@'*|*'?'*|*'#'*) printf '%s\n' 'GOPROXY 不能包含认证信息、查询参数或片段' >&2; exit 1;; esac
+	docker build --secret id=GOPROXY,env=GOPROXY \
+		--build-arg HTTP_PROXY --build-arg HTTPS_PROXY --build-arg NO_PROXY \
+		--build-arg GOMAXPROCS --build-arg GOMEMLIMIT \
+		--build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t cloudlet:check .
 	sh scripts/smoke-container.sh cloudlet:check
 
 repo-sync:
