@@ -3556,6 +3556,269 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/tasks/{taskID}/runs:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: taskID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: queueWorkRun
+      description: 将自己的任务交给指定执行端，前置条件满足后才能领取。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QueueWorkRunRequest"
+      responses:
+        "201":
+          description: 将自己的任务交给指定执行端，前置条件满足后才能领取。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkRun"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/runs:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listWorkRuns
+      description: 按时间倒序查看执行历史。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: task_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: before
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 按时间倒序查看执行历史。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkRuns"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/runs/claim:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: claimWorkRun
+      description: 按优先级领取当前账号交给该执行端的任务。没有工作时返回空对象。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClaimWorkRunRequest"
+      responses:
+        "200":
+          description: 按优先级领取当前账号交给该执行端的任务。没有工作时返回空对象。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkClaim"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/runs/{runID}/heartbeat:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: runID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: renewWorkRun
+      description: 在执行权到期前续约。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenewWorkRunRequest"
+      responses:
+        "200":
+          description: 在执行权到期前续约。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkRun"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/runs/{runID}/events:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: runID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: reportWorkRun
+      description: 按唯一事件编号提交进度、决策或结果。完成时须提交验收记录。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportWorkRunRequest"
+      responses:
+        "200":
+          description: 按唯一事件编号提交进度、决策或结果。完成时须提交验收记录。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkTaskEvent"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/runs/{runID}/cancel:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: runID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: cancelWorkRun
+      description: 取消排队或执行中的任务并撤销本次执行权。
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelWorkRunRequest"
+      responses:
+        "200":
+          description: 取消排队或执行中的任务并撤销本次执行权。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkRun"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   parameters:
     BrowserProjectID:
@@ -5466,6 +5729,9 @@ components:
           format: uuid
         actor_email:
           type: string
+        run_id:
+          type: string
+          format: uuid
         kind:
           type: string
         summary:
@@ -5614,6 +5880,7 @@ components:
         - requests
         - activity
         - available_actions
+        - runs
       properties:
         task:
           $ref: '#/components/schemas/WorkTask'
@@ -5637,6 +5904,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WorkTaskAction'
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkRun'
     WorkTaskPage:
       type: object
       required:
@@ -6223,6 +6494,222 @@ components:
           format: uuid
         archived:
           type: boolean
+    WorkRunState:
+      type: string
+      enum:
+        - queued
+        - running
+        - waiting
+        - succeeded
+        - failed
+        - interrupted
+        - cancelled
+      x-enum-varnames:
+        - WorkRunQueued
+        - WorkRunRunning
+        - WorkRunWaiting
+        - WorkRunSucceeded
+        - WorkRunFailed
+        - WorkRunInterrupted
+        - WorkRunCancelled
+    WorkRun:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - project_id
+        - task_id
+        - requested_by
+        - agent
+        - attempt
+        - retries_left
+        - state
+        - summary
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        requested_by:
+          type: string
+          format: uuid
+        agent:
+          type: string
+          pattern: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$
+        attempt:
+          type: integer
+        retries_left:
+          type: integer
+        state:
+          $ref: "#/components/schemas/WorkRunState"
+        summary:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        lease_until:
+          type: string
+          format: date-time
+    WorkRuns:
+      type: object
+      additionalProperties: false
+      required:
+        - runs
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkRun"
+        next_before:
+          type: string
+          format: uuid
+    QueueWorkRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - agent
+        - expected_version
+      properties:
+        agent:
+          type: string
+          pattern: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$
+        expected_version:
+          type: integer
+          minimum: 1
+        retries:
+          type: integer
+          minimum: 0
+          maximum: 5
+          default: 1
+    ClaimWorkRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - agent
+      properties:
+        agent:
+          type: string
+          pattern: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$
+    WorkClaim:
+      type: object
+      additionalProperties: false
+      properties:
+        run:
+          $ref: "#/components/schemas/WorkRun"
+        lease_token:
+          type: string
+          minLength: 1
+          maxLength: 128
+        detail:
+          $ref: "#/components/schemas/WorkTaskDetail"
+    RenewWorkRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - lease_token
+      properties:
+        lease_token:
+          type: string
+          minLength: 32
+          maxLength: 128
+          writeOnly: true
+    WorkRunEventKind:
+      type: string
+      enum:
+        - checkpoint
+        - tool
+        - artifact
+        - decision
+        - complete
+        - fail
+      x-enum-varnames:
+        - RunEventCheckpoint
+        - RunEventTool
+        - RunEventArtifact
+        - RunEventDecision
+        - RunEventComplete
+        - RunEventFail
+    WorkVerification:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - exit_code
+        - sha256
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        exit_code:
+          type: integer
+          x-go-type: '*int'
+        sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    ReportWorkRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - lease_token
+        - replay_key
+        - kind
+        - summary
+      properties:
+        lease_token:
+          type: string
+          minLength: 32
+          maxLength: 128
+          writeOnly: true
+        replay_key:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/WorkRunEventKind"
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 500
+        detail:
+          type: string
+          maxLength: 50000
+        next_step:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        recipient_id:
+          type: string
+          format: uuid
+        options:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        verification:
+          $ref: "#/components/schemas/WorkVerification"
+    CancelWorkRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
   responses:
     StaticSiteVersion:
       description: 不可变静态站点版本

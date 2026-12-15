@@ -624,7 +624,7 @@ func workTaskResponse(task workboard.Task) apigen.WorkTask {
 
 func workTaskEventResponse(event workboard.TaskEvent) apigen.WorkTaskEvent {
 	return apigen.WorkTaskEvent{
-		Id: event.ID, ProjectId: event.ProjectID, TaskId: event.TaskID, ActorId: event.ActorID,
+		Id: event.ID, ProjectId: event.ProjectID, TaskId: event.TaskID, ActorId: event.ActorID, RunId: event.RunID,
 		ActorEmail: event.ActorEmail, Kind: event.Kind, Summary: event.Summary, Detail: event.Detail,
 		FromStatus: workStatusPointer(event.FromStatus), ToStatus: workStatusPointer(event.ToStatus),
 		CreatedAt: event.CreatedAt,
@@ -691,7 +691,7 @@ func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.Wor
 	}
 	return apigen.WorkTaskDetail{
 		Task: workTaskResponse(detail.Task), Checklist: checklist, Dependencies: dependencies,
-		Requests: requests, Activity: activity, AvailableActions: available,
+		Requests: requests, Activity: activity, AvailableActions: available, Runs: runResponses(detail.Runs),
 	}
 }
 

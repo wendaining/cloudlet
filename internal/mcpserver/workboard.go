@@ -77,6 +77,28 @@ type entryRef struct {
 }
 
 func registerWorkboardTools(server *mcp.Server, endpoint string) {
+	boardTool(server, endpoint, "queue_run", "Queue a task you own for a named local executor. Use the current task version.",
+		func(ctx context.Context, api *client.Client, in struct {
+			taskRef
+			apigen.QueueWorkRunRequest
+		}) (apigen.WorkRun, error) {
+			return api.QueueWorkRun(ctx, in.ProjectID, in.TaskID, in.QueueWorkRunRequest)
+		})
+	boardTool(server, endpoint, "list_runs", "Read current and historical attempts. Use get_task for checkpoints and decisions.",
+		func(ctx context.Context, api *client.Client, in struct {
+			projectInput
+			apigen.ListWorkRunsParams
+		}) (apigen.WorkRuns, error) {
+			return api.ListWorkRuns(ctx, in.ProjectID, &in.ListWorkRunsParams)
+		})
+	boardTool(server, endpoint, "cancel_run", "Revoke execution rights and record why the run was stopped.",
+		func(ctx context.Context, api *client.Client, in struct {
+			projectInput
+			RunID string `json:"run_id"`
+			apigen.CancelWorkRunRequest
+		}) (apigen.WorkRun, error) {
+			return api.CancelWorkRun(ctx, in.ProjectID, in.RunID, in.CancelWorkRunRequest)
+		})
 	boardTool(server, endpoint, "list_tasks", "List project tasks. Filter by owner, status, tag or q and page by before.",
 		func(ctx context.Context, api *client.Client, in struct {
 			projectInput
