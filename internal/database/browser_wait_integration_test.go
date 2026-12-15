@@ -5,7 +5,6 @@ package database_test
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"testing"
@@ -21,10 +20,7 @@ func verifyBrowserPageWait(t *testing.T, ctx context.Context, owner, other *apig
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort(gateway.Hostname(), "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener, baseURL := listenBrowserFixture(t, gateway.Hostname())
 	imageReady := make(chan struct{})
 	server := &http.Server{
 		ReadHeaderTimeout: time.Second,
@@ -67,7 +63,7 @@ func verifyBrowserPageWait(t *testing.T, ctx context.Context, owner, other *apig
 	wait(owner, "ready", nil, 250, http.StatusConflict)
 	wait(other, "ready", nil, 250, http.StatusNotFound)
 	navigation, err := owner.NavigateBrowserSessionWithResponse(ctx, project, sessionID, apigen.NavigateBrowserSessionJSONRequestBody{
-		Url: "http://" + listener.Addr().String() + "/",
+		Url: baseURL + "/",
 	})
 	if err != nil || navigation.StatusCode() != http.StatusOK {
 		t.Fatalf("navigate to wait fixture: %v (%v)", navigation, err)

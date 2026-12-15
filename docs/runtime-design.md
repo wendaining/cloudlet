@@ -149,7 +149,7 @@ Container 保存镜像 digest、启动参数、端口、资源要求、数据卷
 | 网络出口 | 由宿主及运行时执行出口策略，内部服务通过获授权的绑定访问 |
 | 资源准入 | 同时预留环境和项目预算，清理确认后释放容量 |
 
-本地开发的 Browser Run 使用发布到宿主回环地址的控制端点和 Docker 默认 bridge。公开应用可在容器能够访问的应用端点上打开。管理 API 和宿主开发依赖绑定回环地址，数据库等管理容器位于独立管理 bridge。Browser Run 不加入管理 bridge。隔离验收只使用专用测试服务，核对公开应用可达，而管理 bridge 和宿主回环测试端点不可达。
+本地开发的 Browser Run 使用发布到宿主回环地址的控制端点和 Docker 默认 bridge。公开应用可在容器能够访问的应用端点上打开。管理 API 和宿主开发依赖绑定回环地址，数据库等管理容器位于独立管理 bridge。Browser Run 不加入管理 bridge。Chromium 禁止解析 `*.docker.internal` 和 `*.lima.internal`，避免宿主别名转发到仅监听回环的服务。地址级访问限制仍由部署环境的网络出口策略负责。隔离验收使用专用测试服务，核对公开应用可达，管理 bridge、回环测试端点和 Docker 宿主别名不可达。
 
 Docker 配额约束整个执行单元。Worker isolate 的 CPU、内存、startup 和 subrequest 限制分别验证执行能力。请求超时与实际终止执行分别记录，运行时按已验证机制结束超限执行。
 
