@@ -44,3 +44,26 @@ func TestReviewPlanConditions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReviewPlanAfterRevocation(t *testing.T) {
+	former, successor := uuid.New(), uuid.New()
+	goal := Goal{Status: GoalStatusActive, Outcome: "核对交付物", ReviewCount: 1}
+	plan := UpdateGoalInput{ReviewPlan: &ReviewPlan{Agent: "reviewer", Minutes: 30}}
+	for _, user := range []uuid.UUID{former, successor} {
+		updates := map[string]any{}
+		if err := planChanges(goal, user, plan, updates); !errors.Is(err, ErrForbidden) || len(updates) != 0 {
+			t.Fatalf("unassigned goal accepted a plan: %v, %v", err, updates)
+		}
+	}
+	if err := planChanges(goal, successor, UpdateGoalInput{OwnerID: &successor}, map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	goal.OwnerID = &successor
+	if err := planChanges(goal, former, plan, map[string]any{}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("former owner resumed previous schedule: %v", err)
+	}
+	updates := map[string]any{}
+	if err := planChanges(goal, successor, plan, updates); err != nil || updates["review_minutes"] != 30 {
+		t.Fatalf("new schedule: %v %v", updates, err)
+	}
+}

@@ -232,9 +232,10 @@ type GoalReview struct {
 func (GoalReview) TableName() string { return "work_goal_reviews" }
 
 type GoalDetail struct {
-	Goal    Goal         `json:"goal"`
-	Tasks   []Task       `json:"tasks"`
-	Reviews []GoalReview `json:"reviews"`
+	ReviewTaskIDs []uuid.UUID  `json:"review_task_ids"`
+	Goal          Goal         `json:"goal"`
+	Tasks         []Task       `json:"tasks"`
+	Reviews       []GoalReview `json:"reviews"`
 }
 
 type KnowledgeEntry struct {

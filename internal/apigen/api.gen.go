@@ -1800,9 +1800,12 @@ type WorkGoalAssessment string
 
 // WorkGoalDetail defines model for WorkGoalDetail.
 type WorkGoalDetail struct {
-	Goal    WorkGoal         `json:"goal"`
-	Reviews []WorkGoalReview `json:"reviews"`
-	Tasks   []WorkTask       `json:"tasks"`
+	Goal WorkGoal `json:"goal"`
+
+	// ReviewTaskIds 按复查轮次排列的任务编号。每一轮与目标的关联都需要保留。
+	ReviewTaskIds []openapi_types.UUID `json:"review_task_ids"`
+	Reviews       []WorkGoalReview     `json:"reviews"`
+	Tasks         []WorkTask           `json:"tasks"`
 }
 
 // WorkGoalReview defines model for WorkGoalReview.

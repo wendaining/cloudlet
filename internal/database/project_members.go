@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 )
@@ -10,23 +11,55 @@ import (
 var ErrProjectOwner = errors.New("不能移除项目所有者")
 
 func (s *Store) RemoveProjectMember(ctx context.Context, projectID, userID string) error {
-	result := s.DB.WithContext(ctx).Where("project_id = ? AND user_id = ? AND role <> ?", projectID, userID, "owner").Delete(&ProjectMember{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 1 {
-		return nil
-	}
-	var member ProjectMember
-	err := s.DB.WithContext(ctx).Where("project_id = ? AND user_id = ?", projectID, userID).First(&member).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Where("project_id = ? AND user_id = ? AND role <> ?", projectID, userID, "owner").Delete(&ProjectMember{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 1 {
+			return disableMemberReviews(tx, projectID, userID)
+		}
+		var member ProjectMember
+		err := tx.Where("project_id = ? AND user_id = ?", projectID, userID).First(&member).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return gorm.ErrRecordNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if member.Role == "owner" {
+			return ErrProjectOwner
+		}
 		return gorm.ErrRecordNotFound
+	})
+}
+
+// Changing access and revoking scheduled work must commit together. A later
+// admission of the same account cannot restore its prior queue or lease.
+func disableMemberReviews(tx *gorm.DB, projectID, userID string) error {
+	if err := tx.Exec(`UPDATE work_goals SET review_agent='',review_minutes=0,review_next_at=NULL,
+		owner_id=NULL, version=version+1, updated_at=clock_timestamp()
+		WHERE project_id=? AND owner_id=? AND review_next_at IS NOT NULL`, projectID, userID).Error; err != nil {
+		return fmt.Errorf("停用项目 %s 的成员复查计划: %w", projectID, err)
 	}
+	const reason = "原负责人已失去项目写入权限，复查任务等待重新分派"
+	err := tx.Exec(`WITH cancelled AS (
+		UPDATE work_runs r SET state='cancelled',lease_until=NULL,finished_at=clock_timestamp(),summary=?
+		FROM work_goal_cycles c
+		WHERE r.task_id=c.task_id AND c.project_id=r.project_id AND r.project_id=? AND r.requested_by=?
+		  AND r.state IN ('queued','running')
+		RETURNING r.project_id,r.task_id,r.id,r.finished_at
+	), released AS (
+		UPDATE work_tasks t SET owner_id=NULL,version=version+1,updated_at=c.finished_at,
+		 status=CASE WHEN t.status='in_progress' THEN 'ready' ELSE t.status END
+		FROM cancelled c WHERE t.project_id=c.project_id AND t.id=c.task_id AND t.owner_id=?
+		RETURNING t.id,t.status
+	)
+	INSERT INTO work_task_events(project_id,task_id,run_id,kind,summary,detail,to_status,created_at)
+	SELECT c.project_id,c.task_id,c.id,'run_cancelled',?,'',r.status,c.finished_at
+	FROM cancelled c LEFT JOIN released r ON r.id=c.task_id`, reason, projectID, userID, userID, reason).Error
 	if err != nil {
-		return err
+		return fmt.Errorf("取消项目 %s 的未完成复查执行: %w", projectID, err)
 	}
-	if member.Role == "owner" {
-		return ErrProjectOwner
-	}
-	return gorm.ErrRecordNotFound
+	return nil
 }

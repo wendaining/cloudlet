@@ -751,7 +751,7 @@ func workGoalDetailResponse(detail workboard.GoalDetail) apigen.WorkGoalDetail {
 	for _, review := range detail.Reviews {
 		reviews = append(reviews, workGoalReviewResponse(review))
 	}
-	return apigen.WorkGoalDetail{Goal: workGoalResponse(detail.Goal), Tasks: tasks, Reviews: reviews}
+	return apigen.WorkGoalDetail{Goal: workGoalResponse(detail.Goal), Tasks: tasks, Reviews: reviews, ReviewTaskIds: detail.ReviewTaskIDs}
 }
 
 func workKnowledgeEntryResponse(entry workboard.KnowledgeEntry) apigen.WorkKnowledgeEntry {
