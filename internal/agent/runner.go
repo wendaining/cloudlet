@@ -204,6 +204,10 @@ func prompt(d apigen.WorkTaskDetail, feedback string) ([]byte, error) {
 func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWorkRunRequest, error) {
 	var empty apigen.ReportWorkRunRequest
 	detail := *c.Detail
+	previous, err := r.preparePreview(ctx, c)
+	if err != nil {
+		return empty, err
+	}
 	feedback := ""
 	for turn := 1; turn <= r.cfg.Turns; turn++ {
 		if turn > 1 {
@@ -260,7 +264,11 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 				return empty, err
 			}
 			if *proof.ExitCode == 0 {
-				if detail.Check != nil {
+				if r.cfg.Preview.enabled() {
+					if err := r.publishPreview(ctx, c, previous); err != nil {
+						return empty, err
+					}
+				} else if detail.Check != nil {
 					current, err := r.api.GetWorkTask(ctx, r.cfg.ProjectID, c.Run.TaskId.String())
 					if err != nil {
 						return empty, err
