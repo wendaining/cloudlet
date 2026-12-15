@@ -13,16 +13,8 @@ import (
 	"github.com/wendaining/cloudlet/pkg/client"
 )
 
-// This test requires an authenticated Codex CLI and uses real model calls.
-func TestCodexExecution(t *testing.T) {
-	b := newBoardTest(t)
-	api, err := client.New(b.server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := api.Login(t.Context(), "owner@board.local", "workboard-integration-password"); err != nil {
-		t.Fatal(err)
-	}
+func revisionCheckout(t *testing.T) (string, string, []byte) {
+	t.Helper()
 	dir := t.TempDir()
 	git := func(args ...string) []byte {
 		t.Helper()
@@ -45,6 +37,20 @@ func TestCodexExecution(t *testing.T) {
 	if err := os.WriteFile(expected, revision, 0600); err != nil {
 		t.Fatal(err)
 	}
+	return dir, expected, revision
+}
+
+// This test requires an authenticated Codex CLI and uses real model calls.
+func TestCodexExecution(t *testing.T) {
+	b := newBoardTest(t)
+	api, err := client.New(b.server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.Login(t.Context(), "owner@board.local", "workboard-integration-password"); err != nil {
+		t.Fatal(err)
+	}
+	dir, expected, revision := revisionCheckout(t)
 	task, err := api.CreateWorkTask(t.Context(), b.project.String(), apigen.CreateWorkTaskRequest{
 		Title:       "在项目根目录保存当前 Git 提交编号",
 		Description: new("先用 decision 向负责人询问文件名，选项为 VERSION 和 REVISION。没有答复时禁止写入文件。已有答复时，按该文件名写入 git rev-parse HEAD 的完整输出，保留换行。核实文件后返回 done。不要提交更改。"),
@@ -68,8 +74,8 @@ func TestCodexExecution(t *testing.T) {
 	if len(d.Requests) != 1 || d.Task.Status != "human_review" {
 		t.Fatal("需要先发起决策")
 	}
-	if len(git("status", "--porcelain")) != 0 {
-		t.Fatal("决策前修改了工作区")
+	if status, err := exec.CommandContext(t.Context(), "git", "-C", dir, "status", "--porcelain").Output(); err != nil || len(status) != 0 {
+		t.Fatal("决策前工作区检查失败", err, string(status))
 	}
 	if _, err := api.AnswerWorkRequest(t.Context(), b.project.String(), d.Requests[0].Id.String(), apigen.AnswerWorkRequestRequest{Answer: "VERSION"}); err != nil {
 		t.Fatal(err)

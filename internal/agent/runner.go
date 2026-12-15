@@ -199,17 +199,25 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 	}
 	type decision struct{ Question, Context, Status, Answer string }
 	type note struct{ Kind, Summary, Detail string }
+	type reference struct {
+		Title, Body string
+		Version     int
+	}
 	input := struct {
 		Title, Description, NextStep string
 		Steps                        []step
 		Decisions                    []decision
 		Activity                     []note
-		LastCheckpoint               *note  `json:"last_checkpoint,omitempty"`
-		LastCheck                    string `json:"local_verification,omitempty"`
+		Knowledge                    []reference `json:"knowledge,omitempty"`
+		LastCheckpoint               *note       `json:"last_checkpoint,omitempty"`
+		LastCheck                    string      `json:"local_verification,omitempty"`
 	}{Title: d.Task.Title, Description: d.Task.Description, NextStep: d.Task.NextStep, LastCheck: feedback}
 	if trial {
 		input.Title = "修订单页文件"
 	} else {
+		for _, ref := range d.Knowledge {
+			input.Knowledge = append(input.Knowledge, reference{Title: ref.Title, Body: ref.Body, Version: ref.EntryVersion})
+		}
 		for _, c := range d.Checklist {
 			input.Steps = append(input.Steps, step{Title: c.Title, Done: c.CompletedAt != nil})
 		}
