@@ -14,9 +14,9 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { type Detail } from './api';
-import { date, runText, taskContext } from './labels';
+import { agentLabel, date, runText, taskContext } from './labels';
 import { useWorkspace, useChange, useTasks } from './hooks';
 import {
   Decision,
@@ -31,6 +31,7 @@ import { ActivityStream, Trace } from './Trace';
 import { Actions } from './Actions';
 import { Evidence, EvidenceBar } from './Evidence';
 import { Resources } from './Resources';
+import { Evaluations } from './Evaluations';
 import s from './panel.module.css';
 
 function Checklist({ detail }: { detail: Detail }) {
@@ -194,7 +195,12 @@ function Panel({
 }) {
   const { members, session, isOwner } = useWorkspace();
   const { task, requests, activity, check, runs } = detail;
-  const [tab, setTab] = useState('activity');
+  const { hash } = useLocation();
+  const [tab, setTab] = useState(
+    !detail.evaluation_source_id && hash.startsWith('#evaluation')
+      ? 'evidence'
+      : 'activity',
+  );
   const [selected, select] = useState<string>();
   const recent = runs[0];
   const owner = members.find((m) => m.user_id === task.owner_id);
@@ -221,6 +227,13 @@ function Panel({
         <span className={s.number}>#{task.number}</span>
         <Status status={task.status} />
         <div className={s.actions}>
+          {detail.evaluation_source_id && (
+            <Link
+              to={`/projects/${task.project_id}/tasks/${detail.evaluation_source_id}#evaluation-${task.id}`}
+            >
+              查看来源评测
+            </Link>
+          )}
           <Actions detail={detail} />
         </div>
       </div>
@@ -257,7 +270,7 @@ function Panel({
           <div className={s.current} data-state={recent.state}>
             <CircleDot size={15} />
             <b>
-              {recent.agent} · {runText[recent.state]}
+              {agentLabel(recent.agent)} · {runText[recent.state]}
             </b>
             <span>{recent.summary}</span>
           </div>
@@ -332,14 +345,26 @@ function Panel({
           {
             key: 'evidence',
             label: '验收',
-            children: <Evidence task={task} check={check} />,
+            children: (
+              <>
+                <Evidence task={task} check={check} />
+                <Evaluations detail={detail} />
+              </>
+            ),
           },
           {
             key: 'resources',
             label: '资源',
-            children: <Resources task={task} />,
+            children: (
+              <Resources task={task} readOnly={!!detail.evaluation_source_id} />
+            ),
           },
-        ]}
+        ].filter(
+          ({ key }) =>
+            !detail.evaluation_source_id ||
+            key === 'activity' ||
+            key === 'resources',
+        )}
       />
     </article>
   );

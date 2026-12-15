@@ -40,6 +40,7 @@ export function useTasks(
   filter: {
     q?: string;
     mine?: boolean;
+    trial?: boolean;
     status?: Schema['WorkTaskStatus'];
   } = {},
 ) {

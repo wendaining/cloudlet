@@ -57,6 +57,7 @@ export function Actions({ detail }: { detail: Detail }) {
   if (!canWrite) return null;
   const mine = !task.owner_id || task.owner_id === session.user.id;
   const queue =
+    !detail.evaluation_source_id &&
     mine &&
     !run &&
     (task.status === 'ready' ||
@@ -79,9 +80,13 @@ export function Actions({ detail }: { detail: Detail }) {
               ? 'start'
               : undefined;
   const items: { key: Action; label: string; icon?: React.ReactNode }[] = [];
-  if (!run)
+  if (!run && !detail.evaluation_source_id)
     items.push({ key: 'edit', label: '编辑任务', icon: <Pencil size={14} /> });
-  if (!run && !['done', 'closed'].includes(task.status))
+  if (
+    !run &&
+    !detail.evaluation_source_id &&
+    !['done', 'closed'].includes(task.status)
+  )
     items.push({
       key: 'ask',
       label: '发起请求',

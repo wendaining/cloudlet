@@ -32,6 +32,19 @@ export const inbox = () => data(client.GET('/api/v1/inbox'));
 
 export function boardAPI(projectID: string) {
   return {
+    evaluations: (taskID: string) =>
+      data(
+        client.GET('/api/v1/projects/{projectID}/tasks/{taskID}/evaluations', {
+          params: { path: { projectID, taskID } },
+        }),
+      ),
+    evaluate: (taskID: string, body: Schema['CreateWorkEvaluationRequest']) =>
+      data(
+        client.POST('/api/v1/projects/{projectID}/tasks/{taskID}/evaluations', {
+          params: { path: { projectID, taskID } },
+          body,
+        }),
+      ),
     resources: (taskID: string) =>
       data(
         client.GET('/api/v1/projects/{projectID}/task-resources', {

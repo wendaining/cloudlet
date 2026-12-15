@@ -105,7 +105,8 @@
   color: var(--red);
   background: #fff2f3;
 }
-.current span {
+.current span,
+.current b {
   overflow-wrap: anywhere;
 }
 .requests {

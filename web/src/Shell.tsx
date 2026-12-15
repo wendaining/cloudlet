@@ -330,7 +330,7 @@ function Environment() {
 }
 
 function Connect({ projectID, email }: { projectID: string; email: string }) {
-  const line = `cloudlet agent watch --endpoint ${location.origin} --project ${projectID} --email '${email.replaceAll("'", "'\\\\''")}' --workspace "$PWD" -- go test ./...`;
+  const line = `cloudlet agent watch --endpoint ${location.origin} --project ${projectID} --email '${email.replaceAll("'", "'\\''")}' --workspace "$PWD" -- go test ./...`;
   return (
     <div className={styles.connect}>
       <p>

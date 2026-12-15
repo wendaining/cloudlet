@@ -40,7 +40,8 @@ export default function Board() {
   const navigate = useNavigate();
   const root = '/projects/' + project.id;
   const board = params.get('view') === 'board';
-  const mine = params.get('mine') === 'true';
+  const trial = params.get('trial') === 'true';
+  const mine = !trial && params.get('mine') === 'true';
   const search = params.get('q') ?? '';
   const status = options(statusText).find(
     (o) => o.value === params.get('status'),
@@ -48,6 +49,7 @@ export default function Board() {
   const list = useTasks({
     q: search || undefined,
     mine: mine || undefined,
+    trial,
     status,
   });
   const checks = useQuery({
@@ -57,6 +59,10 @@ export default function Board() {
   });
   const update = (key: string, value?: string) => {
     const next = new URLSearchParams(params);
+    if (key === 'mine' || key === 'trial') {
+      next.delete('mine');
+      next.delete('trial');
+    }
     if (value) next.set(key, value);
     else next.delete(key);
     if (taskID)
@@ -141,7 +147,7 @@ export default function Board() {
     );
   }
   const empty = !tasks.length && !list.error && !list.isPending;
-  const filters = !!(status || mine || search);
+  const filters = !!(status || mine || search || trial);
   return (
     <main
       className={s.board}
@@ -190,14 +196,23 @@ export default function Board() {
               />
             </div>
             <div className={s.toggle}>
-              <button aria-pressed={!mine} onClick={() => update('mine')}>
-                全部任务
+              <button
+                aria-pressed={!mine && !trial}
+                onClick={() => update('mine')}
+              >
+                项目任务
               </button>
               <button
                 aria-pressed={mine}
                 onClick={() => update('mine', 'true')}
               >
                 我负责的
+              </button>
+              <button
+                aria-pressed={trial}
+                onClick={() => update('trial', 'true')}
+              >
+                对照评测
               </button>
               <span>
                 {tasks.length}

@@ -138,3 +138,21 @@ cloudlet tasks resources manage "$RESOURCE" borrow --task "$BORROWER" \
 ```
 
 管理 API 在项目路径下提供 GET task-resources、POST tasks/{taskID}/resources 和 POST task-resources/{resourceID}/actions。操作包括 borrow、return、transfer、retain、inspect 和 release。MCP 提供 list_task_resources、attach_task_resource 和 manage_task_resource。
+
+## 从纠正记录建立对照评测
+
+例如，接手人指出构建报告只写了版本号，缺少复查命令。项目所有者可以用同一份报告比较两条提示词。先打开有实际执行记录的来源任务，在活动中保存纠正内容，或使用已答复的请求。在资源页签确认对应的站点版本已登记。归档只包含一个 UTF-8 编码的 index.html，首页最大 2 MiB。
+
+在验收页签选择新建评测，确认起始文件、纠正记录、共同要求和交付文件中必须包含的文本。提交后，执行端按[对照评测命令](agent-runner.md#运行对照评测)处理两项独立任务。
+
+| 内容 | 原始组 | 纠正组 |
+| --- | --- | --- |
+| 共同要求 | 为构建档案补充复验方法 | 为构建档案补充复验方法 |
+| 额外要求 | 无 | 给出 git rev-parse HEAD 命令，说明如何核对完整编号 |
+| 验收条件 | 文件包含 git rev-parse HEAD | 文件包含 git rev-parse HEAD |
+
+预期文本只交给验收程序。选中的纠正本身可能包含预期文本。两组禁止追加检查项、人工答复和其他提示。执行结束后，管理服务核对文件归属、起始摘要、实际输出摘要与指定文本。校验针对文件中的连续字节，区分大小写。可见性、样式和语义需要另行验证。
+
+验收页签保留两组的执行轨迹、纠正来源、原件和输出下载。已评测文件会保留，避免历史结果失去依据。反复执行会增加归档占用。重跑创建新任务，不覆盖历史结果。预期文本缺失判为未通过，无法获得输出时没有得分。
+
+管理 API 在项目路径下提供 POST 和 GET tasks/{taskID}/evaluations，以及 GET evaluations/{evaluationID}。对应 MCP 工具为 create_evaluation 和 get_evaluation。任务板单列对照评测。GET tasks 的 trial 参数为 true 时只列出评测任务，为 false 时只列出普通任务，省略则包含两者。CLI 通过 `cloudlet tasks list --trial --project "$PROJECT"` 查询评测任务。
