@@ -28,6 +28,7 @@ import {
   Tags,
 } from './Shared';
 import { ActivityStream, Trace } from './Trace';
+import { useTimeline } from './history';
 import { Actions } from './Actions';
 import { WatchButton } from './ActivityFeed';
 import { Evidence, EvidenceBar } from './Evidence';
@@ -195,7 +196,8 @@ function Panel({
   fullscreen: boolean;
 }) {
   const { members, session, isOwner } = useWorkspace();
-  const { task, requests, activity, check, runs } = detail;
+  const { task, requests, check, runs } = detail;
+  const timeline = useTimeline(detail);
   const { hash } = useLocation();
   const [tab, setTab] = useState(
     !detail.evaluation_source_id && hash.startsWith('#evaluation')
@@ -215,6 +217,7 @@ function Panel({
   const action = (id?: string) => {
     select(id);
     setTab('activity');
+    if (id) timeline.showRun(id);
   };
   return (
     <article className={s.panel} aria-label="任务详情">
@@ -292,8 +295,8 @@ function Panel({
         </div>
       )}
       <Trace
-        runs={runs}
-        events={activity}
+        history={timeline.runs}
+        events={timeline.activity.items}
         selected={selected}
         select={action}
       />
@@ -314,6 +317,7 @@ function Panel({
             children: (
               <ActivityStream
                 detail={detail}
+                timeline={timeline}
                 selected={selected}
                 clear={() => select(undefined)}
               />

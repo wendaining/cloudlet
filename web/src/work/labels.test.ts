@@ -37,6 +37,9 @@ it('按实际时间排序，执行段和等待段共同覆盖整段时间', () =
   expect(trace([first, { state: 'queued', attempt: 2 }], t + 60000)?.idle).toBe(
     45000,
   );
+  expect(timeSpan(0)).toBe('0 秒');
+  expect(timeSpan(327)).toBe('不足 1 秒');
+  expect(timeSpan(1000)).toBe('1 秒');
   expect(timeSpan(3599000)).toBe('59 分 59 秒');
   expect(timeSpan(3600000)).toBe('1 小时');
 });

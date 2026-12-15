@@ -81,6 +81,7 @@ export const date = (iso: string) =>
     hour12: false,
   });
 export function timeSpan(ms: number) {
+  if (ms > 0 && ms < 1000) return '不足 1 秒';
   const s = Math.max(0, Math.round(ms / 1000));
   if (s < 60) return s + ' 秒';
   if (s < 3600)
