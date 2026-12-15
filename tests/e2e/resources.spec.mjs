@@ -132,7 +132,10 @@ test("两个 Worker 的独立版本、实际响应和历史详情", async ({
         exact: true,
       });
       await resource.getByRole("button", { expanded: false }).click();
-      await expect(resource.getByText(item.id, { exact: true })).toBeVisible();
+      const activity = resource.locator("dl").filter({
+        has: page.getByText("活动版本", { exact: true }),
+      });
+      await expect(activity.getByText(item.id, { exact: true })).toBeVisible();
       const history = resource.getByRole("region", { name: "部署历史" });
       await history.getByText("当前版本", { exact: true }).click();
       await expect(
