@@ -48,4 +48,5 @@
 | [第 3 课课堂讲解提纲](course/lesson-03-presentation.md) | 8 分钟讲解安排和评审问题 |
 | [第 4 课分析模型包](course/lesson-04-analysis-models.md) | 类图、状态图、顺序图与互查要点 |
 | [第 4 课需求追溯矩阵 v1](course/lesson-04-traceability.md) | 需求 ID、用例、用户故事、模型元素和调研依据 |
+| [第 5 课课后作业](course/lesson-05-reflections/README.md) | 各成员对需求分析、建模与 AI 使用的个人总结 |
 | [SRS v1.0 发布说明](course/srs-v1.0-release.md) | 课程基线内容、变更记录、标签与发布步骤 |
