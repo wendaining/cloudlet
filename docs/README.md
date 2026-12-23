@@ -15,6 +15,7 @@
 | [平台资源与部署设计](platform-design.md) | 资源身份、项目权限、不可变部署与恢复规则 |
 | [执行环境设计](runtime-design.md) | Workers、Durable Objects、Containers 与 Browser Run |
 | [技术栈](technology-stack.md) | 后端、前端、数据库、接口与测试工具 |
+| [架构决策记录](adr/README.md) | 架构选型、理由与备选方案 |
 
 ## 开发与交付
 
@@ -49,4 +50,5 @@
 | [第 4 课分析模型包](course/lesson-04-analysis-models.md) | 类图、状态图、顺序图与互查要点 |
 | [第 4 课需求追溯矩阵 v1](course/lesson-04-traceability.md) | 需求 ID、用例、用户故事、模型元素和调研依据 |
 | [第 5 课课后作业](course/lesson-05-reflections/README.md) | 各成员对需求分析、建模与 AI 使用的个人总结 |
+| [第 6 课概要设计规约](course/lesson-06-design.md) | 系统架构、数据库 ER 图、API 契约、并发冲突与评审签字 |
 | [SRS v1.0 发布说明](course/srs-v1.0-release.md) | 课程基线内容、变更记录、标签与发布步骤 |
