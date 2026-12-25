@@ -50,3 +50,4 @@
 | [第 4 课需求追溯矩阵 v1](course/lesson-04-traceability.md) | 需求 ID、用例、用户故事、模型元素和调研依据 |
 | [第 5 课课后作业](course/lesson-05-reflections/README.md) | 各成员对需求分析、建模与 AI 使用的个人总结 |
 | [SRS v1.0 发布说明](course/srs-v1.0-release.md) | 课程基线内容、变更记录、标签与发布步骤 |
+| [第 7 课详细设计与迭代计划](course/lesson-07-design.md) | Worker 发布主线模块的职责、输入输出与算法思路，两个可演示里程碑，部署图与测试计划 |
