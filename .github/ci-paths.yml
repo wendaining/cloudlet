@@ -244,6 +244,7 @@ unclassified:
   - '!docs/**'
   - '!models/**'
   - '!**/*.md'
+  - '!平时作业/**'
   - '!LICENSE*'
   - '!NOTICE*'
   - '!cmd/**'
