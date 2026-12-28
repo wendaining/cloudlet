@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "@fontsource-variable/manrope": "5.3.2",
-    "@tanstack/react-query": "5.108.2",
+    "@tanstack/react-query": "5.108.9",
     "antd": "6.7.1",
     "lucide-react": "1.70.0",
     "openapi-fetch": "0.17.0",
