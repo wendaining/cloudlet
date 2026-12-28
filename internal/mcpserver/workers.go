@@ -85,7 +85,10 @@ func registerWorkerTools(server *mcp.Server, endpoint string) {
 			Hostname: deployment.Hostname, State: deployment.State, Outcome: deployment.OperationOutcome,
 		}
 		if err != nil {
-			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, result, nil
+			return &mcp.CallToolResult{
+				IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}},
+				StructuredContent: result,
+			}, result, nil
 		}
 		return nil, result, nil
 	})
