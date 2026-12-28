@@ -1,4 +1,4 @@
-FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS toolchain
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS toolchain
 
 # Use Debian's Git and its HTTP transport without shipping a shell, compiler
 # or package manager. Resolve the runtime libraries for the target architecture.
