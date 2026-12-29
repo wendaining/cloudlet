@@ -53,6 +53,12 @@ type Claim struct {
 	Detail TaskDetail
 }
 
+type ClaimInput struct {
+	Agent     string
+	PlanID    *uuid.UUID
+	PlansOnly bool
+}
+
 type QueueInput struct {
 	Agent           string
 	ExpectedVersion int
@@ -201,15 +207,19 @@ func runActivity(tx *gorm.DB, r Run, actor *uuid.UUID, kind, summary, detail str
 }
 
 func (s *Store) Claim(ctx context.Context, projectID, actorID uuid.UUID, agent string) (Claim, error) {
-	return s.ClaimInPlan(ctx, projectID, actorID, agent, nil)
+	return s.ClaimNext(ctx, projectID, actorID, ClaimInput{Agent: agent})
 }
 
-func (s *Store) ClaimInPlan(ctx context.Context, projectID, actorID uuid.UUID, agent string, planID *uuid.UUID) (Claim, error) {
+func (s *Store) ClaimNext(ctx context.Context, projectID, actorID uuid.UUID, input ClaimInput) (Claim, error) {
+	agent, planID := input.Agent, input.PlanID
 	if !agentName.MatchString(agent) {
 		return Claim{}, invalid("执行端名称无效")
 	}
 	if planID != nil && *planID == uuid.Nil {
 		return Claim{}, invalid("任务组编号无效")
+	}
+	if input.PlansOnly && planID != nil {
+		return Claim{}, invalid("请选择所有任务组或指定一个任务组")
 	}
 	var result Claim
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
@@ -231,7 +241,7 @@ func (s *Store) ClaimInPlan(ctx context.Context, projectID, actorID uuid.UUID, a
         ) occupied ON occupied.plan_id=p.id
         WHERE q.project_id=? AND q.requested_by=? AND q.state='queued'
           AND (?::uuid IS NULL OR n.plan_id=?)
-          AND ((n.task_id IS NULL AND q.agent=?) OR (
+          AND ((NOT ? AND n.task_id IS NULL AND q.agent=?) OR (
               p.state='running' AND p.created_by=q.requested_by
               AND (n.agent=? OR (n.agent='' AND p.agents @> jsonb_build_array(?::text)))
               AND COALESCE(occupied.running,0) < p.max_parallel
@@ -245,7 +255,7 @@ func (s *Store) ClaimInPlan(ctx context.Context, projectID, actorID uuid.UUID, a
       AND NOT EXISTS (SELECT 1 FROM work_requests q WHERE q.task_id=t.id AND q.blocking AND q.status='open')
     ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
              t.due_at NULLS LAST,r.created_at,r.id
-    LIMIT 1 FOR UPDATE OF t,r SKIP LOCKED`, projectID, actorID, projectID, actorID, planID, planID, agent, agent, agent).Scan(&run).Error
+    LIMIT 1 FOR UPDATE OF t,r SKIP LOCKED`, projectID, actorID, projectID, actorID, planID, planID, input.PlansOnly, agent, agent, agent).Scan(&run).Error
 		if err != nil {
 			return fmt.Errorf("领取项目 %s 任务: %w", projectID, err)
 		}

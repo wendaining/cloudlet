@@ -767,6 +767,9 @@ type ClaimWorkRunRequest struct {
 
 	// PlanId 仅领取指定任务组中的工作。
 	PlanId *openapi_types.UUID `json:"plan_id,omitempty"`
+
+	// PlansOnly 仅从当前账号分派的任务组领取，适用于先启动的常驻执行端。与 plan_id 互斥。
+	PlansOnly *bool `json:"plans_only,omitempty"`
 }
 
 // ClickBrowserPageRequest defines model for ClickBrowserPageRequest.

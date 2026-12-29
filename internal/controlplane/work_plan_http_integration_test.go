@@ -16,6 +16,57 @@ import (
 	"github.com/wendaining/cloudlet/internal/apigen"
 )
 
+func TestWorkPlanProjectQueue(t *testing.T) {
+	b := newBoardTest(t)
+	ordinary := b.create(t, "单独分派的任务")
+	b.queue(t, ordinary, 0)
+	requestJSON(t, b.owner, "POST", b.base+"/runs/claim", map[string]any{
+		"agent": "lab", "plans_only": true, "plan_id": uuid.New(),
+	}, 400, nil)
+	claim := func() apigen.WorkClaim {
+		t.Helper()
+		var c apigen.WorkClaim
+		requestJSON(t, b.owner, "POST", b.base+"/runs/claim", map[string]any{"agent": "lab", "plans_only": true}, 200, &c)
+		return c
+	}
+	if claim().Run != nil {
+		t.Fatal("首次轮询领取了组外任务")
+	}
+	eligible := map[uuid.UUID]bool{}
+	for _, group := range []struct {
+		title  string
+		agent  string
+		paused bool
+	}{
+		{"发布报告", "lab", false},
+		{"复核文档", "lab", false},
+		{"暂缓发布", "lab", true},
+		{"其他执行端", "other", false},
+	} {
+		var plan apigen.WorkPlanDetail
+		requestJSON(t, b.owner, "POST", b.base+"/plans", map[string]any{
+			"request_id": uuid.New(), "title": group.title, "agents": []string{group.agent}, "paused": group.paused, "max_parallel": 1,
+			"tasks": []map[string]string{{"key": "first", "title": "检查输入"}, {"key": "second", "title": "检查输出"}},
+		}, 201, &plan)
+		if !group.paused && group.agent == "lab" {
+			eligible[plan.Plan.Id] = true
+		}
+	}
+	for range 2 {
+		c := claim()
+		if c.Run == nil || c.Detail == nil || c.Detail.Plan == nil || !eligible[c.Detail.Plan.Id] {
+			t.Fatalf("领取了不符合条件的任务组: %v", c.Run)
+		}
+		delete(eligible, c.Detail.Plan.Id)
+	}
+	if claim().Run != nil {
+		t.Fatal("超过任务组并发上限或领取了其他队列的任务")
+	}
+	if single := b.claim(t, true); single.Run.TaskId != ordinary.Id {
+		t.Fatal("原有执行端无法领取普通任务")
+	}
+}
+
 func (b *boardTest) claimPlan(t *testing.T, planID uuid.UUID, agent string, want bool) apigen.WorkClaim {
 	t.Helper()
 	var c apigen.WorkClaim

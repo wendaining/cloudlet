@@ -146,7 +146,7 @@ func TestWorkPlanAdmission(t *testing.T) {
 	}
 	ordinary := b.create(t, "独立的普通任务")
 	b.queue(t, ordinary, 0)
-	if c, err := board.ClaimInPlan(ctx, b.project, b.ownerID, "lab", &plan.ID); err != nil || c.Run.ID != uuid.Nil {
+	if c, err := board.ClaimNext(ctx, b.project, b.ownerID, workboard.ClaimInput{Agent: "lab", PlanID: &plan.ID}); err != nil || c.Run.ID != uuid.Nil {
 		t.Fatalf("限定任务组的领取取得组外任务: %v", err)
 	}
 	if c := claim("lab"); c.Run.TaskID != ordinary.Id || c.Detail.Plan != nil {

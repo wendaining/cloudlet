@@ -8052,6 +8052,9 @@ components:
       required:
         - agent
       properties:
+        plans_only:
+          type: boolean
+          description: 仅从当前账号分派的任务组领取，适用于先启动的常驻执行端。与 plan_id 互斥。
         plan_id:
           type: string
           format: uuid

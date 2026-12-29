@@ -3606,6 +3606,8 @@ export interface components {
             retries: number;
         };
         ClaimWorkRunRequest: {
+            /** @description 仅从当前账号分派的任务组领取，适用于先启动的常驻执行端。与 plan_id 互斥。 */
+            plans_only?: boolean;
             /**
              * Format: uuid
              * @description 仅领取指定任务组中的工作。

@@ -183,7 +183,7 @@ cloudlet tasks answer "$REQUEST" --project "$PROJECT" --verdict revise --answer 
 | --- | --- |
 | POST tasks/{taskID}/runs | 按任务版本分派执行，指定 agent 和可选的 retries |
 | GET runs | 按 task_id、requested_by 和 active_only 筛选，使用 next_before 分页 |
-| POST runs/claim | 领取一个任务和执行凭据，无可用任务时返回空对象 |
+| POST runs/claim | 按 agent 领取一项任务。可指定 plan_id 限定任务组，或设置 plans_only 为 true 只领取组内任务。队列为空时返回空对象 |
 | POST runs/{runID}/heartbeat | 续约并读取到期时间 |
 | POST runs/{runID}/events | 提交检查点、工具活动、产物、决策、成功或失败 |
 | POST runs/{runID}/cancel | 分派人或项目所有者取消执行 |
