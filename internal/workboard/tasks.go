@@ -234,6 +234,10 @@ func (s *Store) GetTask(ctx context.Context, projectID, taskID uuid.UUID) (TaskD
 		return TaskDetail{}, err
 	}
 	if detail.EvaluationSourceID == nil {
+		detail.Plan, err = taskPlan(s.db.WithContext(ctx), taskID)
+		if err != nil {
+			return TaskDetail{}, err
+		}
 		detail.Knowledge, err = taskKnowledge(s.db.WithContext(ctx), projectID, taskID)
 		if err != nil {
 			return TaskDetail{}, err

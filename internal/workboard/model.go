@@ -177,6 +177,7 @@ type TaskRequest struct {
 func (TaskRequest) TableName() string { return "work_requests" }
 
 type TaskDetail struct {
+	Plan               *TaskPlan            `json:"plan,omitempty"`
 	Knowledge          []KnowledgeReference `json:"knowledge"`
 	LastCheckpoint     *TaskEvent           `json:"last_checkpoint,omitempty"`
 	EvaluationSourceID *uuid.UUID           `json:"evaluation_source_id,omitempty"`

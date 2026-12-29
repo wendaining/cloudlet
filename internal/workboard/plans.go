@@ -54,14 +54,9 @@ func (PlanTask) TableName() string { return "work_plan_tasks" }
 // An explicit re-dispatch after a failure or cancellation picks the new
 // executor. Automatic recoveries retain the task's original eligibility.
 func assignPlanTask(tx *gorm.DB, task Task, actor uuid.UUID, agent string) error {
-	var plan Plan
-	err := tx.Table("work_plans AS p").Select("p.*").
-		Joins("JOIN work_plan_tasks n ON n.plan_id=p.id").Where("n.task_id=?", task.ID).Take(&plan).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("读取任务 %s 的执行端: %w", task.ID, err)
+	plan, err := taskPlan(tx, task.ID)
+	if err != nil || plan == nil {
+		return err
 	}
 	if plan.CreatedBy != actor {
 		return forbidden("只有任务组分派人可以重新分派任务")

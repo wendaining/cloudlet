@@ -102,6 +102,14 @@ func TestWorkPlanAdmission(t *testing.T) {
 	if len(active) != 3 {
 		t.Fatalf("并发执行数量 %d", len(active))
 	}
+	snapshot, err := board.GetPlan(ctx, b.project, plan.ID)
+	if err != nil || snapshot.Plan.RunningCount != 3 || len(snapshot.Nodes) != len(in.Tasks) || snapshot.Nodes[0].Agent != "offline" || snapshot.Nodes[0].Run == nil {
+		t.Fatalf("任务组快照 %+v: %v", snapshot.Plan, err)
+	}
+	list, cursor, err := board.ListPlans(ctx, b.project, nil, 1)
+	if err != nil || cursor != nil || len(list) != 1 || list[0].TaskCount != len(in.Tasks) || list[0].ID != plan.ID {
+		t.Fatalf("任务组列表 %+v: %v", list, err)
+	}
 	set(workboard.PlanPaused, nil)
 	for _, c := range active {
 		if _, err := board.Renew(ctx, b.project, c.Run.ID, b.ownerID, c.Token); err != nil {
@@ -136,6 +144,14 @@ func TestWorkPlanAdmission(t *testing.T) {
 	if err != nil || len(runs) != len(in.Tasks) {
 		t.Fatalf("重排后执行总数 %d: %v", len(runs), err)
 	}
+	ordinary := b.create(t, "独立的普通任务")
+	b.queue(t, ordinary, 0)
+	if c, err := board.ClaimInPlan(ctx, b.project, b.ownerID, "lab", &plan.ID); err != nil || c.Run.ID != uuid.Nil {
+		t.Fatalf("限定任务组的领取取得组外任务: %v", err)
+	}
+	if c := claim("lab"); c.Run.TaskID != ordinary.Id || c.Detail.Plan != nil {
+		t.Fatal("任务组阻止普通任务领取")
+	}
 }
 
 func TestWorkPlanRollback(t *testing.T) {
@@ -169,8 +185,13 @@ func TestWorkPlanRollback(t *testing.T) {
 		t.Fatalf("过期版本 %v", err)
 	}
 	in.Tasks[1].ExpectedVersion = current.Version
-	if _, err := board.CreatePlan(ctx, b.project, b.ownerID, in); err != nil {
+	plan, err := board.CreatePlan(ctx, b.project, b.ownerID, in)
+	if err != nil {
 		t.Fatal(err)
+	}
+	view, err := board.GetPlan(ctx, b.project, plan.ID)
+	if err != nil || len(view.Nodes) != 3 || len(view.Nodes[1].Blockers) != 1 || view.Nodes[1].Blockers[0].ID != a.Id {
+		t.Fatalf("任务组缺少已有的前置关系: %v", err)
 	}
 	if d := b.detail(t, a.Id); d.Task.Status != "waiting" || len(d.Dependencies) != 1 || d.Dependencies[0].BlockerNumber != 3 {
 		t.Fatal(d.Task, d.Dependencies)

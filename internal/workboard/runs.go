@@ -200,8 +200,15 @@ func runActivity(tx *gorm.DB, r Run, actor *uuid.UUID, kind, summary, detail str
 }
 
 func (s *Store) Claim(ctx context.Context, projectID, actorID uuid.UUID, agent string) (Claim, error) {
+	return s.ClaimInPlan(ctx, projectID, actorID, agent, nil)
+}
+
+func (s *Store) ClaimInPlan(ctx context.Context, projectID, actorID uuid.UUID, agent string, planID *uuid.UUID) (Claim, error) {
 	if !agentName.MatchString(agent) {
 		return Claim{}, invalid("执行端名称无效")
+	}
+	if planID != nil && *planID == uuid.Nil {
+		return Claim{}, invalid("任务组编号无效")
 	}
 	var result Claim
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
@@ -216,6 +223,7 @@ func (s *Store) Claim(ctx context.Context, projectID, actorID uuid.UUID, agent s
     LEFT JOIN work_plan_tasks n ON n.task_id=t.id
     LEFT JOIN work_plans p ON p.id=n.plan_id
     WHERE r.project_id=? AND r.requested_by=? AND r.state='queued'
+      AND (?::uuid IS NULL OR n.plan_id=?)
       AND ((n.task_id IS NULL AND r.agent=?) OR (
           p.state='running' AND p.created_by=r.requested_by
           AND (n.agent=? OR (n.agent='' AND p.agents @> jsonb_build_array(?::text)))
@@ -229,7 +237,7 @@ func (s *Store) Claim(ctx context.Context, projectID, actorID uuid.UUID, agent s
       AND NOT EXISTS (SELECT 1 FROM work_requests q WHERE q.task_id=t.id AND q.blocking AND q.status='open')
     ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
              t.due_at NULLS LAST,r.created_at,r.id
-    LIMIT 1 FOR UPDATE OF t,r SKIP LOCKED`, projectID, actorID, agent, agent, agent).Scan(&run).Error
+    LIMIT 1 FOR UPDATE OF t,r SKIP LOCKED`, projectID, actorID, planID, planID, agent, agent, agent).Scan(&run).Error
 		if err != nil {
 			return fmt.Errorf("领取项目 %s 任务: %w", projectID, err)
 		}
