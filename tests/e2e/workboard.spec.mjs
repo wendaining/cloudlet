@@ -128,6 +128,7 @@ test("分派、取消、目标关联、知识来源和看板筛选", async ({ pa
   await page.getByRole("button", { name: "记录评审" }).click();
   await page.getByLabel("评审依据").fill("已经建立可复验的清单");
   await page.getByRole("button", { name: "保存评审" }).click();
+  await expect(page.getByRole("dialog", { name: "记录目标评审" })).toBeHidden();
   await expect(page.getByText("已经建立可复验的清单")).toBeVisible();
   await navigate(page, "知识库");
   await page.getByRole("button", { name: "新建知识" }).click();
