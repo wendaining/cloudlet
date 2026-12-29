@@ -1,5 +1,6 @@
 .modal {
-  top: 32px;
+  top: 18px;
+  padding-bottom: 18px;
 }
 .form {
   padding-top: 12px;
@@ -118,7 +119,13 @@
   color: var(--red);
 }
 .footer {
-  margin-top: 16px;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 14px 0;
+  margin: 8px 0 -10px;
+  background: white;
+  border-top: 1px solid var(--line);
   justify-content: flex-end;
 }
 .footer > span {

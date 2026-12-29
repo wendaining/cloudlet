@@ -26,16 +26,17 @@ type CreateTaskInput struct {
 }
 
 type ListTasksFilter struct {
-	Status     string
-	Priority   string
-	OwnerID    *uuid.UUID
-	Mine       bool
-	Trial      *bool
-	Unassigned bool
-	Tag        string
-	Query      string
-	Before     int64
-	Limit      int
+	Status        string
+	Priority      string
+	OwnerID       *uuid.UUID
+	Mine          bool
+	Trial         *bool
+	PlanCandidate bool
+	Unassigned    bool
+	Tag           string
+	Query         string
+	Before        int64
+	Limit         int
 }
 
 type UpdateTaskInput struct {
@@ -185,6 +186,14 @@ func (s *Store) ListTasks(ctx context.Context, projectID, actorID uuid.UUID, fil
 	query := s.db.WithContext(ctx).Model(&Task{}).Where("project_id = ?", projectID)
 	if filter.Trial != nil {
 		query = query.Where("EXISTS (SELECT 1 FROM work_trials t WHERE t.task_id = work_tasks.id) = ?", *filter.Trial)
+	}
+	if filter.PlanCandidate {
+		query = query.Where("(owner_id IS NULL OR owner_id=?)", actorID).
+			Where(`(status IN ('ready','human_review') OR (status='waiting' AND waiting_reason='')
+				OR (status='parked' AND parked_until IS NOT NULL))`).
+			Where("NOT EXISTS (SELECT 1 FROM work_trials t WHERE t.task_id=work_tasks.id)").
+			Where("NOT EXISTS (SELECT 1 FROM work_plan_tasks n WHERE n.task_id=work_tasks.id)").
+			Where("NOT EXISTS (SELECT 1 FROM work_runs r WHERE r.task_id=work_tasks.id AND r.state IN ('queued','running'))")
 	}
 	if filter.Status != "" {
 		query = query.Where("status = ?", filter.Status)

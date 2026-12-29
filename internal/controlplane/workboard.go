@@ -98,12 +98,13 @@ func (h *handler) GetWorkInbox(c *gin.Context) {
 }
 
 func (h *handler) ListWorkTasks(c *gin.Context, projectID uuid.UUID, params apigen.ListWorkTasksParams) {
-	user, _, _, ok := h.workProjectAccess(c, projectID)
-	if !ok || !h.workboardAvailable(c) {
+	user, _, member, ok := h.workProjectAccess(c, projectID)
+	if !ok || !h.workboardAvailable(c) || boolValue(params.PlanCandidate) && !requireWorkWriter(c, member) {
 		return
 	}
 	filter := workboard.ListTasksFilter{
-		OwnerID: params.OwnerId, Mine: boolValue(params.Mine), Unassigned: boolValue(params.Unassigned),
+		PlanCandidate: boolValue(params.PlanCandidate),
+		OwnerID:       params.OwnerId, Mine: boolValue(params.Mine), Unassigned: boolValue(params.Unassigned),
 		Tag: stringValue(params.Tag), Query: stringValue(params.Q), Trial: params.Trial,
 	}
 	if params.Status != nil {

@@ -2742,10 +2742,13 @@ type ListWorkTasksParams struct {
 	Mine     *bool               `form:"mine,omitempty" json:"mine,omitempty"`
 
 	// Trial true 只列出对照评测任务，false 只列出普通任务。省略时包含两类任务。
-	Trial      *bool   `form:"trial,omitempty" json:"trial,omitempty"`
-	Unassigned *bool   `form:"unassigned,omitempty" json:"unassigned,omitempty"`
-	Tag        *string `form:"tag,omitempty" json:"tag,omitempty"`
-	Q          *string `form:"q,omitempty" json:"q,omitempty"`
+	Trial *bool `form:"trial,omitempty" json:"trial,omitempty"`
+
+	// PlanCandidate 仅列出当前账号可以加入新任务组的任务，需要项目写入权限。
+	PlanCandidate *bool   `form:"plan_candidate,omitempty" json:"plan_candidate,omitempty"`
+	Unassigned    *bool   `form:"unassigned,omitempty" json:"unassigned,omitempty"`
+	Tag           *string `form:"tag,omitempty" json:"tag,omitempty"`
+	Q             *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// Before 读取编号小于该值的任务。
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
@@ -12212,6 +12215,18 @@ func NewListWorkTasksRequest(server string, projectID openapi_types.UUID, params
 		if params.Trial != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "trial", *params.Trial, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PlanCandidate != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "plan_candidate", *params.PlanCandidate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -39681,6 +39696,14 @@ func (siw *ServerInterfaceWrapper) ListWorkTasks(c *gin.Context) {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "trial", c.Request.URL.Query(), &params.Trial, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter trial: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "plan_candidate" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "plan_candidate", c.Request.URL.Query(), &params.PlanCandidate, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter plan_candidate: %w", err), http.StatusBadRequest)
 		return
 	}
 

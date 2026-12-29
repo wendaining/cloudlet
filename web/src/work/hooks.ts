@@ -53,6 +53,7 @@ export function useTasks(
     owner_id?: string;
     unassigned?: boolean;
     trial?: boolean;
+    plan_candidate?: boolean;
     status?: Schema['WorkTaskStatus'];
   } = {},
   enabled = true,

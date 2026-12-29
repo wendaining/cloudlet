@@ -6765,6 +6765,8 @@ export interface operations {
                 mine?: boolean;
                 /** @description true 只列出对照评测任务，false 只列出普通任务。省略时包含两类任务。 */
                 trial?: boolean;
+                /** @description 仅列出当前账号可以加入新任务组的任务，需要项目写入权限。 */
+                plan_candidate?: boolean;
                 unassigned?: boolean;
                 tag?: string;
                 q?: string;

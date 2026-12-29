@@ -77,7 +77,7 @@ func newSiteCheckCommand(endpoint, cookie, project *string) *cobra.Command {
 
 func newTasksListCommand(endpoint, cookie, output, project *string) *cobra.Command {
 	var status, priority, owner, tag, query string
-	var mine, unassigned, trial bool
+	var mine, unassigned, trial, planCandidate bool
 	var before int64
 	var limit int
 	command := &cobra.Command{
@@ -88,7 +88,8 @@ func newTasksListCommand(endpoint, cookie, output, project *string) *cobra.Comma
 				return err
 			}
 			params := &apigen.ListWorkTasksParams{
-				Tag: optionalString(tag), Q: optionalString(query), Mine: optionalBool(mine),
+				PlanCandidate: optionalBool(planCandidate),
+				Tag:           optionalString(tag), Q: optionalString(query), Mine: optionalBool(mine),
 				Unassigned: optionalBool(unassigned), Limit: optionalInt(limit),
 			}
 			if cmd.Flags().Changed("trial") {
@@ -131,6 +132,7 @@ func newTasksListCommand(endpoint, cookie, output, project *string) *cobra.Comma
 	command.Flags().BoolVar(&mine, "mine", false, "only tasks assigned to the current account")
 	command.Flags().BoolVar(&trial, "trial", false, "show only evaluation trials (use --trial=false for ordinary tasks)")
 	command.Flags().BoolVar(&unassigned, "unassigned", false, "only unassigned tasks")
+	command.Flags().BoolVar(&planCandidate, "plan-candidate", false, "only tasks eligible for a new plan")
 	command.Flags().StringVar(&tag, "tag", "", "required tag")
 	command.Flags().StringVar(&query, "query", "", "search title, description, next step and outcome")
 	command.Flags().Int64Var(&before, "before", 0, "read tasks numbered below this value")

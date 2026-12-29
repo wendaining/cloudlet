@@ -184,6 +184,25 @@ func TestWorkPlanClients(t *testing.T) {
 	}
 }
 
+func TestWorkPlanCandidates(t *testing.T) {
+	b := newBoardTest(t)
+	available := b.create(t, "可以分派")
+	queued := b.create(t, "已排队")
+	b.queue(t, queued, 1)
+	held := b.create(t, "等待人工处理")
+	b.transition(t, held, "wait", map[string]any{"waiting_reason": "等待负责人核对"}, 200)
+	requestJSON(t, b.owner, "POST", b.base+"/plans", map[string]any{
+		"request_id": uuid.New(), "title": "核对分派", "agents": []string{"one"}, "max_parallel": 1,
+		"tasks": []map[string]string{{"key": "a", "title": "已加入任务组"}},
+	}, 201, nil)
+	var page apigen.WorkTaskPage
+	requestJSON(t, b.owner, "GET", b.base+"/tasks?plan_candidate=true&limit=1", nil, 200, &page)
+	if len(page.Tasks) != 1 || page.Tasks[0].Id != available.Id || page.NextBefore != nil {
+		t.Fatalf("可分派任务筛选结果 %+v", page)
+	}
+	requestJSON(t, b.viewer, "GET", b.base+"/tasks?plan_candidate=true", nil, 403, nil)
+}
+
 func TestWorkPlanReview(t *testing.T) {
 	b := newBoardTest(t)
 	var detail apigen.WorkPlanDetail

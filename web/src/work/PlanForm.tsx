@@ -33,7 +33,7 @@ export default function PlanForm({
   saved: (detail: PlanDetail) => void;
 }) {
   const workspace = useWorkspace();
-  const { api, session } = workspace;
+  const { api } = workspace;
   const contacts = useExecutors(workspace);
   const [form] = Form.useForm<Settings>();
   const agents = Form.useWatch('agents', form) ?? [];
@@ -45,25 +45,18 @@ export default function PlanForm({
   const [mode, setMode] = useState('new');
   const [lines, setLines] = useState('');
   const [search, setSearch] = useState('');
+  const [chosen, setChosen] = useState<Task[]>([]);
   const [problem, setProblem] = useState('');
   const [allReviews, setAllReviews] = useState(false);
   const current = items.find((t) => t.id === selected);
   const available = useTasks(
-    { trial: false, q: search || undefined },
+    { plan_candidate: true, q: search || undefined },
     mode === 'existing',
   );
   const candidates =
     available.data?.pages
       .flatMap((p) => p.tasks)
-      .filter(
-        (t) =>
-          (!t.owner_id || t.owner_id === session.user.id) &&
-          (t.status === 'ready' ||
-            (t.status === 'waiting' && !t.waiting_reason) ||
-            (t.status === 'parked' && t.parked_until) ||
-            t.status === 'human_review') &&
-          !items.some((i) => i.source?.id === t.id),
-      ) ?? [];
+      .filter((t) => !items.some((i) => i.source?.id === t.id)) ?? [];
   const pending = lines
     .split(/\r?\n/u)
     .map((line) => line.trim())
@@ -89,8 +82,11 @@ export default function PlanForm({
     });
     setItems([...items, ...added]);
     select(added[0].id);
-    setLines('');
-    setSearch('');
+    if (mode === 'new') setLines('');
+    else {
+      setChosen([]);
+      setSearch('');
+    }
     setProblem('');
   }
   function edit(changes: Partial<DraftTask>) {
@@ -113,8 +109,9 @@ export default function PlanForm({
     setProblem('');
   }
   function submit(settings: Settings) {
-    if (pending.length) {
-      setProblem('请先将输入的任务加入清单');
+    if (pending.length || chosen.length) {
+      setMode(pending.length ? 'new' : 'existing');
+      setProblem('请先将待添加的任务加入清单');
       return;
     }
     if (items.some((t) => t.agent && !settings.agents.includes(t.agent))) {
@@ -258,10 +255,12 @@ export default function PlanForm({
         ) : (
           <>
             <div className={s.add}>
-              <Select
+              <Select<string[]>
                 placeholder="按名称选择已有任务"
                 aria-label="已有任务"
-                value={null}
+                mode="multiple"
+                value={chosen.map((t) => t.id)}
+                maxTagCount="responsive"
                 style={{ width: '100%' }}
                 showSearch={{
                   filterOption: false,
@@ -269,15 +268,33 @@ export default function PlanForm({
                   searchValue: search,
                 }}
                 loading={available.isFetching}
-                options={candidates.map((t) => ({
+                options={[
+                  ...chosen,
+                  ...candidates.filter(
+                    (t) => !chosen.some((c) => c.id === t.id),
+                  ),
+                ].map((t) => ({
                   value: t.id,
                   label: '#' + t.number + ' ' + t.title,
                 }))}
-                onChange={(value) => {
-                  const task = candidates.find((t) => t.id === value);
-                  if (task) add([{ title: task.title, source: task }]);
+                onSelect={(id: string) => {
+                  const task = candidates.find((t) => t.id === id);
+                  if (task) setChosen([...chosen, task]);
+                  setSearch('');
                 }}
+                onDeselect={(id: string) =>
+                  setChosen(chosen.filter((t) => t.id !== id))
+                }
               />
+              <Button
+                icon={<Plus size={15} />}
+                disabled={!chosen.length}
+                onClick={() =>
+                  add(chosen.map((source) => ({ title: source.title, source })))
+                }
+              >
+                加入清单{chosen.length ? ' ' + chosen.length : ''}
+              </Button>
               {available.hasNextPage && (
                 <Button
                   loading={available.isFetchingNextPage}

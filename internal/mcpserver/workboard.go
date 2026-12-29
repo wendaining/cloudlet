@@ -186,7 +186,7 @@ func registerWorkboardTools(server *mcp.Server, endpoint string) {
 		}) (apigen.WorkRun, error) {
 			return api.CancelWorkRun(ctx, in.ProjectID, in.RunID, in.CancelWorkRunRequest)
 		})
-	boardTool(server, endpoint, "list_tasks", "List project tasks. Filter by owner, status, tag, trial or q and page by before.",
+	boardTool(server, endpoint, "list_tasks", "List project tasks. Filter by owner, status, tag, trial or q and page by before. Set plan_candidate to find tasks eligible for a new plan.",
 		func(ctx context.Context, api *client.Client, in struct {
 			projectInput
 			apigen.ListWorkTasksParams

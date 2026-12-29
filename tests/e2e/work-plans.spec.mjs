@@ -157,3 +157,91 @@ test("批量分派和依赖图，暂停、停止、恢复及人工验收", async
   await fits(page);
   expect(errors).toEqual([]);
 });
+
+test("选择已有任务并将失败的分支重新分派给另一执行端", async ({
+  page,
+}, info) => {
+  test.setTimeout(90000);
+  const { write, read } = await workspace(page);
+  const a = await write("/tasks", { title: "核对发布分支" });
+  const b = await write("/tasks", { title: "检查变更记录" });
+  const other = await write("/tasks", { title: "在其他队列中" });
+  await write("/tasks/" + other.id + "/runs", {
+    agent: "another",
+    expected_version: other.version,
+  });
+  await write("/tasks/" + b.id + "/dependencies", { blocker_id: a.id });
+  await page.getByRole("button", { name: "新建任务组" }).click();
+  const dialog = page.getByRole("dialog", { name: "新建任务组" });
+  await dialog.getByLabel("任务组名称").fill("发布复核");
+  const agents = dialog.getByRole("combobox", { name: "执行端", exact: true });
+  await agents.fill("second");
+  await agents.press("Enter");
+  await agents.press("Escape");
+  await dialog.getByText("已有任务", { exact: true }).click();
+  await dialog.getByRole("combobox", { name: "已有任务" }).click();
+  const option = (title) =>
+    page
+      .locator(".ant-select-dropdown:visible .ant-select-item-option-content")
+      .filter({ hasText: title });
+  await expect(option(a.title)).toBeVisible();
+  await expect(option(other.title)).toHaveCount(0);
+  await option(a.title).click();
+  await option(b.title).click();
+  await page.keyboard.press("Escape");
+  await dialog.getByRole("button", { name: /加入清单 2/ }).click();
+  await dialog.getByRole("combobox", { name: "指定执行端" }).click();
+  await option("codex").click();
+  await dialog.getByRole("button", { name: "创建任务组" }).click();
+  await expect(dialog).toBeHidden();
+  const id = new URL(page.url()).searchParams.get("plan");
+  const claim = (agent) => write("/runs/claim", { agent, plan_id: id });
+  expect((await claim("second")).run).toBeUndefined();
+  const started = await claim("codex");
+  expect(started.run.task_id).toBe(a.id);
+  const result = await Promise.allSettled([
+    promisify(execFile)("git", [
+      "rev-parse",
+      "--verify",
+      "refs/heads/" + randomUUID(),
+    ]),
+  ]);
+  expect(result[0].status).toBe("rejected");
+  const reason = "未找到发布分支，Git 退出码 " + result[0].reason.code;
+  await write("/runs/" + started.run.id + "/events", {
+    kind: "fail",
+    summary: reason,
+    lease_token: started.lease_token,
+    replay_key: randomUUID(),
+  });
+  await page.reload();
+  await expect(page.getByText(reason, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "重新分派", exact: true }).click();
+  const retry = page.getByRole("dialog", { name: "重新分派任务" });
+  await retry.getByRole("combobox", { name: "重新分派给" }).click();
+  await option("second").click();
+  await retry.getByRole("button", { name: "重新分派" }).click();
+  await expect(retry).toBeHidden();
+  expect((await claim("codex")).run).toBeUndefined();
+  const next = await claim("second");
+  expect(next.run.task_id).toBe(a.id);
+  expect(next.run.attempt).toBe(2);
+  expect(
+    next.detail.activity.some((event) => event.summary === reason),
+  ).toBeTruthy();
+  const plan = await read("/plans/" + id);
+  expect(plan.nodes[1].blockers[0].id).toBe(a.id);
+  await page.getByLabel("搜索组内任务").fill("检查变更");
+  await expect(page.getByRole("article", { name: /检查变更记录/ })).toHaveCount(
+    1,
+  );
+  await expect(page.getByRole("article", { name: /核对发布分支/ })).toHaveCount(
+    0,
+  );
+  await fits(page);
+  await page.screenshot({
+    path: info.outputPath("plan-retry.png"),
+    fullPage: true,
+  });
+  await write("/runs/" + next.run.id + "/cancel", { reason: "完成重试检查" });
+});
