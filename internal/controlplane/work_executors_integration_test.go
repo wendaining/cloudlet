@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/wendaining/cloudlet/internal/apigen"
 	"github.com/wendaining/cloudlet/internal/workboard"
@@ -141,12 +140,10 @@ func TestPersonalExecutorContact(t *testing.T) {
 	if len(read(b.viewer)) != 0 {
 		t.Fatal("rejoining exposed prior contacts")
 	}
-	// Wait against the real lease interval, without editing timestamps.
-	select {
-	case <-t.Context().Done():
-		t.Fatal(t.Context().Err())
-	case <-time.After(workboard.LeaseDuration):
+	if last.LastSeenAt == nil {
+		t.Fatal("执行端缺少最后联系时间")
 	}
+	b.waitUntil(t, last.LastSeenAt.Add(workboard.LeaseDuration))
 	if q := only(); q.Recent || q.LastSeenAt == nil || !q.LastSeenAt.Equal(*last.LastSeenAt) {
 		t.Fatal(q)
 	}

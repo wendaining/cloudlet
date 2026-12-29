@@ -38,6 +38,14 @@ func (b *boardTest) claim(t *testing.T, expectWork bool) apigen.WorkClaim {
 	return c
 }
 
+// PostgreSQL owns the lease clock, including when it runs in a separate VM.
+func (b *boardTest) waitUntil(t *testing.T, at time.Time) {
+	t.Helper()
+	if err := b.store.DB.WithContext(t.Context()).Exec("SELECT pg_sleep_until(?)", at).Error; err != nil {
+		t.Fatalf("等待数据库时间 %s: %v", at, err)
+	}
+}
+
 func TestWorkRunHandoff(t *testing.T) {
 	b := newBoardTest(t)
 	task := b.create(t, "核对项目版本")
@@ -101,13 +109,7 @@ func TestWorkRunHandoff(t *testing.T) {
 	}
 	// Leave the first client offline for a real lease, then start two schedulers
 	// against the persisted state and check that only one new attempt is issued.
-	timer := time.NewTimer(time.Until(*renewed.LeaseUntil) + 50*time.Millisecond)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-t.Context().Done():
-		t.Fatal(t.Context().Err())
-	}
+	b.waitUntil(t, *renewed.LeaseUntil)
 	requestJSON(t, b.owner, "POST", runPath+"/heartbeat", map[string]string{"lease_token": winner.Token}, 409, nil)
 	fresh, err := workboard.NewStore(b.store.DB, "integration")
 	if err != nil {
