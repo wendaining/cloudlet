@@ -6663,6 +6663,7 @@ components:
         - blocker_number
         - blocker_title
         - blocker_status
+        - blocker_outcome
       properties:
         task_id:
           type: string
@@ -6677,6 +6678,9 @@ components:
           type: string
         blocker_status:
           $ref: '#/components/schemas/WorkTaskStatus'
+        blocker_outcome:
+          type: string
+          description: 前置任务的完成结果。任务尚未完成时为空。
         blocker_owner:
           type: string
           format: uuid

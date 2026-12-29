@@ -146,12 +146,13 @@ type ChecklistItem struct {
 func (ChecklistItem) TableName() string { return "work_checklist_items" }
 
 type Dependency struct {
-	TaskID        uuid.UUID  `gorm:"column:task_id"`
-	BlockerID     uuid.UUID  `gorm:"column:blocker_id"`
-	BlockerNumber int64      `gorm:"column:blocker_number"`
-	BlockerTitle  string     `gorm:"column:blocker_title"`
-	BlockerStatus string     `gorm:"column:blocker_status"`
-	BlockerOwner  *uuid.UUID `gorm:"column:blocker_owner"`
+	TaskID         uuid.UUID  `gorm:"column:task_id"`
+	BlockerID      uuid.UUID  `gorm:"column:blocker_id"`
+	BlockerNumber  int64      `gorm:"column:blocker_number"`
+	BlockerTitle   string     `gorm:"column:blocker_title"`
+	BlockerStatus  string     `gorm:"column:blocker_status"`
+	BlockerOutcome string     `gorm:"column:blocker_outcome"`
+	BlockerOwner   *uuid.UUID `gorm:"column:blocker_owner"`
 }
 
 type TaskRequest struct {

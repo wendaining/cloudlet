@@ -1720,12 +1720,15 @@ type WorkClaim struct {
 
 // WorkDependency defines model for WorkDependency.
 type WorkDependency struct {
-	BlockerId     openapi_types.UUID  `json:"blocker_id"`
-	BlockerNumber int64               `json:"blocker_number"`
-	BlockerOwner  *openapi_types.UUID `json:"blocker_owner,omitempty"`
-	BlockerStatus WorkTaskStatus      `json:"blocker_status"`
-	BlockerTitle  string              `json:"blocker_title"`
-	TaskId        openapi_types.UUID  `json:"task_id"`
+	BlockerId     openapi_types.UUID `json:"blocker_id"`
+	BlockerNumber int64              `json:"blocker_number"`
+
+	// BlockerOutcome 前置任务的完成结果。任务尚未完成时为空。
+	BlockerOutcome string              `json:"blocker_outcome"`
+	BlockerOwner   *openapi_types.UUID `json:"blocker_owner,omitempty"`
+	BlockerStatus  WorkTaskStatus      `json:"blocker_status"`
+	BlockerTitle   string              `json:"blocker_title"`
+	TaskId         openapi_types.UUID  `json:"task_id"`
 }
 
 // WorkEvaluation defines model for WorkEvaluation.

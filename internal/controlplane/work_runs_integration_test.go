@@ -218,6 +218,9 @@ func TestWorkRunEvidence(t *testing.T) {
 		started := b.transition(t, prereq, "start", nil, 200)
 		b.transition(t, started, "complete", map[string]any{"outcome": "已确认"}, 200)
 		claim := b.claim(t, true)
+		if deps := claim.Detail.Dependencies; len(deps) != 1 || deps[0].BlockerOutcome != "已确认" {
+			t.Fatalf("执行端缺少前置任务的完成结果 %+v", deps)
+		}
 		proof, err := exec.CommandContext(t.Context(), "go", "version").CombinedOutput()
 		if err != nil {
 			t.Fatal(err)

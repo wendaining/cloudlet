@@ -656,7 +656,7 @@ func workDependencyResponse(dependency workboard.Dependency) apigen.WorkDependen
 	return apigen.WorkDependency{
 		TaskId: dependency.TaskID, BlockerId: dependency.BlockerID, BlockerNumber: dependency.BlockerNumber,
 		BlockerTitle: dependency.BlockerTitle, BlockerStatus: apigen.WorkTaskStatus(dependency.BlockerStatus),
-		BlockerOwner: dependency.BlockerOwner,
+		BlockerOwner: dependency.BlockerOwner, BlockerOutcome: dependency.BlockerOutcome,
 	}
 }
 

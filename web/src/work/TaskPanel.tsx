@@ -137,9 +137,14 @@ function Checklist({ detail }: { detail: Detail }) {
       {dependencies.map((dep) => (
         <div key={dep.blocker_id} className={s.step}>
           <Status status={dep.blocker_status} iconOnly />
-          <Link to={`/projects/${project.id}/tasks/${dep.blocker_id}`}>
-            #{dep.blocker_number} {dep.blocker_title}
-          </Link>
+          <div>
+            <Link to={`/projects/${project.id}/tasks/${dep.blocker_id}`}>
+              #{dep.blocker_number} {dep.blocker_title}
+            </Link>
+            {dep.blocker_outcome && (
+              <p className={s.outcome}>{dep.blocker_outcome}</p>
+            )}
+          </div>
           {writable && (
             <Button
               size="small"

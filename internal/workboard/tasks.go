@@ -252,7 +252,8 @@ func (s *Store) GetTask(ctx context.Context, projectID, taskID uuid.UUID) (TaskD
 	}
 	if err := s.db.WithContext(ctx).Raw(`
 		SELECT dependency.task_id, dependency.blocker_task_id AS blocker_id, blocker.number AS blocker_number,
-		       blocker.title AS blocker_title, blocker.status AS blocker_status, blocker.owner_id AS blocker_owner
+		       blocker.title AS blocker_title, blocker.status AS blocker_status, blocker.owner_id AS blocker_owner,
+		       blocker.outcome AS blocker_outcome
 		FROM work_task_dependencies AS dependency
 		JOIN work_tasks AS blocker ON blocker.project_id = dependency.project_id AND blocker.id = dependency.blocker_task_id
 		WHERE dependency.project_id = ? AND dependency.task_id = ?
@@ -1043,7 +1044,10 @@ func (s *Store) AddTaskDependency(ctx context.Context, projectID, taskID, blocke
 		if err != nil {
 			return err
 		}
-		dependency = Dependency{TaskID: taskID, BlockerID: blockerID, BlockerNumber: blocker.Number, BlockerTitle: blocker.Title, BlockerStatus: blocker.Status, BlockerOwner: blocker.OwnerID}
+		dependency = Dependency{
+			TaskID: taskID, BlockerID: blockerID, BlockerNumber: blocker.Number, BlockerTitle: blocker.Title,
+			BlockerStatus: blocker.Status, BlockerOwner: blocker.OwnerID, BlockerOutcome: blocker.Outcome,
+		}
 		var createsCycle bool
 		if err := tx.Raw(`
 			WITH RECURSIVE chain(id) AS (

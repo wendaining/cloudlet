@@ -3002,6 +3002,8 @@ export interface components {
             blocker_number: number;
             blocker_title: string;
             blocker_status: components["schemas"]["WorkTaskStatus"];
+            /** @description 前置任务的完成结果。任务尚未完成时为空。 */
+            blocker_outcome: string;
             /** Format: uuid */
             blocker_owner?: string;
         };
