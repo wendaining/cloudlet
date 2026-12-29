@@ -177,6 +177,43 @@ func TestWorkPlanRollback(t *testing.T) {
 	}
 }
 
+func TestWorkPlanRevocation(t *testing.T) {
+	b := newBoardTest(t)
+	ctx := t.Context()
+	board := b.plans(t)
+	role := func(name string) {
+		t.Helper()
+		if err := b.store.UpsertProjectMember(ctx, b.project.String(), b.viewerID.String(), name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	role("developer")
+	input := workboard.CreatePlanInput{
+		RequestID: uuid.New(), Title: "检查目录", Agents: []string{"workspace"}, MaxParallel: 1,
+		Tasks: []workboard.PlanTaskInput{{Key: "a", Title: "编译"}, {Key: "b", Title: "检查"}},
+	}
+	plan, err := board.CreatePlan(ctx, b.project, b.viewerID, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := board.Claim(ctx, b.project, b.viewerID, "workspace")
+	if err != nil || claim.Run.ID == uuid.Nil {
+		t.Fatal("未领取任务", err)
+	}
+	role("viewer")
+	role("developer")
+	if _, err := board.Renew(ctx, b.project, claim.Run.ID, b.viewerID, claim.Token); !errors.Is(err, workboard.ErrConflict) {
+		t.Fatalf("成员恢复权限后旧执行仍然有效 %v", err)
+	}
+	if c, err := board.Claim(ctx, b.project, b.viewerID, "workspace"); err != nil || c.Run.ID != uuid.Nil {
+		t.Fatal("恢复权限后自动领取了原任务", err)
+	}
+	replayed, err := board.CreatePlan(ctx, b.project, b.viewerID, input)
+	if err != nil || replayed.ID != plan.ID || replayed.State != workboard.PlanStopped {
+		t.Fatal("重新读取任务组状态", replayed.State, err)
+	}
+}
+
 func TestWorkPlanBatch(t *testing.T) {
 	b := newBoardTest(t)
 	board := b.plans(t)

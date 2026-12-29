@@ -135,6 +135,9 @@ func (s *Store) Report(ctx context.Context, projectID, runID, actorID uuid.UUID,
 	digest := sha256.Sum256(encoded)
 	var event TaskEvent
 	err = s.writeTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockExecutorMember(tx, projectID, actorID); err != nil {
+			return err
+		}
 		if in.Kind == "complete" {
 			if err := lockDependencies(tx, projectID); err != nil {
 				return err

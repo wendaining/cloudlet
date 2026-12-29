@@ -151,6 +151,9 @@ func (s *Store) Queue(ctx context.Context, projectID, taskID, actorID uuid.UUID,
 	}
 	var run Run
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockExecutorMember(tx, projectID, actorID); err != nil {
+			return err
+		}
 		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err

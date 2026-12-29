@@ -270,7 +270,7 @@ func (s *Store) UpsertProjectMember(ctx context.Context, projectID, userID, role
 			return ErrProjectOwner
 		}
 		if role == "viewer" {
-			return disableMemberReviews(tx, projectID, userID)
+			return disableMemberSchedules(tx, projectID, userID)
 		}
 		return nil
 	})
