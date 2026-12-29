@@ -17,7 +17,7 @@ bin/cloudlet agent watch --project "$PROJECT" --name codex \
 
 ## 确认执行端已联系项目
 
-在工作台打开连接执行端，或在另一个终端运行以下命令。
+在工作台打开连接执行端，或在另一个终端运行以下命令。只处理指定[任务组](workboard.md#批量分派任务)时，在 watch 的验收命令前添加 `--plan "$PLAN"`。
 
 ```sh
 bin/cloudlet agent status --project "$PROJECT" --email "$EMAIL"

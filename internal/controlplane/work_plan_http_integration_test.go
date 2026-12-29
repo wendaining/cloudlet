@@ -4,8 +4,11 @@ package controlplane_test
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -114,5 +117,66 @@ func TestWorkPlanHTTP(t *testing.T) {
 	requestJSON(t, b.owner, "GET", path+"?limit=1&before="+page.NextBefore.String(), nil, 200, &next)
 	if len(next.Plans) != 1 || next.NextBefore != nil || next.Plans[0].Id != p.Id {
 		t.Fatal(next)
+	}
+}
+
+func TestWorkPlanClients(t *testing.T) {
+	b := newBoardTest(t)
+	cli := boardCLI(t, b)
+	owner := boardMCP(t, b, b.owner)
+	viewer := boardMCP(t, b, b.viewer)
+	body := map[string]any{
+		"title": "验收同一版本", "agents": []string{"local"}, "request_id": uuid.NewString(),
+		"max_parallel": 2, "paused": true,
+		"tasks": []map[string]any{
+			{"key": "build", "title": "构建"},
+			{"key": "verify", "title": "验收", "depends_on": []string{"build"}},
+		},
+	}
+	data, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "plan.json")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var created, other apigen.WorkPlanDetail
+	cli(&created, "tasks", "plans", "create", path)
+	if len(created.Nodes) != 2 || created.Plan.State != "paused" {
+		t.Fatal(created)
+	}
+	id := created.Plan.Id.String()
+	body["project_id"] = b.project.String()
+	owner("create_work_plan", body, &other)
+	if other.Plan.Id != created.Plan.Id {
+		t.Fatal("跨客户端重试产生重复任务")
+	}
+	viewer("create_work_plan", body, nil)
+	ref := map[string]any{"project_id": b.project.String(), "plan_id": id}
+	viewer("get_work_plan", ref, &other)
+	if other.Nodes[1].Blockers[0].Id != created.Nodes[0].Task.Id {
+		t.Fatal("前置关系不一致")
+	}
+	var page apigen.WorkPlanPage
+	owner("list_work_plans", map[string]any{"project_id": b.project.String(), "limit": 1}, &page)
+	if len(page.Plans) != 1 || page.Plans[0].TaskCount != 2 {
+		t.Fatal(page)
+	}
+	ref["state"] = "running"
+	ref["expected_version"] = created.Plan.Version
+	viewer("update_work_plan", ref, nil)
+	owner("update_work_plan", ref, &other)
+	cli(&other, "tasks", "plans", "get", id)
+	if other.Plan.State != "running" || other.Plan.Version != 2 {
+		t.Fatal(other.Plan)
+	}
+	cli(&other, "tasks", "plans", "update", id, "--expected-version", "2", "--max-parallel", "1")
+	if other.Plan.MaxParallel != 1 {
+		t.Fatal(other.Plan)
+	}
+	cli(&page, "tasks", "plans", "list")
+	if len(page.Plans) != 1 || page.Plans[0].Version != 3 {
+		t.Fatal(page)
 	}
 }

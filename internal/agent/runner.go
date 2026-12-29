@@ -68,13 +68,16 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 	defer lock.Close()
 	worker := runner{api: api, cfg: cfg, programs: programs, log: log}
 	for {
-		claim, err := api.ClaimWorkRun(ctx, cfg.ProjectID, apigen.ClaimWorkRunRequest{Agent: cfg.Agent})
+		claim, err := api.ClaimWorkRun(ctx, cfg.ProjectID, apigen.ClaimWorkRunRequest{Agent: cfg.Agent, PlanId: cfg.PlanID})
 		if err != nil {
 			return err
 		}
 		if claim.Run != nil {
 			if claim.Detail == nil || claim.LeaseToken == nil || claim.Run.TaskId != claim.Detail.Task.Id || claim.Run.ProjectId.String() != cfg.ProjectID || claim.Run.Agent != cfg.Agent {
 				return errors.New("invalid work claim")
+			}
+			if cfg.PlanID != nil && (claim.Detail.Plan == nil || claim.Detail.Plan.Id != *cfg.PlanID) {
+				return errors.New("unexpected task in plan queue")
 			}
 			if cfg.trial != nil && claim.Run.TaskId != cfg.trial.taskID {
 				return errors.New("unexpected task in evaluation queue")

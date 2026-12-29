@@ -18,7 +18,7 @@ import (
 
 func newAgentCommand() *cobra.Command {
 	var cfg agent.Config
-	var endpoint, email string
+	var endpoint, email, planID string
 	root := &cobra.Command{Use: "agent", Short: "Run and inspect project work using a local Codex CLI", Args: cobra.NoArgs}
 	root.PersistentFlags().StringVar(&endpoint, "endpoint", "http://127.0.0.1:8080", "management API endpoint")
 	root.PersistentFlags().StringVar(&cfg.ProjectID, "project", "", "project ID")
@@ -78,6 +78,11 @@ func newAgentCommand() *cobra.Command {
 			if _, err := cfg.Preview.Resolve(); err != nil {
 				return err
 			}
+			plan, err := optionalUUID(planID, "plan ID")
+			if err != nil {
+				return err
+			}
+			cfg.PlanID = plan
 			api, err := connect(cmd)
 			if err != nil {
 				return err
@@ -88,6 +93,7 @@ func newAgentCommand() *cobra.Command {
 			return agent.Watch(ctx, api, cfg, cmd.OutOrStdout())
 		}}
 	watch.Flags().StringVar(&cfg.Directory, "workspace", "", "absolute path to a trusted Git checkout")
+	watch.Flags().StringVar(&planID, "plan", "", "only claim tasks from this plan ID")
 	watch.Flags().StringVar(&cfg.Sandbox, "sandbox", "read-only", "Codex permissions: read-only or workspace-write")
 	watch.Flags().DurationVar(&cfg.Timeout, "timeout", 30*time.Minute, "total execution budget per claim")
 	watch.Flags().DurationVar(&cfg.Poll, "poll", 3*time.Second, "waiting time between empty claims")

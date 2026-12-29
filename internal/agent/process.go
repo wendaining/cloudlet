@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/wendaining/cloudlet/internal/apigen"
 )
 
@@ -25,6 +26,7 @@ type Config struct {
 	trial     *trialInput
 	Preview   Preview
 	ProjectID string
+	PlanID    *uuid.UUID
 	Agent     string
 	Directory string
 	Sandbox   string

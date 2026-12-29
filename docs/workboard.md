@@ -37,6 +37,7 @@ cloudlet inbox --output json
 | 工作 | HTTP 资源 | MCP 工具 |
 | --- | --- | --- |
 | 任务 | tasks、transitions | list_tasks、get_task、create_task、update_task、transition_task |
+| 任务组 | plans、plans/{planID} | create_work_plan、list_work_plans、get_work_plan、update_work_plan |
 | 活动 | activity | list_task_activity、add_task_activity |
 | 项目活动 | /api/v1/projects/{projectID}/activity | list_project_activity |
 | 任务关注 | tasks/{taskID}/watch | get_task_watch、change_task_watch |
@@ -94,6 +95,55 @@ GET 和 POST tasks/{taskID}/watch 分别查询与更新关注状态。POST 使�
 | 停止关注 | `{"action":"unwatch"}` | 重复执行保留未关注状态 |
 
 项目活动使用 decisions_only 筛选请求与决策。个人更新使用 unread_only 筛选未读事件。活动、更新、请求历史与关注列表均接受 before 和 limit。首次查询省略 before，后续传入同一列表上一页的 next_before。每页默认 50 条，最多 100 条。
+
+## 批量分派任务
+
+同一任务组可以包含独立任务和相互依赖的任务。比如先让两名执行端分别核对目录与静态资源，再由发布执行端汇总结果。通过项目的 POST plans 提交以下 JSON。
+
+```json
+{
+  "request_id": "6b184ca0-fc0b-4d33-a964-b531184b89dc",
+  "title": "核对发布版本",
+  "instructions": "在完成结果中写明服务名和完整构建编号",
+  "agents": ["catalog", "assets", "release"],
+  "max_parallel": 2,
+  "tasks": [
+    { "key": "catalog", "title": "核对目录版本", "agent": "catalog" },
+    { "key": "assets", "title": "核对静态资源版本", "agent": "assets" },
+    {
+      "key": "summary",
+      "title": "核对两份构建编号并汇总",
+      "agent": "release",
+      "depends_on": ["catalog", "assets"]
+    }
+  ]
+}
+```
+
+将请求保存为 plan.json。CLI 也可以从标准输入读取 JSON，文件名填写 `-`。下列命令中的 PLAN 取自 plan.id，VERSION 取自最近一次读取的 plan.version。
+
+```sh
+cloudlet tasks plans create plan.json --project "$PROJECT" --output json
+cloudlet tasks plans list --project "$PROJECT"
+cloudlet tasks plans get "$PLAN" --project "$PROJECT"
+cloudlet tasks plans update "$PLAN" --project "$PROJECT" --expected-version "$VERSION" --state paused
+```
+
+每次提交生成一个 request_id。结果不明时使用相同编号和内容重试，服务会返回原任务组的当前进度。每组支持 1 至 200 项任务、最多 2000 条依赖和 1 至 32 个执行端名称，请求体上限为 256 KiB。任务标识 key 在组内唯一，可以引用写在后面的任务。已有任务使用 task_id 和 expected_version 代替标题、说明和优先级。每项任务只属于一个任务组。
+
+所有任务、依赖和排队记录在一个事务中保存。服务会核对已有任务的负责人、版本、可分派状态和已有依赖。只要有一项无效，整个请求就会回滚。领取时，执行端会收到共同要求和直接前置任务的完成结果。
+
+任务可指定一个执行端。省略 agent 的任务由本组任一执行端领取。排队时按任务顺序轮流选择初始队列，领取后显示实际执行端。账号与项目范围和普通分派相同。max_parallel 限制本组同时执行的任务数，范围为 1 至 32。降低上限后，现有执行继续，到达新上限以下才开始新任务。
+
+GET plans 按创建顺序倒序分页，使用 limit 和 before。GET plans/{planID} 在同一数据库快照中读取任务、前置关系、最近一次执行和待答复请求。分派人可用 PATCH plans/{planID} 提交 expected_version 和新的 max_parallel 或 state。
+
+| 状态 | 任务如何继续 |
+| --- | --- |
+| running | 空闲执行端按优先级、截止时间和排队时间领取符合条件的任务 |
+| paused | 当前执行继续，暂停领取。创建时指定 paused 为 true 可以先核对任务组 |
+| stopped | 收回当前执行权，正在处理的任务重新排队。切换到 running 后允许继续 |
+
+分派人失去项目写入权限时，服务停止任务组并取消未结束的执行。恢复权限后，需要重新分派已取消的任务。
 
 ## 执行与接手
 
