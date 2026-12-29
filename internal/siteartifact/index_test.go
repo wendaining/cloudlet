@@ -47,3 +47,20 @@ func TestReadIndex(t *testing.T) {
 		})
 	}
 }
+
+func TestReadHomepage(t *testing.T) {
+	index := entry{name: "index.html", body: "<h1>发布记录</h1>"}
+	asset := entry{name: "help/index.html", body: "帮助"}
+	read := func(files ...entry) ([]byte, error) {
+		archive := makeZIP(t, files)
+		return siteartifact.ReadHomepage(bytes.NewReader(archive), fmt.Sprintf("%x", sha256.Sum256(archive)))
+	}
+	if body, err := read(asset, index); err != nil || string(body) != index.body {
+		t.Fatalf("读取站点根目录的首页: %q, %v", body, err)
+	}
+	for _, files := range [][]entry{{index, index}, {asset}, {{name: "index.html", mode: fs.ModeSymlink}}} {
+		if _, err := read(files...); err == nil {
+			t.Fatal("允许没有唯一首页的归档")
+		}
+	}
+}
