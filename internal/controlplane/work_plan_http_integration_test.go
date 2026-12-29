@@ -38,7 +38,10 @@ func (b *boardTest) completeRevision(t *testing.T, c apigen.WorkClaim) string {
 	}
 	summary := c.Detail.Task.Title + " " + strings.TrimSpace(string(output))
 	event := map[string]any{"kind": "complete", "lease_token": *c.LeaseToken, "summary": summary, "replay_key": uuid.New(),
-		"verification": map[string]any{"name": "git rev-parse HEAD", "exit_code": cmd.ProcessState.ExitCode(), "sha256": fmt.Sprintf("%x", sha256.Sum256(output))}}
+		"verification": map[string]any{
+			"name": "git rev-parse HEAD", "exit_code": cmd.ProcessState.ExitCode(),
+			"sha256": fmt.Sprintf("%x", sha256.Sum256(output)), "git_commit": strings.TrimSpace(string(output)),
+		}}
 	path := b.base + "/runs/" + c.Run.Id.String() + "/events"
 	requestJSON(t, b.owner, "POST", path, event, 200, nil)
 	requestJSON(t, b.owner, "POST", path, event, 200, nil)
@@ -199,7 +202,7 @@ func TestWorkPlanReview(t *testing.T) {
 		var view apigen.WorkPlanDetail
 		requestJSON(t, b.owner, "GET", b.base+"/plans/"+plan.String(), nil, 200, &view)
 		a := view.Nodes[0]
-		if a.Task.Status != "human_review" || !a.Review || a.Run.State != "waiting" || len(a.Requests) != 1 || a.Requests[0].ReviewRunId == nil || *a.Requests[0].ReviewRunId != c.Run.Id {
+		if a.Task.Status != "human_review" || !a.Review || a.Run.State != "waiting" || a.Run.GitCommit == nil || a.Task.GitCommit != nil || len(a.Requests) != 1 || a.Requests[0].ReviewRunId == nil || *a.Requests[0].ReviewRunId != c.Run.Id {
 			t.Fatalf("缺少待验收执行 %+v", a)
 		}
 		if view.Nodes[1].Task.Status != "waiting" || view.Plan.RunningCount != 0 {
@@ -247,9 +250,16 @@ func TestWorkPlanReview(t *testing.T) {
 	if final.Detail.Plan.Key != "join" || len(final.Detail.Dependencies) != 1 || final.Detail.Dependencies[0].BlockerOutcome != summary {
 		t.Fatal("下游没有收到已验收结果")
 	}
+	if commit := final.Detail.Dependencies[0].BlockerCommit; commit == nil || !strings.HasSuffix(summary, *commit) {
+		t.Fatal("缺少已验收的前置提交编号")
+	}
 	b.completeRevision(t, final)
 	done := b.detail(t, first.Run.TaskId)
 	if done.Task.Status != "done" || done.Runs[0].State != "succeeded" || len(done.Runs) != 2 {
 		t.Fatal("验收完成记录不符")
+	}
+	reopened := b.transition(t, done.Task, "reopen", nil, 200)
+	if reopened.GitCommit != nil || b.detail(t, final.Run.TaskId).Dependencies[0].BlockerCommit != nil {
+		t.Fatal("重新打开后仍交接上一次的提交")
 	}
 }

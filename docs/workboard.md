@@ -135,6 +135,8 @@ cloudlet tasks plans update "$PLAN" --project "$PROJECT" --expected-version "$VE
 
 任务可指定一个执行端。省略 agent 的任务由本组任一执行端领取。排队时按任务顺序轮流选择初始队列，领取后显示实际执行端。账号与项目范围和普通分派相同。max_parallel 限制本组同时执行的任务数，范围为 1 至 32。降低上限后，现有执行继续，到达新上限以下才开始新任务。
 
+执行端可在 verification.git_commit 中提交本地验收版本。等待人工验收时，版本记录在对应的执行中。任务完成后，下游可以通过 blocker_commit 读取该版本。重新打开前置任务会清除当前版本，历次执行记录保留。
+
 GET plans 按创建顺序倒序分页，使用 limit 和 before。GET plans/{planID} 在同一数据库快照中读取任务、前置关系、最近一次执行和待答复请求。分派人可用 PATCH plans/{planID} 提交 expected_version 和新的 max_parallel 或 state。
 
 | 状态 | 任务如何继续 |

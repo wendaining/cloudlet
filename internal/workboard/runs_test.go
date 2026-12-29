@@ -46,6 +46,11 @@ func TestRunValidation(t *testing.T) {
 		t.Fatal("失败验收未阻止完成")
 	}
 	in.Verification.ExitCode = 0
+	in.Verification.GitCommit = new("HEAD")
+	if !errors.Is(in.validate(), ErrInvalidInput) {
+		t.Fatal("接受非固定版本")
+	}
+	in.Verification.GitCommit = nil
 	if err := in.validate(); err != nil {
 		t.Fatal(err)
 	}

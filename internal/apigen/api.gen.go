@@ -1783,6 +1783,8 @@ type WorkClaim struct {
 
 // WorkDependency defines model for WorkDependency.
 type WorkDependency struct {
+	// BlockerCommit 本地验收通过的 Git 提交编号。
+	BlockerCommit *WorkGitCommit     `json:"blocker_commit,omitempty"`
 	BlockerId     openapi_types.UUID `json:"blocker_id"`
 	BlockerNumber int64              `json:"blocker_number"`
 
@@ -1844,6 +1846,9 @@ type WorkFeedItem struct {
 	// Unread 在个人更新列表中表示尚未读过的活动。项目活动不包含个人已读状态。
 	Unread bool `json:"unread"`
 }
+
+// WorkGitCommit 本地验收通过的 Git 提交编号。
+type WorkGitCommit = string
 
 // WorkGoal defines model for WorkGoal.
 type WorkGoal struct {
@@ -2105,10 +2110,13 @@ type WorkReviewVerdict string
 
 // WorkRun defines model for WorkRun.
 type WorkRun struct {
-	Agent       string             `json:"agent"`
-	Attempt     int                `json:"attempt"`
-	CreatedAt   time.Time          `json:"created_at"`
-	FinishedAt  *time.Time         `json:"finished_at,omitempty"`
+	Agent      string     `json:"agent"`
+	Attempt    int        `json:"attempt"`
+	CreatedAt  time.Time  `json:"created_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+
+	// GitCommit 本地验收通过的 Git 提交编号。
+	GitCommit   *WorkGitCommit     `json:"git_commit,omitempty"`
 	Id          openapi_types.UUID `json:"id"`
 	LeaseUntil  *time.Time         `json:"lease_until,omitempty"`
 	ProjectId   openapi_types.UUID `json:"project_id"`
@@ -2137,13 +2145,16 @@ type WorkRuns struct {
 
 // WorkTask defines model for WorkTask.
 type WorkTask struct {
-	ClosedReason  string              `json:"closed_reason"`
-	CompletedAt   *time.Time          `json:"completed_at,omitempty"`
-	CreatedAt     time.Time           `json:"created_at"`
-	CreatedBy     openapi_types.UUID  `json:"created_by"`
-	Description   string              `json:"description"`
-	DueAt         *time.Time          `json:"due_at,omitempty"`
-	EtaAt         *time.Time          `json:"eta_at,omitempty"`
+	ClosedReason string             `json:"closed_reason"`
+	CompletedAt  *time.Time         `json:"completed_at,omitempty"`
+	CreatedAt    time.Time          `json:"created_at"`
+	CreatedBy    openapi_types.UUID `json:"created_by"`
+	Description  string             `json:"description"`
+	DueAt        *time.Time         `json:"due_at,omitempty"`
+	EtaAt        *time.Time         `json:"eta_at,omitempty"`
+
+	// GitCommit 本地验收通过的 Git 提交编号。
+	GitCommit     *WorkGitCommit      `json:"git_commit,omitempty"`
 	Id            openapi_types.UUID  `json:"id"`
 	NextStep      string              `json:"next_step"`
 	Number        int64               `json:"number"`
@@ -2271,6 +2282,9 @@ type WorkTrial struct {
 // WorkVerification defines model for WorkVerification.
 type WorkVerification struct {
 	ExitCode *int `json:"exit_code"`
+
+	// GitCommit 本地验收通过的 Git 提交编号。
+	GitCommit *WorkGitCommit `json:"git_commit,omitempty"`
 
 	// InitialDigest 对照执行起始页面的 SHA-256。
 	InitialDigest *string `json:"initial_digest,omitempty"`

@@ -54,7 +54,7 @@ func (s *Store) resolvePlanReview(ctx context.Context, task Task, request TaskRe
 		return fmt.Errorf("保存执行 %s 的验收结果: %w", run.ID, err)
 	}
 	_, err = s.TransitionTask(ctx, task.ProjectID, task.ID, request.RecipientID, TransitionInput{
-		Action: "complete", ExpectedVersion: task.Version, Outcome: run.Summary, approvedReview: true,
+		Action: "complete", ExpectedVersion: task.Version, Outcome: run.Summary, approvedReview: true, gitCommit: run.GitCommit,
 	})
 	return err
 }

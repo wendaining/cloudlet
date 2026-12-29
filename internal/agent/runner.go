@@ -213,6 +213,7 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 	type dependency struct {
 		Number         int64
 		Title, Outcome string
+		Commit         *string `json:"commit,omitempty"`
 	}
 	type plan struct{ Title, Key, Instructions string }
 	type reference struct {
@@ -238,7 +239,7 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 		}
 		for _, dep := range d.Dependencies {
 			if dep.BlockerStatus == apigen.WorkTaskStatusDone {
-				input.Dependencies = append(input.Dependencies, dependency{dep.BlockerNumber, dep.BlockerTitle, dep.BlockerOutcome})
+				input.Dependencies = append(input.Dependencies, dependency{dep.BlockerNumber, dep.BlockerTitle, dep.BlockerOutcome, dep.BlockerCommit})
 			}
 		}
 		for _, ref := range d.Knowledge {

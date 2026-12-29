@@ -6776,6 +6776,10 @@ components:
         - on_track
         - at_risk
         - off_track
+    WorkGitCommit:
+      type: string
+      pattern: '^([0-9a-f]{40}|[0-9a-f]{64})$'
+      description: 本地验收通过的 Git 提交编号。
     WorkTask:
       type: object
       required:
@@ -6817,6 +6821,8 @@ components:
           type: string
         outcome:
           type: string
+        git_commit:
+          $ref: '#/components/schemas/WorkGitCommit'
         waiting_reason:
           type: string
         closed_reason:
@@ -6964,6 +6970,8 @@ components:
         blocker_outcome:
           type: string
           description: 前置任务的完成结果。任务尚未完成时为空。
+        blocker_commit:
+          $ref: '#/components/schemas/WorkGitCommit'
         blocker_owner:
           type: string
           format: uuid
@@ -7887,6 +7895,8 @@ components:
         - summary
         - created_at
       properties:
+        git_commit:
+          $ref: '#/components/schemas/WorkGitCommit'
         id:
           type: string
           format: uuid
@@ -8055,6 +8065,8 @@ components:
         - exit_code
         - sha256
       properties:
+        git_commit:
+          $ref: '#/components/schemas/WorkGitCommit'
         initial_digest:
           type: string
           description: 对照执行起始页面的 SHA-256。

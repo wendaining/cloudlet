@@ -621,7 +621,7 @@ func (h *handler) UpdateWorkKnowledge(c *gin.Context, projectID, entryID uuid.UU
 
 func workTaskResponse(task workboard.Task) apigen.WorkTask {
 	return apigen.WorkTask{
-		Id: task.ID, ProjectId: task.ProjectID, Number: task.Number, Title: task.Title,
+		Id: task.ID, ProjectId: task.ProjectID, Number: task.Number, Title: task.Title, GitCommit: task.GitCommit,
 		Description: task.Description, Status: apigen.WorkTaskStatus(task.Status),
 		Priority: apigen.WorkTaskPriority(task.Priority), NextStep: task.NextStep, Outcome: task.Outcome,
 		WaitingReason: task.WaitingReason, ClosedReason: task.ClosedReason, ParkedUntil: task.ParkedUntil,
@@ -660,7 +660,7 @@ func workDependencyResponse(dependency workboard.Dependency) apigen.WorkDependen
 	return apigen.WorkDependency{
 		TaskId: dependency.TaskID, BlockerId: dependency.BlockerID, BlockerNumber: dependency.BlockerNumber,
 		BlockerTitle: dependency.BlockerTitle, BlockerStatus: apigen.WorkTaskStatus(dependency.BlockerStatus),
-		BlockerOwner: dependency.BlockerOwner, BlockerOutcome: dependency.BlockerOutcome,
+		BlockerOwner: dependency.BlockerOwner, BlockerOutcome: dependency.BlockerOutcome, BlockerCommit: dependency.BlockerCommit,
 	}
 }
 

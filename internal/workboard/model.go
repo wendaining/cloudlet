@@ -84,6 +84,7 @@ func transitionError(format string, args ...any) error {
 }
 
 type Task struct {
+	GitCommit     *string
 	ID            uuid.UUID  `gorm:"column:id;primaryKey"`
 	ProjectID     uuid.UUID  `gorm:"column:project_id"`
 	Number        int64      `gorm:"column:number"`
@@ -146,6 +147,7 @@ type ChecklistItem struct {
 func (ChecklistItem) TableName() string { return "work_checklist_items" }
 
 type Dependency struct {
+	BlockerCommit  *string
 	TaskID         uuid.UUID  `gorm:"column:task_id"`
 	BlockerID      uuid.UUID  `gorm:"column:blocker_id"`
 	BlockerNumber  int64      `gorm:"column:blocker_number"`

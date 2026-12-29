@@ -3052,6 +3052,8 @@ export interface components {
         WorkGoalStatus: "active" | "paused" | "achieved" | "closed";
         /** @enum {string} */
         WorkGoalAssessment: "on_track" | "at_risk" | "off_track";
+        /** @description 本地验收通过的 Git 提交编号。 */
+        WorkGitCommit: string;
         WorkTask: {
             /** Format: uuid */
             id: string;
@@ -3065,6 +3067,7 @@ export interface components {
             priority: components["schemas"]["WorkTaskPriority"];
             next_step: string;
             outcome: string;
+            git_commit?: components["schemas"]["WorkGitCommit"];
             waiting_reason: string;
             closed_reason: string;
             /** Format: date-time */
@@ -3141,6 +3144,7 @@ export interface components {
             blocker_status: components["schemas"]["WorkTaskStatus"];
             /** @description 前置任务的完成结果。任务尚未完成时为空。 */
             blocker_outcome: string;
+            blocker_commit?: components["schemas"]["WorkGitCommit"];
             /** Format: uuid */
             blocker_owner?: string;
         };
@@ -3528,6 +3532,7 @@ export interface components {
         /** @enum {string} */
         WorkRunState: "queued" | "running" | "waiting" | "succeeded" | "failed" | "interrupted" | "cancelled";
         WorkRun: {
+            git_commit?: components["schemas"]["WorkGitCommit"];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -3602,6 +3607,7 @@ export interface components {
         /** @enum {string} */
         WorkRunEventKind: "checkpoint" | "tool" | "artifact" | "decision" | "complete" | "fail";
         WorkVerification: {
+            git_commit?: components["schemas"]["WorkGitCommit"];
             /** @description 对照执行起始页面的 SHA-256。 */
             initial_digest?: string;
             /**

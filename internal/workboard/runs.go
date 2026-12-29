@@ -28,6 +28,7 @@ const (
 )
 
 type Run struct {
+	GitCommit   *string
 	ID          uuid.UUID `gorm:"primaryKey"`
 	ProjectID   uuid.UUID
 	TaskID      uuid.UUID
