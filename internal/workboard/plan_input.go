@@ -32,6 +32,7 @@ type PlanTaskInput struct {
 	Description     string
 	Priority        string
 	Agent           string
+	Review          bool
 	DependsOn       []string
 }
 

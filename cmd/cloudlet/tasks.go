@@ -522,7 +522,7 @@ func newTasksAskCommand(endpoint, cookie, output, project *string) *cobra.Comman
 }
 
 func newTasksAnswerCommand(endpoint, cookie, output, project *string) *cobra.Command {
-	var answer string
+	var answer, verdict string
 	command := &cobra.Command{
 		Use: "answer <request-id>", Short: "Answer a request assigned to the current account", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -530,7 +530,15 @@ func newTasksAnswerCommand(endpoint, cookie, output, project *string) *cobra.Com
 			if err != nil {
 				return err
 			}
-			request, err := api.AnswerWorkRequest(cmd.Context(), *project, args[0], apigen.AnswerWorkRequestRequest{Answer: answer})
+			body := apigen.AnswerWorkRequestRequest{Answer: answer}
+			if verdict != "" {
+				value := apigen.WorkReviewVerdict(verdict)
+				if !value.Valid() {
+					return fmt.Errorf("invalid review verdict %q", verdict)
+				}
+				body.Verdict = &value
+			}
+			request, err := api.AnswerWorkRequest(cmd.Context(), *project, args[0], body)
 			if err != nil {
 				return err
 			}
@@ -538,6 +546,7 @@ func newTasksAnswerCommand(endpoint, cookie, output, project *string) *cobra.Com
 		},
 	}
 	command.Flags().StringVar(&answer, "answer", "", "answer text")
+	command.Flags().StringVar(&verdict, "verdict", "", "approve or revise an execution submitted for review")
 	_ = command.MarkFlagRequired("answer")
 	return command
 }

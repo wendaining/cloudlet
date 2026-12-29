@@ -355,6 +355,24 @@ func (e WorkResourceKind) Valid() bool {
 	}
 }
 
+// Defines values for WorkReviewVerdict.
+const (
+	WorkReviewApprove WorkReviewVerdict = "approve"
+	WorkReviewRevise  WorkReviewVerdict = "revise"
+)
+
+// Valid indicates whether the value is a known member of the WorkReviewVerdict enum.
+func (e WorkReviewVerdict) Valid() bool {
+	switch e {
+	case WorkReviewApprove:
+		return true
+	case WorkReviewRevise:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkRunEventKind.
 const (
 	RunEventArtifact   WorkRunEventKind = "artifact"
@@ -556,7 +574,8 @@ type AddWorkTaskActivityRequest struct {
 
 // AnswerWorkRequestRequest defines model for AnswerWorkRequestRequest.
 type AnswerWorkRequestRequest struct {
-	Answer string `json:"answer"`
+	Answer  string             `json:"answer"`
+	Verdict *WorkReviewVerdict `json:"verdict,omitempty"`
 }
 
 // AttachBrowserArtifactRequest defines model for AttachBrowserArtifactRequest.
@@ -1975,6 +1994,7 @@ type WorkPlanNode struct {
 	Blockers []WorkPlanBlocker `json:"blockers"`
 	Key      string            `json:"key"`
 	Requests []WorkRequest     `json:"requests"`
+	Review   bool              `json:"review"`
 	Run      *WorkRun          `json:"run,omitempty"`
 	Task     WorkTask          `json:"task"`
 }
@@ -1993,13 +2013,16 @@ type WorkPlanTaskInput struct {
 	Agent *string `json:"agent,omitempty"`
 
 	// DependsOn 直接前置任务在本组的 key。每组最多 2000 条依赖。
-	DependsOn       *[]string           `json:"depends_on,omitempty"`
-	Description     *string             `json:"description,omitempty"`
-	ExpectedVersion *int                `json:"expected_version,omitempty"`
-	Key             string              `json:"key"`
-	Priority        *WorkTaskPriority   `json:"priority,omitempty"`
-	TaskId          *openapi_types.UUID `json:"task_id,omitempty"`
-	Title           *string             `json:"title,omitempty"`
+	DependsOn       *[]string         `json:"depends_on,omitempty"`
+	Description     *string           `json:"description,omitempty"`
+	ExpectedVersion *int              `json:"expected_version,omitempty"`
+	Key             string            `json:"key"`
+	Priority        *WorkTaskPriority `json:"priority,omitempty"`
+
+	// Review 本地验收通过后，请分派人确认结果再完成任务。
+	Review *bool               `json:"review,omitempty"`
+	TaskId *openapi_types.UUID `json:"task_id,omitempty"`
+	Title  *string             `json:"title,omitempty"`
 }
 
 // WorkRequest defines model for WorkRequest.
@@ -2016,10 +2039,14 @@ type WorkRequest struct {
 	RequesterId openapi_types.UUID  `json:"requester_id"`
 	ResolvedAt  *time.Time          `json:"resolved_at,omitempty"`
 	ResolvedBy  *openapi_types.UUID `json:"resolved_by,omitempty"`
+
+	// ReviewRunId 等待分派人验收的执行。答复这类请求时需要提供 verdict。
+	ReviewRunId *openapi_types.UUID `json:"review_run_id,omitempty"`
 	Status      WorkRequestStatus   `json:"status"`
 	TaskId      openapi_types.UUID  `json:"task_id"`
 	Title       string              `json:"title"`
 	UpdatedAt   time.Time           `json:"updated_at"`
+	Verdict     *WorkReviewVerdict  `json:"verdict,omitempty"`
 }
 
 // WorkRequestHistory defines model for WorkRequestHistory.
@@ -2072,6 +2099,9 @@ type WorkResourceLoan struct {
 type WorkResources struct {
 	Resources []WorkResource `json:"resources"`
 }
+
+// WorkReviewVerdict defines model for WorkReviewVerdict.
+type WorkReviewVerdict string
 
 // WorkRun defines model for WorkRun.
 type WorkRun struct {
@@ -2190,6 +2220,7 @@ type WorkTaskPlan struct {
 	Id           openapi_types.UUID `json:"id"`
 	Instructions string             `json:"instructions"`
 	Key          string             `json:"key"`
+	Review       bool               `json:"review"`
 	Title        string             `json:"title"`
 }
 

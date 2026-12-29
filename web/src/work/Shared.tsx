@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Alert, Button, Form, Input, Spin } from 'antd';
+import { Alert, Button, Form, Input, Radio, Spin } from 'antd';
 import {
   ArrowUp,
   Check,
@@ -119,26 +119,32 @@ export function Decision({
   userID: string;
   manage?: boolean;
 }) {
-  const [form] = Form.useForm<{ answer: string }>();
+  const [form] = Form.useForm<{
+    answer: string;
+    verdict?: Request['verdict'];
+  }>();
   const { mutate, error, isPending } = useChange();
   const api = boardAPI(request.project_id);
   const open = request.status === 'open';
   const [withdrawing, setWithdrawing] = useState(false);
   const recipient = request.recipient_id === userID;
   const answer = open && recipient && !withdrawing;
+  const review = Boolean(request.review_run_id);
   const withdraw = open && (manage || request.requester_id === userID);
   return (
     <div className={s.request} data-open={open}>
       <div className={s.requestHead}>
         <MessageSquareText size={15} />
         <b>{kindText[request.kind]}</b>
-        {request.blocking && open
-          ? '答复后继续'
-          : open
-            ? '等待答复'
-            : request.status === 'answered'
-              ? '已答复'
-              : '已撤回'}
+        {review && open
+          ? '等待人工验收'
+          : request.blocking && open
+            ? '答复后继续'
+            : open
+              ? '等待答复'
+              : request.status === 'answered'
+                ? '已答复'
+                : '已撤回'}
         <time>{date(request.created_at)}</time>
       </div>
       <h4>{request.title}</h4>
@@ -146,7 +152,11 @@ export function Decision({
       {!open && (
         <div className={s.reply}>
           <Check size={16} />
-          <p>{request.answer}</p>
+          <p>
+            {request.verdict === 'approve' && <b>验收通过 </b>}
+            {request.verdict === 'revise' && <b>退回修改 </b>}
+            {request.answer}
+          </p>
         </div>
       )}
       {(answer || withdraw) && (
@@ -161,6 +171,21 @@ export function Decision({
             )
           }
         >
+          {answer && review && (
+            <Form.Item
+              name="verdict"
+              preserve={false}
+              rules={[{ required: true, message: '请选择验收结果' }]}
+            >
+              <Radio.Group
+                aria-label="验收结果"
+                options={[
+                  { label: '验收通过', value: 'approve' },
+                  { label: '退回修改', value: 'revise' },
+                ]}
+              />
+            </Form.Item>
+          )}
           {answer && request.options.length > 0 && (
             <div className={s.choices}>
               {request.options.map((option) => (
@@ -196,7 +221,7 @@ export function Decision({
               htmlType="submit"
               loading={isPending}
             >
-              {answer ? '提交答复' : '撤回请求'}
+              {answer ? (review ? '提交验收结果' : '提交答复') : '撤回请求'}
             </Button>
             {recipient && withdraw && (
               <Button

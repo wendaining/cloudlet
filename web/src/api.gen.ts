@@ -2955,6 +2955,8 @@ export interface components {
             task_id?: string;
             expected_version?: number;
             agent?: string;
+            /** @description 本地验收通过后，请分派人确认结果再完成任务。 */
+            review?: boolean;
             /** @description 直接前置任务在本组的 key。每组最多 2000 条依赖。 */
             depends_on?: string[];
         };
@@ -2978,6 +2980,7 @@ export interface components {
             max_parallel?: number;
         };
         WorkTaskPlan: {
+            review: boolean;
             /** Format: uuid */
             id: string;
             title: string;
@@ -3017,6 +3020,7 @@ export interface components {
             status: components["schemas"]["WorkTaskStatus"];
         };
         WorkPlanNode: {
+            review: boolean;
             key: string;
             /** @description 指定的执行端。空字符串表示共享领取。 */
             agent: string;
@@ -3140,6 +3144,8 @@ export interface components {
             /** Format: uuid */
             blocker_owner?: string;
         };
+        /** @enum {string} */
+        WorkReviewVerdict: "approve" | "revise";
         WorkRequest: {
             /** Format: uuid */
             id: string;
@@ -3148,6 +3154,12 @@ export interface components {
             /** Format: uuid */
             task_id: string;
             kind: components["schemas"]["WorkRequestKind"];
+            /**
+             * Format: uuid
+             * @description 等待分派人验收的执行。答复这类请求时需要提供 verdict。
+             */
+            review_run_id?: string;
+            verdict?: components["schemas"]["WorkReviewVerdict"];
             title: string;
             body: string;
             options: string[];
@@ -3269,6 +3281,7 @@ export interface components {
             blocking?: boolean;
         };
         AnswerWorkRequestRequest: {
+            verdict?: components["schemas"]["WorkReviewVerdict"];
             answer: string;
         };
         WithdrawWorkRequestRequest: {

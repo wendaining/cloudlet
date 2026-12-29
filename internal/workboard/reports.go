@@ -201,11 +201,22 @@ func (s *Store) Report(ctx context.Context, projectID, runID, actorID uuid.UUID,
 				return err
 			}
 		case "complete":
+			proof := fmt.Sprintf("验收程序 %s\n退出码 %d\nSHA-256 %s", in.Verification.Name, in.Verification.ExitCode, in.Verification.SHA256)
+			event.Detail = joinDetail(event.Detail, proof)
+			var review bool
+			if err := tx.Model(&PlanTask{}).Select("review").Where("task_id=?", task.ID).Scan(&review).Error; err != nil {
+				return fmt.Errorf("读取任务 %s 的验收要求: %w", task.ID, err)
+			}
+			if review {
+				event.Kind = "review_submitted"
+				if err := board.submitPlanReview(ctx, task, run, event.Summary, proof, now); err != nil {
+					return err
+				}
+				break
+			}
 			if err := finishRun(tx, run, RunSucceeded, event.Summary, now); err != nil {
 				return err
 			}
-			proof := fmt.Sprintf("验收程序 %s\n退出码 %d\nSHA-256 %s", in.Verification.Name, in.Verification.ExitCode, in.Verification.SHA256)
-			event.Detail = joinDetail(event.Detail, proof)
 			if _, err := board.TransitionTask(ctx, projectID, task.ID, actorID, TransitionInput{
 				Action: "complete", ExpectedVersion: task.Version, Outcome: event.Summary, verifiedTrial: in.Verification.OutputResourceID != nil,
 			}); err != nil {

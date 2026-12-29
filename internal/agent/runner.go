@@ -205,7 +205,10 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 		Title string
 		Done  bool
 	}
-	type decision struct{ Question, Context, Status, Answer string }
+	type decision struct {
+		Question, Context, Status, Answer string
+		Verdict                           *apigen.WorkReviewVerdict `json:"verdict,omitempty"`
+	}
 	type note struct{ Kind, Summary, Detail string }
 	type dependency struct {
 		Number         int64
@@ -245,7 +248,7 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 			input.Steps = append(input.Steps, step{Title: c.Title, Done: c.CompletedAt != nil})
 		}
 		for _, q := range d.Requests {
-			input.Decisions = append(input.Decisions, decision{Question: q.Title, Context: q.Body, Status: string(q.Status), Answer: q.Answer})
+			input.Decisions = append(input.Decisions, decision{Question: q.Title, Context: q.Body, Status: string(q.Status), Answer: q.Answer, Verdict: q.Verdict})
 		}
 	}
 	if e := d.LastCheckpoint; e != nil && e.Kind == "checkpoint" && e.RunId != nil {

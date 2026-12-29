@@ -57,6 +57,7 @@ type UpdateTaskInput struct {
 
 type TransitionInput struct {
 	verifiedTrial   bool
+	approvedReview  bool
 	Action          string
 	ExpectedVersion int
 	Note            string
@@ -69,6 +70,7 @@ type TransitionInput struct {
 }
 
 type CreateRequestInput struct {
+	reviewRunID *uuid.UUID
 	Kind        string
 	Title       string
 	Body        string
@@ -479,7 +481,7 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 			return err
 		}
 		from := before.Status
-		if task.Status == TaskStatusHumanReview {
+		if task.Status == TaskStatusHumanReview && !input.approvedReview {
 			return transitionError("请先回答或撤回阻塞请求")
 		}
 		if input.Action == "resume" || input.Action == "start" || input.Action == "complete" {
@@ -612,22 +614,11 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 			}
 			summary = eventSummary(input.Note, "提交评审")
 		case "complete":
-			if task.Status != TaskStatusInProgress {
+			if task.Status != TaskStatusInProgress && !input.approvedReview {
 				return allowedTransitionError(task.Status, input.Action)
 			}
-			check, err := s.latestCheck(tx, task, true)
-			if err != nil {
+			if err := s.checkCompletion(tx, task); err != nil {
 				return err
-			}
-			if check != nil && (!check.Passed || len(check.Changes) > 0) {
-				return transitionError("请先通过当前版本的站点验收")
-			}
-			var pending int64
-			if err := tx.Model(&ChecklistItem{}).Where("task_id = ? AND completed_at IS NULL", taskID).Count(&pending).Error; err != nil {
-				return fmt.Errorf("核对任务 %s 的检查项: %w", taskID, err)
-			}
-			if pending > 0 {
-				return transitionError("仍有 %d 项检查尚未完成", pending)
 			}
 			outcome, err := normalizeText(input.Outcome, "完成结果", 1, maxKnowledgeBody)
 			if err != nil {
@@ -776,6 +767,24 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 		return Task{}, err
 	}
 	return updated, nil
+}
+
+func (s *Store) checkCompletion(tx *gorm.DB, task Task) error {
+	check, err := s.latestCheck(tx, task, true)
+	if err != nil {
+		return err
+	}
+	if check != nil && (!check.Passed || len(check.Changes) > 0) {
+		return transitionError("请先通过当前版本的站点验收")
+	}
+	var pending int64
+	if err := tx.Model(&ChecklistItem{}).Where("task_id=? AND completed_at IS NULL", task.ID).Count(&pending).Error; err != nil {
+		return fmt.Errorf("核对任务 %s 的检查项: %w", task.ID, err)
+	}
+	if pending > 0 {
+		return transitionError("仍有 %d 项检查尚未完成", pending)
+	}
+	return nil
 }
 
 func (s *Store) AddTaskActivity(ctx context.Context, projectID, taskID, actorID uuid.UUID, summary, detail string) (TaskEvent, error) {
@@ -1185,6 +1194,10 @@ func (s *Store) CreateTaskRequest(ctx context.Context, projectID, taskID, actorI
 		if err := ensureProjectMember(tx, projectID, input.RecipientID); err != nil {
 			return err
 		}
+		if input.reviewRunID != nil {
+			request.ReviewRunID = input.reviewRunID
+			request.ReviewVersion = new(task.Version + 1)
+		}
 		if err := tx.Create(&request).Error; err != nil {
 			return fmt.Errorf("创建任务请求: %w", err)
 		}
@@ -1215,7 +1228,7 @@ func (s *Store) CreateTaskRequest(ctx context.Context, projectID, taskID, actorI
 	return request, nil
 }
 
-func (s *Store) AnswerRequest(ctx context.Context, projectID, requestID, actorID uuid.UUID, answer string) (TaskRequest, error) {
+func (s *Store) AnswerRequest(ctx context.Context, projectID, requestID, actorID uuid.UUID, answer, verdict string) (TaskRequest, error) {
 	answer, err := normalizeText(answer, "回答内容", 1, 4000)
 	if err != nil {
 		return TaskRequest{}, err
@@ -1223,13 +1236,24 @@ func (s *Store) AnswerRequest(ctx context.Context, projectID, requestID, actorID
 	now := time.Now().UTC()
 	var updated TaskRequest
 	err = s.writeTransaction(ctx, func(tx *gorm.DB) error {
+		if verdict != "" {
+			if verdict != "approve" && verdict != "revise" {
+				return invalid("验收决定无效")
+			}
+			if err := lockExecutorMember(tx, projectID, actorID); err != nil {
+				return err
+			}
+			if err := lockDependencies(tx, projectID); err != nil {
+				return err
+			}
+		}
 		if err := tx.Where("project_id = ? AND id = ?", projectID, requestID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&updated).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
 			return err
 		}
-		if updated.Status == RequestStatusAnswered && updated.ResolvedBy != nil && *updated.ResolvedBy == actorID && updated.Answer == answer {
+		if updated.Status == RequestStatusAnswered && updated.ResolvedBy != nil && *updated.ResolvedBy == actorID && updated.Answer == answer && updated.Verdict == verdict {
 			return nil
 		}
 		if updated.Status != RequestStatusOpen {
@@ -1238,13 +1262,17 @@ func (s *Store) AnswerRequest(ctx context.Context, projectID, requestID, actorID
 		if updated.RecipientID != actorID {
 			return forbidden("只有指定接收人可以回答请求")
 		}
+		if (updated.ReviewRunID != nil) != (verdict != "") {
+			return invalid("任务组验收请求需要指定通过或退回，其他请求只需答复")
+		}
+		updated.Verdict = verdict
 		updated.Status = RequestStatusAnswered
 		updated.Answer = answer
 		updated.ResolvedBy = &actorID
 		updated.ResolvedAt = &now
 		updated.UpdatedAt = now
 		if err := tx.Model(&TaskRequest{}).Where("project_id = ? AND id = ?", projectID, requestID).Updates(map[string]any{
-			"status": updated.Status, "answer": answer, "resolved_by": actorID, "resolved_at": now, "updated_at": now,
+			"status": updated.Status, "answer": answer, "verdict": verdict, "resolved_by": actorID, "resolved_at": now, "updated_at": now,
 		}).Error; err != nil {
 			return fmt.Errorf("回答请求 %s: %w", requestID, err)
 		}
@@ -1254,6 +1282,9 @@ func (s *Store) AnswerRequest(ctx context.Context, projectID, requestID, actorID
 		}
 		if err := recordTaskEvent(tx, &task, actorID, "request_answered", "已回答请求："+updated.Title, answer, nil, nil, now); err != nil {
 			return err
+		}
+		if updated.ReviewRunID != nil {
+			return s.withDB(tx).resolvePlanReview(ctx, task, updated, now)
 		}
 		return s.releaseTaskAfterRequest(tx, task, actorID, now)
 	})

@@ -47,7 +47,7 @@ func (h *handler) CreateWorkPlan(c *gin.Context, projectID uuid.UUID) {
 	for i, item := range body.Tasks {
 		node := workboard.PlanTaskInput{
 			Key: item.Key, TaskID: item.TaskId, Title: stringValue(item.Title), Description: stringValue(item.Description),
-			Agent: stringValue(item.Agent),
+			Agent: stringValue(item.Agent), Review: boolValue(item.Review),
 		}
 		if item.Priority != nil {
 			node.Priority = string(*item.Priority)
@@ -110,7 +110,7 @@ func (h *handler) writePlan(c *gin.Context, projectID, planID uuid.UUID, status 
 	reply := apigen.WorkPlanDetail{Plan: planResponse(detail.Plan), Nodes: make([]apigen.WorkPlanNode, len(detail.Nodes))}
 	for i, item := range detail.Nodes {
 		node := apigen.WorkPlanNode{
-			Key: item.TaskKey, Agent: item.Agent, Task: workTaskResponse(item.Task),
+			Key: item.TaskKey, Agent: item.Agent, Review: item.Review, Task: workTaskResponse(item.Task),
 			Blockers: make([]apigen.WorkPlanBlocker, len(item.Blockers)),
 			Requests: make([]apigen.WorkRequest, len(item.Requests)),
 		}

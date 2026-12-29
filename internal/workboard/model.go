@@ -156,22 +156,25 @@ type Dependency struct {
 }
 
 type TaskRequest struct {
-	ID          uuid.UUID  `gorm:"column:id;primaryKey"`
-	ProjectID   uuid.UUID  `gorm:"column:project_id"`
-	TaskID      uuid.UUID  `gorm:"column:task_id"`
-	Kind        string     `gorm:"column:kind"`
-	Title       string     `gorm:"column:title"`
-	Body        string     `gorm:"column:body"`
-	Options     []string   `gorm:"column:options;type:jsonb;serializer:json"`
-	RequesterID uuid.UUID  `gorm:"column:requester_id"`
-	RecipientID uuid.UUID  `gorm:"column:recipient_id"`
-	Blocking    bool       `gorm:"column:blocking"`
-	Status      string     `gorm:"column:status"`
-	Answer      string     `gorm:"column:answer"`
-	ResolvedBy  *uuid.UUID `gorm:"column:resolved_by"`
-	ResolvedAt  *time.Time `gorm:"column:resolved_at"`
-	CreatedAt   time.Time  `gorm:"column:created_at"`
-	UpdatedAt   time.Time  `gorm:"column:updated_at"`
+	ReviewRunID   *uuid.UUID
+	ReviewVersion *int
+	Verdict       string
+	ID            uuid.UUID  `gorm:"column:id;primaryKey"`
+	ProjectID     uuid.UUID  `gorm:"column:project_id"`
+	TaskID        uuid.UUID  `gorm:"column:task_id"`
+	Kind          string     `gorm:"column:kind"`
+	Title         string     `gorm:"column:title"`
+	Body          string     `gorm:"column:body"`
+	Options       []string   `gorm:"column:options;type:jsonb;serializer:json"`
+	RequesterID   uuid.UUID  `gorm:"column:requester_id"`
+	RecipientID   uuid.UUID  `gorm:"column:recipient_id"`
+	Blocking      bool       `gorm:"column:blocking"`
+	Status        string     `gorm:"column:status"`
+	Answer        string     `gorm:"column:answer"`
+	ResolvedBy    *uuid.UUID `gorm:"column:resolved_by"`
+	ResolvedAt    *time.Time `gorm:"column:resolved_at"`
+	CreatedAt     time.Time  `gorm:"column:created_at"`
+	UpdatedAt     time.Time  `gorm:"column:updated_at"`
 }
 
 func (TaskRequest) TableName() string { return "work_requests" }

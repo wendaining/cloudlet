@@ -180,3 +180,76 @@ func TestWorkPlanClients(t *testing.T) {
 		t.Fatal(page)
 	}
 }
+
+func TestWorkPlanReview(t *testing.T) {
+	b := newBoardTest(t)
+	var detail apigen.WorkPlanDetail
+	requestJSON(t, b.owner, "POST", b.base+"/plans", map[string]any{
+		"request_id": uuid.New(), "title": "发布前核对", "agents": []string{"build"}, "max_parallel": 1,
+		"tasks": []map[string]any{
+			{"key": "a", "title": "核对发布版本", "review": true},
+			{"key": "join", "title": "整理清单", "depends_on": []string{"a"}},
+			{"key": "other", "title": "独立核对"},
+		},
+	}, 201, &detail)
+	plan := detail.Plan.Id
+	claim := func() apigen.WorkClaim { return b.claimPlan(t, plan, "build", true) }
+	requestFor := func(c apigen.WorkClaim) apigen.WorkRequest {
+		t.Helper()
+		var view apigen.WorkPlanDetail
+		requestJSON(t, b.owner, "GET", b.base+"/plans/"+plan.String(), nil, 200, &view)
+		a := view.Nodes[0]
+		if a.Task.Status != "human_review" || !a.Review || a.Run.State != "waiting" || len(a.Requests) != 1 || a.Requests[0].ReviewRunId == nil || *a.Requests[0].ReviewRunId != c.Run.Id {
+			t.Fatalf("缺少待验收执行 %+v", a)
+		}
+		if view.Nodes[1].Task.Status != "waiting" || view.Plan.RunningCount != 0 {
+			t.Fatal("验收放行了下游或占用并发名额")
+		}
+		return a.Requests[0]
+	}
+	first := claim()
+	b.completeRevision(t, first)
+	review := requestFor(first)
+	other := claim()
+	if other.Detail.Plan.Key != "other" {
+		t.Fatal("独立任务未继续")
+	}
+	b.completeRevision(t, other)
+	b.claimPlan(t, plan, "build", false)
+	var inbox apigen.WorkInbox
+	requestJSON(t, b.owner, "GET", b.server.URL+"/api/v1/inbox", nil, 200, &inbox)
+	if len(inbox.Requests) != 1 || inbox.Requests[0].Request.ReviewRunId == nil || *inbox.Requests[0].Request.ReviewRunId != first.Run.Id {
+		t.Fatal("收件箱缺少验收请求")
+	}
+	path := b.base + "/requests/" + review.Id.String() + "/answer"
+	approve := map[string]any{"verdict": "approve", "answer": "已核实提交"}
+	requestJSON(t, b.viewer, "POST", path, approve, 403, nil)
+	requestJSON(t, b.owner, "POST", path, map[string]any{"answer": "已核实提交"}, 400, nil)
+	task := b.detail(t, first.Run.TaskId).Task
+	taskURL := b.base + "/tasks/" + task.Id.String()
+	requestJSON(t, b.owner, "POST", taskURL+"/runs", map[string]any{"agent": "build", "expected_version": task.Version}, 409, nil)
+	requestJSON(t, b.owner, "PATCH", taskURL, map[string]any{"description": "需要保留完整编号", "expected_version": task.Version}, 200, nil)
+	requestJSON(t, b.owner, "POST", path, approve, 409, nil)
+	revision := map[string]any{"verdict": "revise", "answer": "请核对完整编号"}
+	requestJSON(t, b.owner, "POST", path, revision, 200, nil)
+	requestJSON(t, b.owner, "POST", path, revision, 200, nil)
+	requestJSON(t, b.owner, "POST", path, approve, 409, nil)
+	second := claim()
+	if second.Run.Attempt != 2 || second.Run.TaskId != first.Run.TaskId || second.Detail.Requests[0].Answer != "请核对完整编号" || *second.Detail.Requests[0].Verdict != "revise" {
+		t.Fatal("缺少修改要求")
+	}
+	summary := b.completeRevision(t, second)
+	approval := requestFor(second)
+	path = b.base + "/requests/" + approval.Id.String() + "/answer"
+	requestJSON(t, b.owner, "POST", path, approve, 200, nil)
+	requestJSON(t, b.owner, "POST", path, approve, 200, nil)
+	final := claim()
+	if final.Detail.Plan.Key != "join" || len(final.Detail.Dependencies) != 1 || final.Detail.Dependencies[0].BlockerOutcome != summary {
+		t.Fatal("下游没有收到已验收结果")
+	}
+	b.completeRevision(t, final)
+	done := b.detail(t, first.Run.TaskId)
+	if done.Task.Status != "done" || done.Runs[0].State != "succeeded" || len(done.Runs) != 2 {
+		t.Fatal("验收完成记录不符")
+	}
+}

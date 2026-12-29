@@ -6587,6 +6587,9 @@ components:
         task_id: { type: string, format: uuid }
         expected_version: { type: integer, minimum: 1 }
         agent: { type: string }
+        review:
+          type: boolean
+          description: 本地验收通过后，请分派人确认结果再完成任务。
         depends_on:
           type: array
           description: 直接前置任务在本组的 key。每组最多 2000 条依赖。
@@ -6625,8 +6628,9 @@ components:
         max_parallel: { type: integer, minimum: 1, maximum: 32 }
     WorkTaskPlan:
       type: object
-      required: [id, title, key, instructions, agents, created_by]
+      required: [id, title, key, instructions, agents, created_by, review]
       properties:
+        review: { type: boolean }
         id: { type: string, format: uuid }
         title: { type: string }
         key: { type: string }
@@ -6679,8 +6683,9 @@ components:
           $ref: '#/components/schemas/WorkTaskStatus'
     WorkPlanNode:
       type: object
-      required: [key, agent, task, blockers, requests]
+      required: [key, agent, task, blockers, requests, review]
       properties:
+        review: { type: boolean }
         key: { type: string }
         agent:
           type: string
@@ -6962,6 +6967,10 @@ components:
         blocker_owner:
           type: string
           format: uuid
+    WorkReviewVerdict:
+      type: string
+      enum: [approve, revise]
+      x-enum-varnames: [WorkReviewApprove, WorkReviewRevise]
     WorkRequest:
       type: object
       required:
@@ -6991,6 +7000,12 @@ components:
           format: uuid
         kind:
           $ref: '#/components/schemas/WorkRequestKind'
+        review_run_id:
+          type: string
+          format: uuid
+          description: 等待分派人验收的执行。答复这类请求时需要提供 verdict。
+        verdict:
+          $ref: '#/components/schemas/WorkReviewVerdict'
         title:
           type: string
         body:
@@ -7295,6 +7310,8 @@ components:
       required:
         - answer
       properties:
+        verdict:
+          $ref: '#/components/schemas/WorkReviewVerdict'
         answer:
           type: string
           minLength: 1

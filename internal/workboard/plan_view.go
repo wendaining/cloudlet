@@ -39,6 +39,7 @@ type PlanDetail struct {
 }
 
 type TaskPlan struct {
+	Review       bool
 	ID           uuid.UUID
 	CreatedBy    uuid.UUID
 	Title        string
@@ -49,7 +50,7 @@ type TaskPlan struct {
 
 func taskPlan(tx *gorm.DB, id uuid.UUID) (*TaskPlan, error) {
 	var plan TaskPlan
-	err := tx.Table("work_plan_tasks n").Select("p.id,p.title,p.created_by,p.instructions,p.agents,n.task_key").
+	err := tx.Table("work_plan_tasks n").Select("p.id,p.title,p.created_by,p.instructions,p.agents,n.task_key,n.review").
 		Joins("JOIN work_plans p ON p.id=n.plan_id").Where("n.task_id=?", id).Take(&plan).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil

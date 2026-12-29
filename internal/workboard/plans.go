@@ -47,6 +47,7 @@ type PlanTask struct {
 	TaskKey   string
 	Position  int
 	Agent     string
+	Review    bool
 }
 
 func (PlanTask) TableName() string { return "work_plan_tasks" }
@@ -60,6 +61,9 @@ func assignPlanTask(tx *gorm.DB, task Task, actor uuid.UUID, agent string) error
 	}
 	if plan.CreatedBy != actor {
 		return forbidden("只有任务组分派人可以重新分派任务")
+	}
+	if plan.Review && task.Status == TaskStatusHumanReview {
+		return conflict("请先处理任务组中的待答复请求")
 	}
 	if !slices.Contains(plan.Agents, agent) {
 		return invalid("执行端 %q 不在任务组中", agent)
@@ -169,7 +173,9 @@ func (s *Store) addPlanTasks(ctx context.Context, plan Plan, inputs []PlanTaskIn
 		if _, err := enqueue(s.db, task, actor, agent, 1, "等待执行端领取"); err != nil {
 			return fmt.Errorf("分派任务 %s: %w", item.Key, err)
 		}
-		links = append(links, PlanTask{ProjectID: project, PlanID: plan.ID, TaskID: task.ID, TaskKey: item.Key, Position: i + 1, Agent: item.Agent})
+		links = append(links, PlanTask{
+			ProjectID: project, PlanID: plan.ID, TaskID: task.ID, TaskKey: item.Key, Position: i + 1, Agent: item.Agent, Review: item.Review,
+		})
 	}
 	if err := s.db.Create(&links).Error; err != nil {
 		return fmt.Errorf("保存任务组 %s 的任务: %w", plan.ID, err)

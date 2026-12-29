@@ -374,7 +374,11 @@ func (h *handler) AnswerWorkRequest(c *gin.Context, projectID, requestID uuid.UU
 	if !decodeWorkBody(c, &body) {
 		return
 	}
-	request, err := h.workboard.AnswerRequest(c.Request.Context(), projectID, requestID, uuid.MustParse(user.ID), body.Answer)
+	var verdict string
+	if body.Verdict != nil {
+		verdict = string(*body.Verdict)
+	}
+	request, err := h.workboard.AnswerRequest(c.Request.Context(), projectID, requestID, uuid.MustParse(user.ID), body.Answer, verdict)
 	if err != nil {
 		h.workError(c, err)
 		return
@@ -661,7 +665,12 @@ func workDependencyResponse(dependency workboard.Dependency) apigen.WorkDependen
 }
 
 func workRequestResponse(request workboard.TaskRequest) apigen.WorkRequest {
+	var verdict *apigen.WorkReviewVerdict
+	if request.Verdict != "" {
+		verdict = new(apigen.WorkReviewVerdict(request.Verdict))
+	}
 	return apigen.WorkRequest{
+		ReviewRunId: request.ReviewRunID, Verdict: verdict,
 		Id: request.ID, ProjectId: request.ProjectID, TaskId: request.TaskID,
 		Kind: apigen.WorkRequestKind(request.Kind), Title: request.Title, Body: request.Body,
 		Options: append([]string{}, request.Options...), RequesterId: request.RequesterID,
@@ -704,7 +713,7 @@ func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.Wor
 	}
 	var plan *apigen.WorkTaskPlan
 	if p := detail.Plan; p != nil {
-		plan = &apigen.WorkTaskPlan{Id: p.ID, Title: p.Title, Instructions: p.Instructions, Key: p.TaskKey, Agents: p.Agents, CreatedBy: p.CreatedBy}
+		plan = &apigen.WorkTaskPlan{Id: p.ID, Title: p.Title, Instructions: p.Instructions, Key: p.TaskKey, Agents: p.Agents, CreatedBy: p.CreatedBy, Review: p.Review}
 	}
 	return apigen.WorkTaskDetail{
 		Plan:               plan,

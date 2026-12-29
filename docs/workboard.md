@@ -143,6 +143,14 @@ GET plans 按创建顺序倒序分页，使用 limit 和 before。GET plans/{pla
 | paused | 当前执行继续，暂停领取。创建时指定 paused 为 true 可以先核对任务组 |
 | stopped | 收回当前执行权，正在处理的任务重新排队。切换到 running 后允许继续 |
 
+每项任务可以设置 `"review": true`。本地程序通过后，分派人在收件箱或任务详情中核对结果与验收记录。选择验收通过会完成任务并检查下游依赖。退回修改会把意见交给下一轮执行端，已经完成的其他分支保留结果。验收期间任务版本发生变化时，需要退回并重新验收。
+
+通过 CLI 答复时，使用收件箱中带 review_run_id 的请求编号。验收通过使用 approve，退回修改使用 revise。
+
+```sh
+cloudlet tasks answer "$REQUEST" --project "$PROJECT" --verdict revise --answer '请补充完整的版本编号'
+```
+
 分派人失去项目写入权限时，服务停止任务组并取消未结束的执行。恢复权限后，需要重新分派已取消的任务。
 
 ## 执行与接手
