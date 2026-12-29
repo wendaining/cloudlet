@@ -1,5 +1,5 @@
 // Package agent runs an explicitly configured local Codex and verifier.
-// Server input is never used to select executables, arguments, or directories.
+// The operator selects the checkout, worktree root and verification command.
 package agent
 
 import (
@@ -27,6 +27,8 @@ type Config struct {
 	Preview   Preview
 	ProjectID string
 	PlanID    *uuid.UUID
+	Worktrees string
+	Parallel  int
 	Agent     string
 	Directory string
 	Sandbox   string
@@ -38,6 +40,7 @@ type Config struct {
 }
 
 type programs struct {
+	taskKey   string
 	codex     string
 	verify    []string
 	directory string
@@ -137,6 +140,9 @@ func (w *excerpt) Write(p []byte) (int, error) {
 
 func (p programs) verifyResult(ctx context.Context) (apigen.WorkVerification, string, error) {
 	cmd := command(ctx, p.directory, p.verify)
+	if p.taskKey != "" {
+		cmd.Env = append(cmd.Env, "CLOUDLET_TASK_KEY="+p.taskKey)
+	}
 	hash := sha256.New()
 	var output excerpt
 	stream := io.MultiWriter(hash, &output)

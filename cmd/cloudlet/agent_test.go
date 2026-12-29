@@ -40,3 +40,26 @@ func TestWatchPreviewConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestWatchParallelOptions(t *testing.T) {
+	t.Setenv("CLOUDLET_COOKIE", "")
+	for _, test := range []struct {
+		flags []string
+		want  string
+	}{
+		{[]string{"--parallel", "0"}, "between 1 and 32"},
+		{[]string{"--parallel", "33"}, "between 1 and 32"},
+		{[]string{"--parallel", "2"}, "requires --worktrees"},
+		{[]string{"--worktrees", t.TempDir()}, "requires --plan"},
+		{[]string{"--plan", "unknown"}, "plan ID"},
+	} {
+		cmd := newAgentCommand()
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		args := append([]string{"watch", "--project", "project", "--workspace", t.TempDir()}, test.flags...)
+		cmd.SetArgs(append(args, "--", "git", "status"))
+		if err := cmd.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Fatalf("%v: %v", test.flags, err)
+		}
+	}
+}

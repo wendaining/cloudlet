@@ -7,15 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/wendaining/cloudlet/internal/apigen"
 	"github.com/wendaining/cloudlet/pkg/client"
+	"golang.org/x/sync/errgroup"
 )
 
 type runner struct {
@@ -23,6 +27,8 @@ type runner struct {
 	cfg      Config
 	programs programs
 	log      io.Writer
+	logMu    *sync.Mutex
+	trees    *worktrees
 }
 
 func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) error {
@@ -46,6 +52,12 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 		return err
 	}
 	cfg.Preview = preview
+	if cfg.Parallel < 0 || cfg.Parallel > 32 || cfg.Parallel > 1 && cfg.Worktrees == "" {
+		return errors.New("parallel execution requires isolated worktrees and at most 32 workers")
+	}
+	if cfg.Worktrees != "" && (cfg.PlanID == nil || cfg.Preview.enabled() || cfg.trial != nil) {
+		return errors.New("isolated worktrees require a plan without a shared site preview or evaluation")
+	}
 	programs, err := resolve(cfg)
 	if err != nil {
 		return err
@@ -55,6 +67,27 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 	}
 	if err := command(ctx, programs.directory, []string{programs.codex, "login", "status"}).Run(); err != nil {
 		return fmt.Errorf("check local Codex login: %w", err)
+	}
+	if cfg.PlanID != nil {
+		view, err := api.GetWorkPlan(ctx, cfg.ProjectID, cfg.PlanID.String())
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(view.Plan.Agents, cfg.Agent) {
+			return fmt.Errorf("executor %q is outside plan %s", cfg.Agent, cfg.PlanID)
+		}
+	}
+	worker := runner{api: api, cfg: cfg, programs: programs, log: log, logMu: &sync.Mutex{}}
+	if cfg.Worktrees != "" {
+		worker.trees, err = newWorktrees(ctx, programs.directory, cfg.Worktrees, *cfg.PlanID)
+		if err != nil {
+			return err
+		}
+		group, groupCtx := errgroup.WithContext(ctx)
+		for range max(cfg.Parallel, 1) {
+			group.Go(func() error { return worker.watch(groupCtx) })
+		}
+		return group.Wait()
 	}
 	// Do not let two executors interleave file changes in one workspace.
 	gitdir, err := command(ctx, programs.directory, []string{"git", "rev-parse", "--absolute-git-dir"}).Output()
@@ -66,9 +99,13 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 		return err
 	}
 	defer lock.Close()
-	worker := runner{api: api, cfg: cfg, programs: programs, log: log}
+	return worker.watch(ctx)
+}
+
+func (r runner) watch(ctx context.Context) error {
+	cfg := r.cfg
 	for {
-		claim, err := api.ClaimWorkRun(ctx, cfg.ProjectID, apigen.ClaimWorkRunRequest{Agent: cfg.Agent, PlanId: cfg.PlanID})
+		claim, err := r.api.ClaimWorkRun(ctx, cfg.ProjectID, apigen.ClaimWorkRunRequest{Agent: cfg.Agent, PlanId: cfg.PlanID})
 		if err != nil {
 			return err
 		}
@@ -82,7 +119,7 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 			if cfg.trial != nil && claim.Run.TaskId != cfg.trial.taskID {
 				return errors.New("unexpected task in evaluation queue")
 			}
-			if err := worker.execute(ctx, claim); err != nil {
+			if err := r.handleClaim(ctx, claim); err != nil {
 				return fmt.Errorf("run %s: %w", claim.Run.Id, err)
 			}
 		}
@@ -100,6 +137,29 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 			}
 		}
 	}
+}
+
+// Each claim uses its own copy of programs. A stopped plan revokes active
+// leases. Continue polling only after confirming this particular cancellation.
+func (r runner) handleClaim(ctx context.Context, c apigen.WorkClaim) error {
+	err := r.execute(ctx, c)
+	if err == nil || r.cfg.Once || c.Detail.Plan == nil {
+		return err
+	}
+	apiErr, ok := errors.AsType[*client.WorkError](err)
+	if !ok || apiErr.StatusCode != http.StatusConflict {
+		return err
+	}
+	detail, readErr := r.api.GetWorkTask(ctx, r.cfg.ProjectID, c.Run.TaskId.String())
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	for _, attempt := range detail.Runs {
+		if attempt.Id == c.Run.Id && attempt.State == "cancelled" {
+			return r.writeLog(c.Detail.Task.Number, "cancelled", attempt.Summary)
+		}
+	}
+	return err
 }
 
 func lockWorkspace(gitdir string) (*os.File, error) {
@@ -120,7 +180,13 @@ func (r *runner) report(ctx context.Context, c apigen.WorkClaim, in apigen.Repor
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(r.log, "#%d  %s  %s\n", c.Detail.Task.Number, event.Kind, event.Summary)
+	return r.writeLog(c.Detail.Task.Number, event.Kind, event.Summary)
+}
+
+func (r *runner) writeLog(number int64, kind, message string) error {
+	r.logMu.Lock()
+	defer r.logMu.Unlock()
+	_, err := fmt.Fprintf(r.log, "#%d  %s  %s\n", number, kind, message)
 	return err
 }
 
@@ -288,6 +354,20 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 			Kind: "fail", Summary: fmt.Sprintf("有 %d 个检查项尚未完成，请确认后重新分派", pending),
 		}, nil
 	}
+	if detail.Plan != nil {
+		r.programs.taskKey = detail.Plan.Key
+	}
+	if r.trees != nil {
+		dir, lock, err := r.trees.checkout(ctx, detail.Task.Id)
+		if err != nil {
+			return r.gitFailure(detail.Task.Number, "无法打开任务工作树", err)
+		}
+		defer lock.Close()
+		r.programs.directory = dir
+		if err := mergeDependencies(ctx, dir, detail.Dependencies); err != nil {
+			return r.gitFailure(detail.Task.Number, "前置提交合并失败，请检查任务工作树", err)
+		}
+	}
 	previous, err := r.preparePreview(ctx, c)
 	if err != nil {
 		return empty, err
@@ -352,6 +432,13 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 					return empty, fmt.Errorf("check evaluation output: %w", err)
 				}
 			}
+			var candidate string
+			if r.trees != nil {
+				candidate, err = r.programs.candidateTree(ctx, detail.Task)
+				if err != nil {
+					return r.gitFailure(detail.Task.Number, "保存待验收文件失败", err)
+				}
+			}
 			proof, output, err := r.programs.verifyResult(ctx)
 			if err != nil {
 				return empty, err
@@ -381,6 +468,16 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 					if !check.Passed {
 						return apigen.ReportWorkRunRequest{Kind: "fail", Summary: "本地程序通过，已发布页面未满足验收条件", Detail: &evidence}, nil
 					}
+				}
+				if r.trees != nil {
+					if _, err := r.api.RenewWorkRun(ctx, r.cfg.ProjectID, c.Run.Id.String(), apigen.RenewWorkRunRequest{LeaseToken: c.LeaseToken}); err != nil {
+						return empty, err
+					}
+					commit, err := r.programs.commitVerified(ctx, detail.Task, candidate)
+					if err != nil {
+						return r.gitFailure(detail.Task.Number, "保存验收提交失败", err)
+					}
+					proof.GitCommit = &commit
 				}
 				return apigen.ReportWorkRunRequest{Kind: "complete", Summary: res.Summary, Verification: &proof}, nil
 			}

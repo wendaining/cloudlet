@@ -83,6 +83,15 @@ func newAgentCommand() *cobra.Command {
 				return err
 			}
 			cfg.PlanID = plan
+			if cfg.Parallel < 1 || cfg.Parallel > 32 {
+				return errors.New("--parallel must be between 1 and 32")
+			}
+			if cfg.Parallel > 1 && cfg.Worktrees == "" {
+				return errors.New("parallel execution requires --worktrees")
+			}
+			if cfg.Worktrees != "" && (cfg.PlanID == nil || cfg.Preview.Site != "") {
+				return errors.New("--worktrees requires --plan and a dedicated checkout without site preview")
+			}
 			api, err := connect(cmd)
 			if err != nil {
 				return err
@@ -94,11 +103,13 @@ func newAgentCommand() *cobra.Command {
 		}}
 	watch.Flags().StringVar(&cfg.Directory, "workspace", "", "absolute path to a trusted Git checkout")
 	watch.Flags().StringVar(&planID, "plan", "", "only claim tasks from this plan ID")
+	watch.Flags().StringVar(&cfg.Worktrees, "worktrees", "", "absolute directory for isolated Git worktrees, local commits and prerequisite merges")
+	watch.Flags().IntVar(&cfg.Parallel, "parallel", 1, "number of concurrent local workers for the selected plan (1 to 32)")
 	watch.Flags().StringVar(&cfg.Sandbox, "sandbox", "read-only", "Codex permissions: read-only or workspace-write")
 	watch.Flags().DurationVar(&cfg.Timeout, "timeout", 30*time.Minute, "total execution budget per claim")
 	watch.Flags().DurationVar(&cfg.Poll, "poll", 3*time.Second, "waiting time between empty claims")
 	watch.Flags().IntVar(&cfg.Turns, "turns", 3, "maximum Codex turns per claim (1 to 20)")
-	watch.Flags().BoolVar(&cfg.Once, "once", false, "check the queue once and exit after at most one claim")
+	watch.Flags().BoolVar(&cfg.Once, "once", false, "check the queue once per worker and exit")
 	watch.Flags().StringVar(&cfg.Preview.Directory, "preview-dir", "", "publish only index.html from this directory inside the workspace")
 	watch.Flags().StringVar(&cfg.Preview.Site, "preview-site", "", "dedicated preview site name")
 	watch.Flags().Func("preview-host", "publish at a single `NAME.localhost` (defaults to SITE.localhost)", func(host string) error {

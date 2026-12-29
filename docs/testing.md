@@ -480,11 +480,14 @@ TestPersonalExecutorContact 通过真实的领取与续约请求核对联系时�
 go test -v -count=1 -tags=integration,codex -run '^TestCodexExecution$' ./internal/controlplane
 go test -race -v -count=1 -tags=integration,codex -run '^TestCodexWatchQueue$' ./internal/controlplane
 go test -race -v -count=1 -tags=integration,codex -run '^TestCodexPinnedKnowledge$' ./internal/controlplane
+go test -race -v -timeout 20m -count=1 -tags=integration,codex -run '^TestCodexWorkPlan$' ./internal/controlplane
 ```
 
 测试创建独立的 Git 仓库与 PostgreSQL 项目。第一次执行请求用户选择版本文件名，检查答复前工作目录干净。提交答复后，第二个 CLI 进程接手任务。本地 cmp 核实文件内容与 git rev-parse HEAD 的完整输出一致。
 
 TestCodexPinnedKnowledge 将随机文件名写入知识正文。任务引用该版本后，测试修改文件名并归档原条目。仅运行一轮 Codex，核对原文件名和提交编号，检查其他版本中的文件未生成。
+
+TestCodexWorkPlan 使用单个常驻执行端启动两个并行的 Codex 进程，分别生成目录与静态资源的构建版本。分派人退回其中一项，核对补充文件后验收通过。下游在独立工作树合并两个分支，用 cmp 核实最终清单，用 git merge-base 核实两个已验收提交都在交付历史中。
 
 TestCodexWatchQueue 使用同一个常驻 CLI 处理三项工作。第一项只读核对说明，独立的 cmp 因缺少版本文件返回非零。第二项的版本文件通过 cmp，预览首页只写入短编号，缺少要求的完整编号。第三项生成完整报告并发布到 revision 站点。测试核对两次失败的记录与领取顺序，检查只有合格的报告上传，并通过指定域名 review.localhost 的 Gateway 验收。随后以单次模式分别领取检查项未完成和验收域名冲突的任务，核对退出状态、站点版本、验收记录和文件归属。TestClaimPreservesAcceptanceAndCheckpoint 使用 51 条真实工具记录验证接手信息，并核对执行期间保留的人工确认。
 

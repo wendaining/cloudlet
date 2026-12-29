@@ -1,0 +1,143 @@
+//go:build integration && codex
+
+package controlplane_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/wendaining/cloudlet/internal/apigen"
+)
+
+// Run two independent writers, a revision after review and a fan-in task in
+// one watcher. The verifier lives outside every Codex checkout.
+func TestCodexWorkPlan(t *testing.T) {
+	b := newBoardTest(t)
+	source, expected, revision := revisionCheckout(t)
+	for _, entry := range [][2]string{{"user.name", "Cloudlet"}, {"user.email", "build@cloudlet.local"}, {"commit.gpgsign", "false"}} {
+		if out, err := exec.CommandContext(t.Context(), "git", "-C", source, "config", entry[0], entry[1]).CombinedOutput(); err != nil {
+			t.Fatalf("configure checkout: %s %v", out, err)
+		}
+	}
+	root := t.TempDir()
+	want := string(revision) + string(revision) + "ready\n"
+	combined := filepath.Join(t.TempDir(), "combined")
+	if err := os.WriteFile(combined, []byte(want), 0600); err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{
+		"request_id": uuid.New(), "title": "发布清单", "max_parallel": 2, "agents": []string{"local"},
+		"instructions": "只修改任务明确要求的文件，保留末尾换行。完成后返回 done，不提交更改。",
+		"tasks": []map[string]any{
+			{"key": "catalog", "title": "整理目录构建版本", "review": true,
+				"description": "首次执行时只把 git rev-parse HEAD 的完整输出写入 CATALOG。收到退回意见后保留 CATALOG 的原始内容，按意见另加文件。"},
+			{"key": "assets", "title": "整理静态资源版本", "description": "只把 git rev-parse HEAD 的完整输出写入 ASSETS。"},
+			{"key": "release", "title": "汇总构建清单", "depends_on": []string{"catalog", "assets"},
+				"description": "读取工作树里已经合并的三个文件 CATALOG、ASSETS 和 STAGE，按此顺序原样拼接成 RELEASE。保留三个原文件。"},
+		},
+	}
+	var view apigen.WorkPlanDetail
+	requestJSON(t, b.owner, "POST", b.base+"/plans", body, 201, &view)
+	path := b.base + "/plans/" + view.Plan.Id.String()
+	verify := `case "$CLOUDLET_TASK_KEY" in
+  catalog) cmp "$1" CATALOG ;;
+  assets) cmp "$1" ASSETS ;;
+  release) cmp "$2" RELEASE ;;
+  *) exit 2 ;;
+esac`
+	watch := boardCommand(t, b)("agent", "watch", "--workspace", source, "--worktrees", root, "--parallel", "2",
+		"--plan", view.Plan.Id.String(), "--name", "local", "--poll", "1s", "--turns", "2", "--sandbox", "workspace-write",
+		"--", "sh", "-c", verify, "verify", expected, combined)
+	var output bytes.Buffer
+	watch.Stdout = &output
+	watch.Stderr = &output
+	if err := watch.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan error, 1)
+	go func() { stopped <- watch.Wait() }()
+	finished := false
+	defer func() {
+		if !finished {
+			if err := watch.Process.Signal(os.Interrupt); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				t.Error(err)
+			}
+			<-stopped
+		}
+		if t.Failed() {
+			t.Log(output.String())
+		}
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
+	defer cancel()
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	var first apigen.WorkRun
+	for view.Plan.DoneCount < 3 {
+		select {
+		case err := <-stopped:
+			finished = true
+			t.Fatalf("watch stopped: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-ticker.C:
+			requestJSON(t, b.owner, "GET", path, nil, 200, &view)
+		}
+		for _, n := range view.Nodes {
+			if n.Run.State == "failed" || n.Run.State == "interrupted" {
+				t.Fatalf("%s: %s", n.Key, n.Run.Summary)
+			}
+		}
+		catalog := view.Nodes[0]
+		if catalog.Task.Status != "human_review" {
+			continue
+		}
+		if len(catalog.Requests) != 1 || catalog.Requests[0].ReviewRunId == nil || view.Nodes[2].Task.Status != "waiting" {
+			t.Fatal("验收期间任务状态不符")
+		}
+		answer := map[string]string{"verdict": "revise", "answer": "保留 CATALOG 内容，在项目根目录新增 STAGE，文件只写入小写 ready 和换行。"}
+		switch catalog.Run.Attempt {
+		case 1:
+			first = *catalog.Run
+		case 2:
+			stage, err := os.ReadFile(filepath.Join(root, catalog.Task.Id.String(), "STAGE"))
+			if err != nil || string(stage) != "ready\n" {
+				t.Fatalf("验收退回结果 %q: %v", stage, err)
+			}
+			answer = map[string]string{"verdict": "approve", "answer": "版本和阶段已核对"}
+		default:
+			t.Fatalf("意外的执行次数 %d", catalog.Run.Attempt)
+		}
+		requestJSON(t, b.owner, "POST", b.base+"/requests/"+catalog.Requests[0].Id.String()+"/answer", answer, 200, nil)
+	}
+	other, final := view.Nodes[1], view.Nodes[2]
+	if first.StartedAt == nil || first.FinishedAt == nil || !first.StartedAt.Before(*other.Run.FinishedAt) || !other.Run.StartedAt.Before(*first.FinishedAt) {
+		t.Fatal("两个独立任务没有并行执行")
+	}
+	dir := filepath.Join(root, final.Task.Id.String())
+	data, err := os.ReadFile(filepath.Join(dir, "RELEASE"))
+	if err != nil || string(data) != want || final.Task.GitCommit == nil {
+		t.Fatalf("汇总结果 %q: %v", data, err)
+	}
+	for _, node := range view.Nodes[:2] {
+		if node.Task.GitCommit == nil {
+			t.Fatal("前置版本缺失")
+		}
+		if err := exec.CommandContext(ctx, "git", "-C", dir, "merge-base", "--is-ancestor", *node.Task.GitCommit, *final.Task.GitCommit).Run(); err != nil {
+			t.Fatalf("未合并任务 %s: %v", node.Key, err)
+		}
+	}
+	status, err := exec.CommandContext(ctx, "git", "-C", source, "status", "--porcelain").Output()
+	if err != nil || len(status) != 0 {
+		t.Fatalf("源目录 %s: %v", status, err)
+	}
+	t.Logf("已汇合两个并发分支和一次退回修改，基础版本 %s，交付版本 %s", strings.TrimSpace(string(revision)), *final.Task.GitCommit)
+}
