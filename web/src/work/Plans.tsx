@@ -334,7 +334,12 @@ function PlanView({ detail }: { detail: PlanDetail }) {
         <EmptyState title="没有符合条件的任务" />
       ) : graph ? (
         <Suspense fallback={<Loading />}>
-          <PlanGraph nodes={nodes} visible={filtered} to={to} />
+          <PlanGraph
+            key={filtered.map((n) => n.task.id).join(',')}
+            nodes={nodes}
+            visible={filtered}
+            to={to}
+          />
         </Suspense>
       ) : (
         <div className={b.kanban} data-filtered={Boolean(query || agent)}>

@@ -74,3 +74,124 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+.focusTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.focusTools :global(.ant-select) {
+  width: min(100%, 315px);
+}
+.related {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(215px, 28%) minmax(0, 1fr);
+  align-items: center;
+  gap: 36px;
+  padding: 24px;
+  border-radius: 14px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+}
+.neighbours {
+  max-height: clamp(320px, calc(100dvh - 440px), 800px);
+  overflow: auto;
+  padding-inline: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+.neighbours h3 {
+  position: sticky;
+  top: 0;
+  font-size: 14px;
+  padding: 12px 4px;
+  background: white;
+  z-index: 1;
+}
+.neighbours h3 span,
+.neighbours p {
+  color: var(--subtle);
+  font-weight: 500;
+}
+.neighbours p {
+  padding: 0 4px 12px;
+}
+.relation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 8px 4px;
+}
+.relation a,
+.center {
+  display: grid;
+  gap: 3px;
+  font-size: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.relation a {
+  flex: 1;
+}
+.relation a:hover,
+.center:hover {
+  color: var(--blue-dark);
+}
+.relation span,
+.center span {
+  font-size: 12px;
+  color: var(--subtle);
+}
+.center {
+  position: relative;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--blue);
+  background: white;
+  font-size: 16px;
+  gap: 6px;
+}
+.center span {
+  color: var(--blue-dark);
+}
+.center p {
+  color: var(--subtle);
+  font-size: 13px;
+  max-height: 10em;
+  overflow: auto;
+}
+.center::before,
+.center::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 36px;
+  height: 1px;
+  background: #aab2cc;
+}
+.center::before {
+  right: 100%;
+}
+.center::after {
+  left: 100%;
+}
+@media (max-width: 960px) {
+  .related {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 12px;
+  }
+  .center {
+    grid-row: 1;
+  }
+  .center::before,
+  .center::after {
+    display: none;
+  }
+  .neighbours {
+    max-height: 290px;
+  }
+}

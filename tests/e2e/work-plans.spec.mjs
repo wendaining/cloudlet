@@ -245,3 +245,54 @@ test("选择已有任务并将失败的分支重新分派给另一执行端", as
   });
   await write("/runs/" + next.run.id + "/cancel", { reason: "完成重试检查" });
 });
+
+test("大组按任务查看前置和直接下游，切换全图保留每条依赖", async ({
+  page,
+}, info) => {
+  test.setTimeout(60000);
+  const { root, write } = await workspace(page);
+  const sources = Array.from({ length: 5 }, (_, i) => ({
+    key: "build" + i,
+    title: "检查构建 " + (i + 1),
+  }));
+  const consumers = Array.from({ length: 10 }, (_, i) => ({
+    key: "site" + i,
+    title: "核对站点 " + (i + 1),
+    depends_on: ["package"],
+  }));
+  const group = await write("/plans", {
+    request_id: randomUUID(),
+    title: "核对网站版本",
+    max_parallel: 3,
+    agents: ["build", "verify"],
+    tasks: [
+      ...sources,
+      {
+        key: "package",
+        title: "汇总构建结果",
+        depends_on: sources.map((t) => t.key),
+      },
+      ...consumers,
+    ],
+  });
+  await page.goto(root + "?view=plans&layout=graph&plan=" + group.plan.id);
+  const before = page.getByRole("region", { name: "前置任务" });
+  const after = page.getByRole("region", { name: "直接下游" });
+  await expect(before.getByRole("link")).toHaveCount(5);
+  await expect(after.getByRole("link")).toHaveCount(10);
+  await fits(page);
+  await page.screenshot({
+    path: info.outputPath("plan-context.png"),
+    fullPage: true,
+  });
+  await before.getByRole("button", { name: "查看 #1 的关系" }).click();
+  await expect(after.getByRole("link")).toHaveCount(1);
+  await expect(after.getByRole("link")).toContainText("汇总构建结果");
+  await page.getByRole("button", { name: "完整依赖图" }).click();
+  await expect(page.locator(".react-flow__edge-path")).toHaveCount(15);
+  await page.getByLabel("搜索组内任务").fill("核对站点 3");
+  await expect(before.getByRole("link")).toHaveCount(1);
+  await expect(before.getByRole("link")).toContainText("汇总构建结果");
+  await expect(after.getByRole("link")).toHaveCount(0);
+  await fits(page);
+});

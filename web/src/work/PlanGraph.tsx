@@ -1,4 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { Button, Select } from 'antd';
+import { Crosshair, GitFork } from 'lucide-react';
 import { Link } from 'react-router';
 import {
   Background,
@@ -59,15 +61,115 @@ function layoutNodes(nodes: PlanNode[]) {
   return { positions, edges };
 }
 
-export default function PlanGraph({
-  nodes,
-  visible,
-  to,
-}: {
+type Props = {
   nodes: PlanNode[];
   visible: PlanNode[];
   to: (id: string) => string;
-}) {
+};
+
+export default function PlanGraph(props: Props) {
+  const { nodes, visible, to } = props;
+  const [choice, setChoice] = useState(() => {
+    if (nodes.length <= 12) return 'all';
+    const first =
+      visible.find((n) => n.requests.length) ??
+      visible.find((n) => n.blockers.length) ??
+      visible[0];
+    return first.task.id;
+  });
+  const selected = nodes.find((n) => n.task.id === choice);
+  return (
+    <>
+      <div className={s.focusTools}>
+        <Select
+          aria-label="定位任务关系"
+          placeholder="按任务查看前置和下游"
+          value={selected?.task.id}
+          showSearch={{ optionFilterProp: 'label' }}
+          options={nodes.map((n) => ({
+            value: n.task.id,
+            label: '#' + n.task.number + ' ' + n.task.title,
+          }))}
+          onChange={setChoice}
+        />
+        {selected && (
+          <Button icon={<GitFork size={15} />} onClick={() => setChoice('all')}>
+            完整依赖图
+          </Button>
+        )}
+      </div>
+      {selected ? (
+        <Related current={selected} nodes={nodes} to={to} pick={setChoice} />
+      ) : (
+        <FullGraph {...props} />
+      )}
+    </>
+  );
+}
+
+function Related({
+  current,
+  nodes,
+  to,
+  pick,
+}: Omit<Props, 'visible'> & { current: PlanNode; pick: (id: string) => void }) {
+  const children = nodes.filter((n) =>
+    n.blockers.some((d) => d.id === current.task.id),
+  );
+  const byID = new Map(nodes.map((n) => [n.task.id, n]));
+  function list(title: string, tasks: Schema['WorkPlanBlocker'][]) {
+    return (
+      <section aria-label={title} className={s.neighbours}>
+        <h3>
+          {title} <span>{tasks.length}</span>
+        </h3>
+        {!tasks.length && <p>没有{title}</p>}
+        {tasks.map((task) => {
+          const node = byID.get(task.id);
+          return (
+            <div key={task.id} className={s.relation}>
+              <Link to={to(task.id)}>
+                <span>
+                  #{task.number}{' '}
+                  {node ? nodeState(node).label : statusText[task.status]}
+                </span>
+                <strong>{task.title}</strong>
+              </Link>
+              {node && (
+                <Button
+                  type="text"
+                  icon={<Crosshair size={15} />}
+                  aria-label={'查看 #' + task.number + ' 的关系'}
+                  title="以此任务为中心"
+                  onClick={() => pick(task.id)}
+                />
+              )}
+            </div>
+          );
+        })}
+      </section>
+    );
+  }
+  const state = nodeState(current);
+  return (
+    <section aria-label="任务依赖图" className={s.related}>
+      {list('前置任务', current.blockers)}
+      <Link className={s.center} to={to(current.task.id)}>
+        <span>
+          #{current.task.number} {state.label}
+        </span>
+        <strong>{current.task.title}</strong>
+        {state.note && <p>{state.note}</p>}
+      </Link>
+      {list(
+        '直接下游',
+        children.map((n) => n.task),
+      )}
+    </section>
+  );
+}
+
+function FullGraph({ nodes, visible, to }: Props) {
   const ids = new Set(visible.map((n) => n.task.id));
   const filtering = visible.length !== nodes.length;
   const context = new Set(visible.flatMap((n) => n.blockers.map((d) => d.id)));
