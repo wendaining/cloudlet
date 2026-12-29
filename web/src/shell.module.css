@@ -213,13 +213,19 @@
   min-height: 40svh;
 }
 .connect p,
-.connect > div {
+.connect .command {
   font-size: 13px;
   line-height: 1.65;
   margin: 12px 0;
   color: var(--subtle);
 }
-.connect > div {
+.connect .options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+.connect .command {
   background: var(--wash);
   padding: 14px;
   border-radius: 12px;

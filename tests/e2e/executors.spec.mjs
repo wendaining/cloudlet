@@ -46,6 +46,18 @@ test("分派时核对执行端，未联系时仍可排队并取得同名启动�
   await expect(connect).toContainText("--sandbox workspace-write");
   await write.uncheck();
   await expect(connect).not.toContainText("--sandbox workspace-write");
+  const groups = connect.getByRole("checkbox", { name: /只领取项目中/ });
+  await groups.check();
+  await expect(connect).toContainText("--all-plans --parallel 2");
+  await expect(connect).toContainText("--worktrees");
+  await connect.getByRole("combobox", { name: "本机并发上限" }).click();
+  await page
+    .locator(".ant-select-item-option-content")
+    .filter({ hasText: /^3$/u })
+    .click();
+  await expect(connect).toContainText("--all-plans --parallel 3");
+  await groups.uncheck();
+  await expect(connect).not.toContainText("--worktrees");
   const claim = await page.request.post(path + "/runs/claim", {
     data: { agent: "release-local" },
   });

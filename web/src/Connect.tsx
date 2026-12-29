@@ -51,6 +51,9 @@ function Command({
   plan?: Plan;
 }) {
   const [write, setWrite] = useState(false);
+  const [allPlans, setAllPlans] = useState(false);
+  const [parallel, setParallel] = useState(plan?.max_parallel ?? 2);
+  const grouped = !!plan || allPlans;
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   const line = [
     'cloudlet agent watch',
@@ -58,9 +61,10 @@ function Command({
     `--project ${projectID}`,
     `--email ${quote(email)}`,
     `--name ${quote(agent)} --workspace "$PWD"`,
-    ...(plan
+    ...(grouped
       ? [
-          `--plan ${plan.id} --parallel ${plan.max_parallel}`,
+          (plan ? `--plan ${plan.id}` : '--all-plans') +
+            ` --parallel ${parallel}`,
           '--worktrees "$PWD/../cloudlet-worktrees"',
         ]
       : []),
@@ -70,24 +74,47 @@ function Command({
   return (
     <div className={styles.connect}>
       <p>
-        登录 Codex，进入可信的 Git 工作目录。把 <code>go test ./...</code>{' '}
+        登录 Codex，进入 Git 工作目录。把 <code>go test ./...</code>{' '}
         换成项目的验收命令。
       </p>
-      <Checkbox
-        checked={write}
-        onChange={(event) => setWrite(event.target.checked)}
-      >
-        允许 Codex 修改工作目录
-      </Checkbox>
+      <div className={styles.options}>
+        {!plan && (
+          <Checkbox
+            checked={allPlans}
+            onChange={(e) => setAllPlans(e.target.checked)}
+          >
+            只领取项目中已有和新建的任务组
+          </Checkbox>
+        )}
+        {grouped && (
+          <Select
+            aria-label="本机并发上限"
+            prefix="本机并发上限"
+            value={parallel}
+            onChange={setParallel}
+            options={Array.from({ length: 32 }, (_, index) => ({
+              value: index + 1,
+              label: String(index + 1),
+            }))}
+          />
+        )}
+        <Checkbox
+          checked={write}
+          onChange={(event) => setWrite(event.target.checked)}
+        >
+          允许 Codex 修改工作目录
+        </Checkbox>
+      </div>
       <Typography.Paragraph
+        className={styles.command}
         copyable={{ text: line, tooltips: ['复制命令', '已复制'] }}
       >
         <code>{line}</code>
       </Typography.Paragraph>
-      {plan ? (
+      {grouped ? (
         <p>
-          为「{plan.title}」启动最多 {plan.max_parallel}{' '}
-          个进程。每项任务使用独立的本地分支。
+          {plan ? `为「${plan.title}」` : `为项目中分派给 ${agent} 的任务组`}
+          启动最多 {parallel} 个进程。每项任务使用独立的本地分支。
           {write && '通过验收的修改会提交到任务分支。'}
           下游从同一仓库合并已验收的提交。
         </p>
