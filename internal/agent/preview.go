@@ -37,6 +37,22 @@ var previewName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 func (p Preview) enabled() bool { return p != (Preview{}) }
 
+func (cfg Config) checkPreviewTask(nodes []apigen.WorkPlanNode) error {
+	if cfg.PreviewTask == "" {
+		return nil
+	}
+	for _, node := range nodes {
+		if node.Key != cfg.PreviewTask {
+			continue
+		}
+		if node.Agent != "" && node.Agent != cfg.Agent {
+			return fmt.Errorf("preview task %q belongs to executor %q", node.Key, node.Agent)
+		}
+		return nil
+	}
+	return fmt.Errorf("preview task %q is missing from plan %s", cfg.PreviewTask, cfg.PlanID)
+}
+
 // Resolve validates the local preview settings and returns the canonical host.
 func (p Preview) Resolve() (Preview, error) {
 	if !p.enabled() {
@@ -151,6 +167,23 @@ func archiveIndex(workspace, directory, contains string) ([]byte, string, error)
 	return archive.Bytes(), fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 
+// A verifier can create an ignored or untracked page. Publish only bytes
+// that another executor can obtain from the recorded Git commit.
+func (p Preview) checkCommit(ctx context.Context, workspace, commit, indexDigest string) error {
+	object := commit + ":" + path.Join(p.Directory, "index.html")
+	cmd := command(ctx, workspace, []string{"git", "cat-file", "blob", object})
+	hash := sha256.New()
+	var diagnostic excerpt
+	cmd.Stdout, cmd.Stderr = hash, &diagnostic
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("read committed preview %s: %w: %s", object, err, strings.TrimSpace(diagnostic.buf.String()))
+	}
+	if fmt.Sprintf("%x", hash.Sum(nil)) != indexDigest {
+		return previewRejection("预览首页与已验收的 Git 提交不一致")
+	}
+	return nil
+}
+
 func (r *runner) preparePreview(ctx context.Context, c apigen.WorkClaim) (*apigen.StaticSiteActivePublication, error) {
 	p := r.cfg.Preview
 	if !p.enabled() {
@@ -162,12 +195,17 @@ func (r *runner) preparePreview(ctx context.Context, c apigen.WorkClaim) (*apige
 	return r.api.PreviewPublication(ctx, r.cfg.ProjectID, p.Site, p.Host)
 }
 
-func (r *runner) publishPreview(ctx context.Context, c apigen.WorkClaim, previous *apigen.StaticSiteActivePublication) error {
+func (r *runner) publishPreview(ctx context.Context, c apigen.WorkClaim, previous *apigen.StaticSiteActivePublication, commit *string) error {
 	p := r.cfg.Preview
 	project := r.cfg.ProjectID
 	data, indexDigest, err := p.archive(r.programs.directory)
 	if err != nil {
 		return fmt.Errorf("package preview: %w", err)
+	}
+	if commit != nil {
+		if err := p.checkCommit(ctx, r.programs.directory, *commit, indexDigest); err != nil {
+			return err
+		}
 	}
 	if _, err := r.api.RenewWorkRun(ctx, project, c.Run.Id.String(), apigen.RenewWorkRunRequest{LeaseToken: c.LeaseToken}); err != nil {
 		return err

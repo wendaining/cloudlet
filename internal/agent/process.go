@@ -23,20 +23,38 @@ import (
 )
 
 type Config struct {
-	trial     *trialInput
-	Preview   Preview
-	ProjectID string
-	PlanID    *uuid.UUID
-	Worktrees string
-	Parallel  int
-	Agent     string
-	Directory string
-	Sandbox   string
-	Verify    []string
-	Timeout   time.Duration
-	Turns     int
-	Poll      time.Duration
-	Once      bool
+	trial       *trialInput
+	Preview     Preview
+	PreviewTask string
+	ProjectID   string
+	PlanID      *uuid.UUID
+	Worktrees   string
+	Parallel    int
+	Agent       string
+	Directory   string
+	Sandbox     string
+	Verify      []string
+	Timeout     time.Duration
+	Turns       int
+	Poll        time.Duration
+	Once        bool
+}
+
+// ValidatePlan checks local options before prompting for Cloudlet credentials.
+func (cfg Config) ValidatePlan() error {
+	if cfg.Parallel < 0 || cfg.Parallel > 32 || cfg.Parallel > 1 && cfg.Worktrees == "" {
+		return errors.New("parallel execution requires --worktrees and at most 32 workers")
+	}
+	if cfg.Worktrees != "" && (cfg.PlanID == nil || cfg.trial != nil) {
+		return errors.New("--worktrees requires --plan outside an evaluation")
+	}
+	if cfg.PreviewTask != "" && (cfg.PlanID == nil || !cfg.Preview.enabled()) {
+		return errors.New("--preview-task requires --plan, --preview-dir, --preview-site and --preview-contains")
+	}
+	if cfg.PlanID != nil && cfg.Preview.enabled() && cfg.PreviewTask == "" {
+		return errors.New("select a single plan task to publish with --preview-task")
+	}
+	return nil
 }
 
 type programs struct {

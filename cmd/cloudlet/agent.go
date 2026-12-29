@@ -86,11 +86,8 @@ func newAgentCommand() *cobra.Command {
 			if cfg.Parallel < 1 || cfg.Parallel > 32 {
 				return errors.New("--parallel must be between 1 and 32")
 			}
-			if cfg.Parallel > 1 && cfg.Worktrees == "" {
-				return errors.New("parallel execution requires --worktrees")
-			}
-			if cfg.Worktrees != "" && (cfg.PlanID == nil || cfg.Preview.Site != "") {
-				return errors.New("--worktrees requires --plan and a dedicated checkout without site preview")
+			if err := cfg.ValidatePlan(); err != nil {
+				return err
 			}
 			api, err := connect(cmd)
 			if err != nil {
@@ -112,6 +109,13 @@ func newAgentCommand() *cobra.Command {
 	watch.Flags().BoolVar(&cfg.Once, "once", false, "check the queue once per worker and exit")
 	watch.Flags().StringVar(&cfg.Preview.Directory, "preview-dir", "", "publish only index.html from this directory inside the workspace")
 	watch.Flags().StringVar(&cfg.Preview.Site, "preview-site", "", "dedicated preview site name")
+	watch.Flags().Func("preview-task", "publish only this task key in the selected plan", func(key string) error {
+		if key == "" || cfg.PreviewTask != "" {
+			return errors.New("provide exactly one nonempty --preview-task")
+		}
+		cfg.PreviewTask = key
+		return nil
+	})
 	watch.Flags().Func("preview-host", "publish at a single `NAME.localhost` (defaults to SITE.localhost)", func(host string) error {
 		if host == "" || cfg.Preview.Host != "" {
 			return errors.New("provide exactly one nonempty --preview-host")

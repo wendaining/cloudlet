@@ -52,11 +52,8 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 		return err
 	}
 	cfg.Preview = preview
-	if cfg.Parallel < 0 || cfg.Parallel > 32 || cfg.Parallel > 1 && cfg.Worktrees == "" {
-		return errors.New("parallel execution requires isolated worktrees and at most 32 workers")
-	}
-	if cfg.Worktrees != "" && (cfg.PlanID == nil || cfg.Preview.enabled() || cfg.trial != nil) {
-		return errors.New("isolated worktrees require a plan without a shared site preview or evaluation")
+	if err := cfg.ValidatePlan(); err != nil {
+		return err
 	}
 	programs, err := resolve(cfg)
 	if err != nil {
@@ -75,6 +72,9 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 		}
 		if !slices.Contains(view.Plan.Agents, cfg.Agent) {
 			return fmt.Errorf("executor %q is outside plan %s", cfg.Agent, cfg.PlanID)
+		}
+		if err := cfg.checkPreviewTask(view.Nodes); err != nil {
+			return err
 		}
 	}
 	worker := runner{api: api, cfg: cfg, programs: programs, log: log, logMu: &sync.Mutex{}}
@@ -362,6 +362,10 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 	}
 	if detail.Plan != nil {
 		r.programs.taskKey = detail.Plan.Key
+		// Only this claim's copy can publish the selected task's result.
+		if r.cfg.PreviewTask != detail.Plan.Key {
+			r.cfg.Preview = Preview{}
+		}
 	}
 	if r.trees != nil {
 		dir, lock, err := r.trees.checkout(ctx, detail.Task.Id)
@@ -455,14 +459,7 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 					if err := r.uploadTrial(ctx, c, &proof); err != nil {
 						return empty, err
 					}
-				} else if r.cfg.Preview.enabled() {
-					if err := r.publishPreview(ctx, c, previous); err != nil {
-						if why, ok := errors.AsType[previewRejection](err); ok {
-							return apigen.ReportWorkRunRequest{Kind: "fail", Summary: "本地验收程序通过，" + why.Error(), Detail: &evidence}, nil
-						}
-						return empty, err
-					}
-				} else if detail.Check != nil {
+				} else if !r.cfg.Preview.enabled() && detail.Check != nil {
 					current, err := r.api.GetWorkTask(ctx, r.cfg.ProjectID, c.Run.TaskId.String())
 					if err != nil {
 						return empty, err
@@ -484,6 +481,14 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 						return r.gitFailure(detail.Task.Number, "保存验收提交失败", err)
 					}
 					proof.GitCommit = &commit
+				}
+				if r.cfg.Preview.enabled() {
+					if err := r.publishPreview(ctx, c, previous, proof.GitCommit); err != nil {
+						if why, ok := errors.AsType[previewRejection](err); ok {
+							return apigen.ReportWorkRunRequest{Kind: "fail", Summary: "本地验收程序通过，" + why.Error(), Detail: &evidence}, nil
+						}
+						return empty, err
+					}
 				}
 				return apigen.ReportWorkRunRequest{Kind: "complete", Summary: res.Summary, Verification: &proof}, nil
 			}

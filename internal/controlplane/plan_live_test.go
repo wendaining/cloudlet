@@ -5,7 +5,9 @@ package controlplane_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,7 +22,7 @@ import (
 // Run two independent writers, a revision after review and a fan-in task in
 // one watcher. The verifier lives outside every Codex checkout.
 func TestCodexWorkPlan(t *testing.T) {
-	b := newBoardTest(t)
+	b, _ := newPreviewBoard(t)
 	source, expected, revision := revisionCheckout(t)
 	for _, entry := range [][2]string{{"user.name", "Cloudlet"}, {"user.email", "build@cloudlet.local"}, {"commit.gpgsign", "false"}} {
 		if out, err := exec.CommandContext(t.Context(), "git", "-C", source, "config", entry[0], entry[1]).CombinedOutput(); err != nil {
@@ -28,7 +30,7 @@ func TestCodexWorkPlan(t *testing.T) {
 		}
 	}
 	root := t.TempDir()
-	want := string(revision) + string(revision) + "ready\n"
+	want := "<pre>" + string(revision) + string(revision) + "ready\n</pre>\n"
 	combined := filepath.Join(t.TempDir(), "combined")
 	if err := os.WriteFile(combined, []byte(want), 0600); err != nil {
 		t.Fatal(err)
@@ -41,7 +43,7 @@ func TestCodexWorkPlan(t *testing.T) {
 				"description": "首次执行时只把 git rev-parse HEAD 的完整输出写入 CATALOG。收到退回意见后保留 CATALOG 的原始内容，按意见另加文件。"},
 			{"key": "assets", "title": "整理静态资源版本", "description": "只把 git rev-parse HEAD 的完整输出写入 ASSETS。"},
 			{"key": "release", "title": "汇总构建清单", "depends_on": []string{"catalog", "assets"},
-				"description": "读取工作树里已经合并的三个文件 CATALOG、ASSETS 和 STAGE，按此顺序原样拼接成 RELEASE。保留三个原文件。"},
+				"description": "创建 public/index.html。先写入 <pre>，其后不换行，紧接着按顺序原样拼接已合并的 CATALOG、ASSETS 和 STAGE，最后写入 </pre> 和一个换行。保留三个原文件。"},
 		},
 	}
 	var view apigen.WorkPlanDetail
@@ -50,11 +52,12 @@ func TestCodexWorkPlan(t *testing.T) {
 	verify := `case "$CLOUDLET_TASK_KEY" in
   catalog) cmp "$1" CATALOG ;;
   assets) cmp "$1" ASSETS ;;
-  release) cmp "$2" RELEASE ;;
+  release) cmp "$2" public/index.html ;;
   *) exit 2 ;;
 esac`
 	watch := boardCommand(t, b)("agent", "watch", "--workspace", source, "--worktrees", root, "--parallel", "2",
 		"--plan", view.Plan.Id.String(), "--name", "local", "--poll", "1s", "--turns", "2", "--sandbox", "workspace-write",
+		"--preview-task", "release", "--preview-site", "release", "--preview-dir", "public", "--preview-contains", strings.TrimSpace(string(revision)),
 		"--", "sh", "-c", verify, "verify", expected, combined)
 	var output bytes.Buffer
 	watch.Stdout = &output
@@ -129,11 +132,18 @@ esac`
 		t.Fatalf("两个独立任务的执行区间没有重叠 %v 至 %v，%v 至 %v", first.StartedAt, first.FinishedAt, other.Run.StartedAt, other.Run.FinishedAt)
 	}
 	dir := filepath.Join(root, final.Task.Id.String())
-	data, err := os.ReadFile(filepath.Join(dir, "RELEASE"))
+	data, err := os.ReadFile(filepath.Join(dir, "public", "index.html"))
 	if err != nil || string(data) != want || final.Task.GitCommit == nil {
 		t.Fatalf("汇总结果 %q: %v", data, err)
 	}
+	check := b.detail(t, final.Task.Id).Check
+	if check == nil || !check.Passed || check.Host != "release.localhost" || check.ResponseDigest != fmt.Sprintf("%x", sha256.Sum256(data)) {
+		t.Fatalf("最终页面验收结果 %+v", check)
+	}
 	for _, node := range view.Nodes[:2] {
+		if b.detail(t, node.Task.Id).Check != nil {
+			t.Fatalf("前置任务 %s 发布了站点", node.Key)
+		}
 		if node.Task.GitCommit == nil {
 			t.Fatal("前置版本缺失")
 		}
