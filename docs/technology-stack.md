@@ -33,6 +33,8 @@ GORM 管理 PostgreSQL 中的平台元数据。查询传递请求上下文，多
 | 开发与构建 | Vite | 开发服务器、热更新与静态产物构建 |
 | 页面路由 | React Router Declarative Mode | 页面切换、资源详情路径与 URL 参数 |
 | UI 组件 | Ant Design、Lucide React | 表格、表单、导航、图标、对话框和状态反馈 |
+| 任务依赖图 | React Flow、Dagre | 按前置关系布局任务，提供缩放、平移和任务详情入口 |
+| 任务组导入 | Zod、Dagre | 校验本地 JSON 的字段、执行端和依赖关系 |
 | 样式 | Ant Design 主题配置、CSS Modules、Fontsource | 工作台主题、局部样式和本地 Manrope 字体 |
 | 服务端数据 | TanStack Query | 查询、缓存、变更请求与刷新 |
 | API 客户端 | openapi-typescript、openapi-fetch | 生成接口类型，执行具有类型约束的 HTTP 请求 |
@@ -62,7 +64,7 @@ Go 使用 oapi-codegen 生成接口类型、Gin 服务端接口与客户端代�
 | Containers | Docker Engine、官方 Go SDK | 镜像、容器生命周期与资源配额 |
 | Browser Run | Node.js、TypeScript、Playwright、Chromium | 在受管理容器中执行浏览器会话 |
 | 任务协作 | PostgreSQL、GORM、MCP Go SDK、jsonschema-go | 事务内记录任务与活动，按 OpenAPI 生成类型推导工具参数，UUID 使用字符串 |
-| 本地执行端 | Codex CLI、os/exec、x/term | 结构化执行事件、工作目录独占、本地密码输入和独立进程验收 |
+| 本地执行端 | Codex CLI、Git worktree、os/exec、x/term、x/sync/errgroup | 任务隔离、并发领取、结构化执行事件、本地密码输入、独立进程验收和前置版本合并 |
 | CLI | Go、Cobra | 命令、参数与共享 API 客户端 |
 | Agent 接口 | 官方 MCP Go SDK | 将管理 API 操作暴露为 MCP 工具 |
 | 单机部署 | Docker、Docker Compose | 部署管理服务、PostgreSQL 与所需运行环境 |

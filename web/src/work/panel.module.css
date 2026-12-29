@@ -135,6 +135,13 @@
   flex: none;
   color: var(--subtle);
 }
+.outcome {
+  max-height: 10em;
+  overflow: auto;
+  margin: 4px 0 0;
+  color: var(--subtle);
+  white-space: pre-wrap;
+}
 .add {
   align-items: start;
   margin: 14px 0 28px;

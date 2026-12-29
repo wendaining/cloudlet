@@ -96,3 +96,10 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.receipt dd a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 12px;
+  white-space: nowrap;
+}

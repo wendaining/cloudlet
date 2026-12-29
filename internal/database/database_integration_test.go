@@ -247,6 +247,38 @@ func TestPostgresMigrationAccountsSessionsAndProjects(t *testing.T) {
 	request("GET", api.URL+"/readyz", "", http.StatusServiceUnavailable)
 }
 
+func TestCreateLoginAccount(t *testing.T) {
+	ctx := t.Context()
+	store, _, _ := openIntegrationDatabase(t, ctx)
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const email = "reviewer@cloudlet.local"
+	for _, size := range []int{0, 15, 73} {
+		if created, err := store.CreateUser(ctx, email, bytes.Repeat([]byte("a"), size)); err == nil || created {
+			t.Fatalf("接受了长度为 %d 的密码", size)
+		}
+	}
+	if created, err := store.CreateUser(ctx, "invalid", []byte(uuid.NewString())); err == nil || created {
+		t.Fatal("接受了无效的邮箱")
+	}
+	password := uuid.NewString()
+	if created, err := store.CreateUser(ctx, strings.ToUpper(email), []byte(password)); err != nil || !created {
+		t.Fatalf("首次创建账号: %v", err)
+	}
+	other := uuid.NewString()
+	if created, err := store.CreateUser(ctx, email, []byte(other)); err != nil || created {
+		t.Fatalf("重复创建账号: %v", err)
+	}
+	account, err := store.Authenticate(ctx, email, password)
+	if err != nil || account.Email != email {
+		t.Fatalf("原始凭据登录: %v", err)
+	}
+	if _, err := store.Authenticate(ctx, email, other); !errors.Is(err, database.ErrCredentials) {
+		t.Fatalf("重复创建时的密码登录: %v", err)
+	}
+}
+
 func projectMemberLifecycle(t *testing.T, ctx context.Context, api *httptest.Server, store *database.Store, ownerClient *http.Client, project apigen.Project, owner, developer database.User, developerPassword string) {
 	t.Helper()
 	const viewerEmail = "observer@cloudlet.local"

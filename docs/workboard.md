@@ -37,6 +37,7 @@ cloudlet inbox --output json
 | 工作 | HTTP 资源 | MCP 工具 |
 | --- | --- | --- |
 | 任务 | tasks、transitions | list_tasks、get_task、create_task、update_task、transition_task |
+| 任务组 | plans、plans/{planID} | create_work_plan、list_work_plans、get_work_plan、update_work_plan |
 | 活动 | activity | list_task_activity、add_task_activity |
 | 项目活动 | /api/v1/projects/{projectID}/activity | list_project_activity |
 | 任务关注 | tasks/{taskID}/watch | get_task_watch、change_task_watch |
@@ -95,6 +96,79 @@ GET 和 POST tasks/{taskID}/watch 分别查询与更新关注状态。POST 使�
 
 项目活动使用 decisions_only 筛选请求与决策。个人更新使用 unread_only 筛选未读事件。活动、更新、请求历史与关注列表均接受 before 和 limit。首次查询省略 before，后续传入同一列表上一页的 next_before。每页默认 50 条，最多 100 条。
 
+## 批量分派任务
+
+打开任务板的任务组视图，选择新建任务组。填入名称、执行端、并发上限和共同要求。可以按行粘贴任务标题，也可以选择已有任务。选中清单中的任务后，可编辑说明、指定执行端、选择前置任务和启用人工验收。需要先核对整组任务时，勾选创建后暂停领取。
+
+清单为空时可以导入 UTF-8 JSON 文件，例如[构建报告](build-report.json)。文件使用下方新任务格式。省略 request_id 时页面为本次创建生成编号。导入只填写表单，核对执行端、依赖和验收条件后点击创建任务组。已有任务通过页面中的已有任务选择器添加。
+
+任务组列表会自动读取其他客户端新建的任务组，当前选择保存在页面地址中。执行进度按等待与排队、执行中、需要处理和已完成显示。多名执行端参与时，可以切换到按执行端查看。共享任务在领取后移入实际执行端所在列。选择执行端名称可以复制该组的[本地启动命令](agent-runner.md#并行执行任务组)。
+
+在依赖图中选择任务打开详情，从详情可以回到原任务组。实线表示已完成的前置关系。按任务名称、标识或执行端查找时，图中保留相关的前置和下游任务。
+
+超过 12 项任务时，依赖图先显示一项任务及其前置和直接下游。用定位按钮逐项追溯，或选择完整依赖图查看全组。
+
+同一任务组可以包含独立任务和相互依赖的任务。比如先让两名执行端分别核对目录与静态资源，再由发布执行端汇总结果。通过项目的 POST plans 提交以下 JSON。
+
+```json
+{
+  "request_id": "6b184ca0-fc0b-4d33-a964-b531184b89dc",
+  "title": "核对发布版本",
+  "instructions": "在完成结果中写明服务名和完整构建编号",
+  "agents": ["catalog", "assets", "release"],
+  "max_parallel": 2,
+  "tasks": [
+    { "key": "catalog", "title": "核对目录版本", "agent": "catalog" },
+    { "key": "assets", "title": "核对静态资源版本", "agent": "assets" },
+    {
+      "key": "summary",
+      "title": "核对两份构建编号并汇总",
+      "agent": "release",
+      "depends_on": ["catalog", "assets"]
+    }
+  ]
+}
+```
+
+将请求保存为 plan.json。CLI 也可以从标准输入读取 JSON，文件名填写 `-`。下列命令中的 PLAN 取自 plan.id，VERSION 取自最近一次读取的 plan.version。
+
+```sh
+cloudlet tasks plans create plan.json --project "$PROJECT" --output json
+cloudlet tasks plans list --project "$PROJECT"
+cloudlet tasks plans get "$PLAN" --project "$PROJECT"
+cloudlet tasks plans update "$PLAN" --project "$PROJECT" --expected-version "$VERSION" --state paused
+```
+
+每次提交生成一个 request_id。结果不明时使用相同编号和内容重试，服务会返回原任务组的当前进度。每组支持 1 至 200 项任务、最多 2000 条依赖和 1 至 32 个执行端名称，请求体上限为 256 KiB。任务标识 key 在组内唯一，可以引用写在后面的任务。已有任务使用 task_id 和 expected_version 代替标题、说明和优先级。每项任务只属于一个任务组。
+
+使用 `cloudlet tasks list --plan-candidate --project "$PROJECT"` 查找可以加入新组的任务。GET tasks 和 list_tasks 对应的筛选参数是 plan_candidate。可选任务由本人负责或尚未分配，符合排队条件，且尚未归组或分派。
+
+所有任务、依赖和排队记录在一个事务中保存。服务会核对已有任务的负责人、版本、可分派状态和已有依赖。只要有一项无效，整个请求就会回滚。领取时，执行端会收到共同要求和直接前置任务的完成结果。
+
+任务可指定一个执行端。省略 agent 的任务由本组任一执行端领取。排队时按任务顺序轮流选择初始队列，领取后显示实际执行端。账号与项目范围和普通分派相同。max_parallel 限制本组同时执行的任务数，范围为 1 至 32。降低上限后，现有执行继续，到达新上限以下才开始新任务。
+
+执行端可在 verification.git_commit 中提交本地验收版本。等待人工验收时，版本记录在对应的执行中。任务完成后，下游可以通过 blocker_commit 读取该版本。重新打开前置任务会清除当前版本，历次执行记录保留。
+
+GET plans 按创建顺序倒序分页，使用 limit 和 before。GET plans/{planID} 在同一数据库快照中读取任务、前置关系、最近一次执行和待答复请求。分派人可用 PATCH plans/{planID} 提交 expected_version 和新的 max_parallel 或 state。
+
+| 状态 | 任务如何继续 |
+| --- | --- |
+| running | 空闲执行端按优先级、截止时间和排队时间领取符合条件的任务 |
+| paused | 当前执行继续，暂停领取。创建时指定 paused 为 true 可以先核对任务组 |
+| stopped | 收回当前执行权，正在处理的任务重新排队。切换到 running 后允许继续 |
+
+每项任务可以设置 `"review": true`。本地程序通过后，分派人在收件箱或任务详情中核对结果与验收记录。选择验收通过会完成任务并检查下游依赖。退回修改会把意见交给下一轮执行端，已经完成的其他分支保留结果。
+
+执行期间要调整前置关系，请先取消本轮执行。验收期间修改任务、增删依赖或重新打开前置任务后，需要退回并重新验收。
+
+通过 CLI 答复时，使用收件箱中带 review_run_id 的请求编号。验收通过使用 approve，退回修改使用 revise。
+
+```sh
+cloudlet tasks answer "$REQUEST" --project "$PROJECT" --verdict revise --answer '请补充完整的版本编号'
+```
+
+分派人失去项目写入权限时，服务停止任务组并取消未结束的执行。恢复权限后，需要重新分派已取消的任务。
+
 ## 执行与接手
 
 负责人给任务选择一个本地执行端名称。执行端只领取同一账号、项目和名称下的工作。未分配的任务在首次分派时归当前账号。等待依赖、定时暂缓和等待答复的任务可以排队，满足条件后才可领取。
@@ -109,7 +183,7 @@ GET 和 POST tasks/{taskID}/watch 分别查询与更新关注状态。POST 使�
 | --- | --- |
 | POST tasks/{taskID}/runs | 按任务版本分派执行，指定 agent 和可选的 retries |
 | GET runs | 按 task_id、requested_by 和 active_only 筛选，使用 next_before 分页 |
-| POST runs/claim | 领取一个任务和执行凭据，无可用任务时返回空对象 |
+| POST runs/claim | 按 agent 领取一项任务。可指定 plan_id 限定任务组，或设置 plans_only 为 true 只领取组内任务。队列为空时返回空对象 |
 | POST runs/{runID}/heartbeat | 续约并读取到期时间 |
 | POST runs/{runID}/events | 提交检查点、工具活动、产物、决策、成功或失败 |
 | POST runs/{runID}/cancel | 分派人或项目所有者取消执行 |
@@ -132,6 +206,8 @@ cloudlet tasks check-site "$TASK" --project "$PROJECT" --expected-version "$VERS
 每次验收保留当时的任务要求摘要、站点与发布版本、产物摘要、主域名、发布修订时间、运行实例、数据库结构版本、验收程序版本、HTTP 状态和响应摘要。正文与凭据不保存。后续读取时，changes 逐项列出变化的条件。历史 passed 只表示当次结果。当前依据发生变化或上次验收未通过时，完成操作返回 409。已经结束的任务保留原结果和重验提示。
 
 使用 `POST tasks/{taskID}/checks` 发起验收。使用 `GET checks` 查看每个任务最近一次验收，传入 task_id 时查看该任务的历史记录。两个接口使用项目路径。MCP 工具为 check_site 和 list_checks。本地执行端在任务已有站点验收条件时，会先执行本地程序，再复验已发布的站点。
+
+项目成员可以用 `GET checks/{checkID}/page` 打开该次验收的首页。服务从原版本读取归档，核对 ZIP 摘要和 Gateway 当时返回的首页摘要。首页使用 UTF-8 编码，最大 2 MiB。浏览器在独立沙箱中显示 HTML、内嵌样式与内嵌图片，禁止执行脚本、提交表单和加载外部资源。切换站点版本后，原链接仍指向当时的首页。历史版本需要保留对应归档。
 
 排队期间可以修改验收条件和检查项。执行端领取后，手工修改返回 409。执行端调用验收接口时同时提交 `run_id` 和 `lease_token`，服务会在访问站点前和保存结果时核对本轮执行权。已有条件只能原样复验。手工调整时，先取消当前执行，再修改并重新分派。发布和复验前请将 CLI 与管理服务同时升级到支持这两个字段的版本。
 

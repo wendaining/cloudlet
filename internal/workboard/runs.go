@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,6 +28,7 @@ const (
 )
 
 type Run struct {
+	GitCommit   *string
 	ID          uuid.UUID `gorm:"primaryKey"`
 	ProjectID   uuid.UUID
 	TaskID      uuid.UUID
@@ -51,6 +51,12 @@ type Claim struct {
 	Run    Run
 	Token  string
 	Detail TaskDetail
+}
+
+type ClaimInput struct {
+	Agent     string
+	PlanID    *uuid.UUID
+	PlansOnly bool
 }
 
 type QueueInput struct {
@@ -123,36 +129,46 @@ func ensureManual(tx *gorm.DB, task Task) error {
 	return nil
 }
 
+func checkDispatch(tx *gorm.DB, task Task, actorID uuid.UUID, version int) error {
+	if task.Version != version {
+		return conflict("任务已更新到版本 %d", task.Version)
+	}
+	if task.OwnerID != nil && *task.OwnerID != actorID {
+		return forbidden("只有任务负责人可以分派执行")
+	}
+	switch task.Status {
+	case TaskStatusReady, TaskStatusHumanReview:
+	case TaskStatusWaiting:
+		if task.WaitingReason != "" {
+			return transitionError("任务仍在等待人工处理")
+		}
+	case TaskStatusParked:
+		if task.ParkedUntil == nil {
+			return transitionError("暂缓的任务需要先设置恢复时间")
+		}
+	default:
+		return transitionError("当前任务无法分派执行")
+	}
+	return ensureManual(tx, task)
+}
+
 func (s *Store) Queue(ctx context.Context, projectID, taskID, actorID uuid.UUID, input QueueInput) (Run, error) {
-	if !agentName.MatchString(input.Agent) || strings.HasPrefix(input.Agent, "evaluation-") || input.Retries < 0 || input.Retries > 5 || input.ExpectedVersion <= 0 {
+	if !validExecutorName(input.Agent) || input.Retries < 0 || input.Retries > 5 || input.ExpectedVersion <= 0 {
 		return Run{}, invalid("请检查执行端名称、任务版本和恢复次数")
 	}
 	var run Run
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockExecutorMember(tx, projectID, actorID); err != nil {
+			return err
+		}
 		task, err := s.loadEditableTask(tx, projectID, taskID)
 		if err != nil {
 			return err
 		}
-		if task.Version != input.ExpectedVersion {
-			return conflict("任务已更新到版本 %d", task.Version)
+		if err := checkDispatch(tx, task, actorID, input.ExpectedVersion); err != nil {
+			return err
 		}
-		if task.OwnerID != nil && *task.OwnerID != actorID {
-			return forbidden("只有任务负责人可以分派执行")
-		}
-		switch task.Status {
-		case TaskStatusReady, TaskStatusHumanReview:
-		case TaskStatusWaiting:
-			if task.WaitingReason != "" {
-				return transitionError("任务仍在等待人工处理")
-			}
-		case TaskStatusParked:
-			if task.ParkedUntil == nil {
-				return transitionError("暂缓的任务需要先设置恢复时间")
-			}
-		default:
-			return transitionError("当前任务无法分派执行")
-		}
-		if err := ensureManual(tx, task); err != nil {
+		if err := assignPlanTask(tx, task, actorID, input.Agent); err != nil {
 			return err
 		}
 		if err := tx.Model(&task).Updates(map[string]any{"owner_id": actorID, "version": task.Version + 1}).Error; err != nil {
@@ -191,27 +207,55 @@ func runActivity(tx *gorm.DB, r Run, actor *uuid.UUID, kind, summary, detail str
 }
 
 func (s *Store) Claim(ctx context.Context, projectID, actorID uuid.UUID, agent string) (Claim, error) {
+	return s.ClaimNext(ctx, projectID, actorID, ClaimInput{Agent: agent})
+}
+
+func (s *Store) ClaimNext(ctx context.Context, projectID, actorID uuid.UUID, input ClaimInput) (Claim, error) {
+	agent, planID := input.Agent, input.PlanID
 	if !agentName.MatchString(agent) {
 		return Claim{}, invalid("执行端名称无效")
 	}
+	if planID != nil && *planID == uuid.Nil {
+		return Claim{}, invalid("任务组编号无效")
+	}
+	if input.PlansOnly && planID != nil {
+		return Claim{}, invalid("请选择所有任务组或指定一个任务组")
+	}
 	var result Claim
 	err := s.writeTransaction(ctx, func(tx *gorm.DB) error {
-		if err := lockExecutorMember(tx, projectID, actorID); err != nil {
+		if err := lockDispatch(tx, projectID, actorID); err != nil {
 			return err
 		}
 		var run Run
-		// Lock the task and its one pending attempt together. SKIP LOCKED lets
-		// concurrent workers claim different tasks without waiting on one another.
-		err := tx.Raw(`SELECT r.* FROM work_runs r
+		// Count occupied slots once and discard full or paused groups before
+		// joining the dependency graph. Recheck the queue state when locking.
+		err := tx.Raw(`WITH eligible AS MATERIALIZED (
+        SELECT q.id FROM work_runs q
+        LEFT JOIN work_plan_tasks n ON n.task_id=q.task_id
+        LEFT JOIN work_plans p ON p.id=n.plan_id
+        LEFT JOIN (
+            SELECT slot.plan_id,count(*) AS running
+            FROM work_runs busy JOIN work_plan_tasks slot ON slot.task_id=busy.task_id
+            WHERE busy.project_id=? AND busy.requested_by=? AND busy.state='running'
+            GROUP BY slot.plan_id
+        ) occupied ON occupied.plan_id=p.id
+        WHERE q.project_id=? AND q.requested_by=? AND q.state='queued'
+          AND (?::uuid IS NULL OR n.plan_id=?)
+          AND ((NOT ? AND n.task_id IS NULL AND q.agent=?) OR (
+              p.state='running' AND p.created_by=q.requested_by
+              AND (n.agent=? OR (n.agent='' AND p.agents @> jsonb_build_array(?::text)))
+              AND COALESCE(occupied.running,0) < p.max_parallel
+          ))
+    )
+    SELECT r.* FROM eligible e JOIN work_runs r ON r.id=e.id AND r.state='queued'
     JOIN work_tasks t ON t.id=r.task_id AND t.project_id=r.project_id
-    WHERE r.project_id=? AND r.requested_by=? AND r.agent=? AND r.state='queued'
-      AND t.status='ready' AND t.owner_id=r.requested_by
+    WHERE t.status='ready' AND t.owner_id=r.requested_by
       AND NOT EXISTS (SELECT 1 FROM work_task_dependencies d JOIN work_tasks b ON b.id=d.blocker_task_id
                       WHERE d.task_id=t.id AND b.status<>'done')
       AND NOT EXISTS (SELECT 1 FROM work_requests q WHERE q.task_id=t.id AND q.blocking AND q.status='open')
     ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
              t.due_at NULLS LAST,r.created_at,r.id
-    LIMIT 1 FOR UPDATE OF t,r SKIP LOCKED`, projectID, actorID, agent).Scan(&run).Error
+    LIMIT 1 FOR UPDATE OF t,r SKIP LOCKED`, projectID, actorID, projectID, actorID, planID, planID, input.PlansOnly, agent, agent, agent).Scan(&run).Error
 		if err != nil {
 			return fmt.Errorf("领取项目 %s 任务: %w", projectID, err)
 		}
@@ -236,8 +280,9 @@ func (s *Store) Claim(ctx context.Context, projectID, actorID uuid.UUID, agent s
 		run.StartedAt = &now
 		run.LeaseUntil = &expires
 		run.State = RunRunning
+		run.Agent = agent
 		run.Summary = agent + " 开始执行"
-		if err := tx.Model(&run).Select("state", "summary", "lease_hash", "started_at", "lease_until").Updates(&run).Error; err != nil {
+		if err := tx.Model(&run).Select("agent", "state", "summary", "lease_hash", "started_at", "lease_until").Updates(&run).Error; err != nil {
 			return fmt.Errorf("登记执行 %s: %w", run.ID, err)
 		}
 		if err := tx.Model(&Task{}).Where("id = ?", run.TaskID).Updates(map[string]any{

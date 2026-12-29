@@ -1,5 +1,5 @@
 // Package agent runs an explicitly configured local Codex and verifier.
-// Server input is never used to select executables, arguments, or directories.
+// The operator selects the checkout, worktree root and verification command.
 package agent
 
 import (
@@ -18,24 +18,57 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/wendaining/cloudlet/internal/apigen"
 )
 
 type Config struct {
-	trial     *trialInput
-	Preview   Preview
-	ProjectID string
-	Agent     string
-	Directory string
-	Sandbox   string
-	Verify    []string
-	Timeout   time.Duration
-	Turns     int
-	Poll      time.Duration
-	Once      bool
+	trial       *trialInput
+	Preview     Preview
+	PreviewTask string
+	ProjectID   string
+	PlanID      *uuid.UUID
+	AllPlans    bool
+	Worktrees   string
+	Parallel    int
+	Agent       string
+	Directory   string
+	Sandbox     string
+	Verify      []string
+	Timeout     time.Duration
+	Turns       int
+	Poll        time.Duration
+	Once        bool
+}
+
+// ValidatePlan checks local options before prompting for Cloudlet credentials.
+func (cfg Config) ValidatePlan() error {
+	if cfg.Parallel < 0 || cfg.Parallel > 32 || cfg.Parallel > 1 && cfg.Worktrees == "" {
+		return errors.New("parallel execution requires --worktrees and at most 32 workers")
+	}
+	if cfg.AllPlans && cfg.PlanID != nil {
+		return errors.New("choose --plan or --all-plans")
+	}
+	if cfg.AllPlans && cfg.Worktrees == "" {
+		return errors.New("--all-plans requires --worktrees")
+	}
+	if cfg.Worktrees != "" && (cfg.PlanID == nil && !cfg.AllPlans || cfg.trial != nil) {
+		return errors.New("--worktrees requires --plan or --all-plans outside an evaluation")
+	}
+	if cfg.AllPlans && cfg.Preview.enabled() {
+		return errors.New("publishing a preview requires --plan and --preview-task")
+	}
+	if cfg.PreviewTask != "" && (cfg.PlanID == nil || !cfg.Preview.enabled()) {
+		return errors.New("--preview-task requires --plan, --preview-dir, --preview-site and --preview-contains")
+	}
+	if cfg.PlanID != nil && cfg.Preview.enabled() && cfg.PreviewTask == "" {
+		return errors.New("select a single plan task to publish with --preview-task")
+	}
+	return nil
 }
 
 type programs struct {
+	taskKey   string
 	codex     string
 	verify    []string
 	directory string
@@ -135,6 +168,9 @@ func (w *excerpt) Write(p []byte) (int, error) {
 
 func (p programs) verifyResult(ctx context.Context) (apigen.WorkVerification, string, error) {
 	cmd := command(ctx, p.directory, p.verify)
+	if p.taskKey != "" {
+		cmd.Env = append(cmd.Env, "CLOUDLET_TASK_KEY="+p.taskKey)
+	}
 	hash := sha256.New()
 	var output excerpt
 	stream := io.MultiWriter(hash, &output)

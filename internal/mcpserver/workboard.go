@@ -48,6 +48,10 @@ type taskRef struct {
 	projectInput
 	TaskID string `json:"task_id"`
 }
+type planRef struct {
+	projectInput
+	PlanID string `json:"plan_id"`
+}
 type checklistRef struct {
 	projectInput
 	TaskID string `json:"task_id"`
@@ -77,6 +81,31 @@ type entryRef struct {
 }
 
 func registerWorkboardTools(server *mcp.Server, endpoint string) {
+	boardTool(server, endpoint, "create_work_plan", "Queue up to 200 tasks atomically. Reuse the request_id UUID for retries. Each key may depend on other keys via depends_on. Unassigned tasks share the agents list.",
+		func(ctx context.Context, api *client.Client, in struct {
+			projectInput
+			apigen.CreateWorkPlanRequest
+		}) (apigen.WorkPlanDetail, error) {
+			return api.CreateWorkPlan(ctx, in.ProjectID, in.CreateWorkPlanRequest)
+		})
+	boardTool(server, endpoint, "list_work_plans", "List project task groups with progress, concurrency and settings versions.",
+		func(ctx context.Context, api *client.Client, in struct {
+			projectInput
+			apigen.ListWorkPlansParams
+		}) (apigen.WorkPlanPage, error) {
+			return api.ListWorkPlans(ctx, in.ProjectID, &in.ListWorkPlansParams)
+		})
+	boardTool(server, endpoint, "get_work_plan", "Inspect the current graph, open requests and latest execution of each task.",
+		func(ctx context.Context, api *client.Client, in planRef) (apigen.WorkPlanDetail, error) {
+			return api.GetWorkPlan(ctx, in.ProjectID, in.PlanID)
+		})
+	boardTool(server, endpoint, "update_work_plan", "Set max_parallel or state with the current expected_version. Paused holds new claims. Stopped also revokes active leases. Running resumes dispatch.",
+		func(ctx context.Context, api *client.Client, in struct {
+			planRef
+			apigen.UpdateWorkPlanRequest
+		}) (apigen.WorkPlanDetail, error) {
+			return api.UpdateWorkPlan(ctx, in.ProjectID, in.PlanID, in.UpdateWorkPlanRequest)
+		})
 	boardTool(server, endpoint, "list_work_executors", "List this account's project queues and the most recent polls or renewals. A recent poll does not guarantee a live process.",
 		func(ctx context.Context, api *client.Client, in projectInput) (apigen.WorkExecutors, error) {
 			return api.ListWorkExecutors(ctx, in.ProjectID)
@@ -157,7 +186,7 @@ func registerWorkboardTools(server *mcp.Server, endpoint string) {
 		}) (apigen.WorkRun, error) {
 			return api.CancelWorkRun(ctx, in.ProjectID, in.RunID, in.CancelWorkRunRequest)
 		})
-	boardTool(server, endpoint, "list_tasks", "List project tasks. Filter by owner, status, tag, trial or q and page by before.",
+	boardTool(server, endpoint, "list_tasks", "List project tasks. Filter by owner, status, tag, trial or q and page by before. Set plan_candidate to find tasks eligible for a new plan.",
 		func(ctx context.Context, api *client.Client, in struct {
 			projectInput
 			apigen.ListWorkTasksParams

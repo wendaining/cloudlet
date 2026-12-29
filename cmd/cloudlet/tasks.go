@@ -24,6 +24,7 @@ func newTasksCommand() *cobra.Command {
 	_ = tasks.MarkPersistentFlagRequired("project")
 
 	tasks.AddCommand(
+		newPlansCommand(&endpoint, &cookie, &output, &project),
 		newTaskKnowledgeCommand(&endpoint, &cookie, &project),
 		newTaskResourcesCommand(&endpoint, &cookie, &project),
 		newSiteCheckCommand(&endpoint, &cookie, &project),
@@ -76,7 +77,7 @@ func newSiteCheckCommand(endpoint, cookie, project *string) *cobra.Command {
 
 func newTasksListCommand(endpoint, cookie, output, project *string) *cobra.Command {
 	var status, priority, owner, tag, query string
-	var mine, unassigned, trial bool
+	var mine, unassigned, trial, planCandidate bool
 	var before int64
 	var limit int
 	command := &cobra.Command{
@@ -87,7 +88,8 @@ func newTasksListCommand(endpoint, cookie, output, project *string) *cobra.Comma
 				return err
 			}
 			params := &apigen.ListWorkTasksParams{
-				Tag: optionalString(tag), Q: optionalString(query), Mine: optionalBool(mine),
+				PlanCandidate: optionalBool(planCandidate),
+				Tag:           optionalString(tag), Q: optionalString(query), Mine: optionalBool(mine),
 				Unassigned: optionalBool(unassigned), Limit: optionalInt(limit),
 			}
 			if cmd.Flags().Changed("trial") {
@@ -130,6 +132,7 @@ func newTasksListCommand(endpoint, cookie, output, project *string) *cobra.Comma
 	command.Flags().BoolVar(&mine, "mine", false, "only tasks assigned to the current account")
 	command.Flags().BoolVar(&trial, "trial", false, "show only evaluation trials (use --trial=false for ordinary tasks)")
 	command.Flags().BoolVar(&unassigned, "unassigned", false, "only unassigned tasks")
+	command.Flags().BoolVar(&planCandidate, "plan-candidate", false, "only tasks eligible for a new plan")
 	command.Flags().StringVar(&tag, "tag", "", "required tag")
 	command.Flags().StringVar(&query, "query", "", "search title, description, next step and outcome")
 	command.Flags().Int64Var(&before, "before", 0, "read tasks numbered below this value")
@@ -521,7 +524,7 @@ func newTasksAskCommand(endpoint, cookie, output, project *string) *cobra.Comman
 }
 
 func newTasksAnswerCommand(endpoint, cookie, output, project *string) *cobra.Command {
-	var answer string
+	var answer, verdict string
 	command := &cobra.Command{
 		Use: "answer <request-id>", Short: "Answer a request assigned to the current account", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -529,7 +532,15 @@ func newTasksAnswerCommand(endpoint, cookie, output, project *string) *cobra.Com
 			if err != nil {
 				return err
 			}
-			request, err := api.AnswerWorkRequest(cmd.Context(), *project, args[0], apigen.AnswerWorkRequestRequest{Answer: answer})
+			body := apigen.AnswerWorkRequestRequest{Answer: answer}
+			if verdict != "" {
+				value := apigen.WorkReviewVerdict(verdict)
+				if !value.Valid() {
+					return fmt.Errorf("invalid review verdict %q", verdict)
+				}
+				body.Verdict = &value
+			}
+			request, err := api.AnswerWorkRequest(cmd.Context(), *project, args[0], body)
 			if err != nil {
 				return err
 			}
@@ -537,6 +548,7 @@ func newTasksAnswerCommand(endpoint, cookie, output, project *string) *cobra.Com
 		},
 	}
 	command.Flags().StringVar(&answer, "answer", "", "answer text")
+	command.Flags().StringVar(&verdict, "verdict", "", "approve or revise an execution submitted for review")
 	_ = command.MarkFlagRequired("answer")
 	return command
 }

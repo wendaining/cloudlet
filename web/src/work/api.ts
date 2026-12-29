@@ -5,6 +5,9 @@ export type Schema = components['schemas'];
 export type Task = Schema['WorkTask'];
 export type Detail = Schema['WorkTaskDetail'];
 export type Run = Schema['WorkRun'];
+export type Plan = Schema['WorkPlan'];
+export type PlanNode = Schema['WorkPlanNode'];
+export type PlanDetail = Schema['WorkPlanDetail'];
 export type Activity = Schema['WorkTaskEvent'];
 export type Request = Schema['WorkRequest'];
 export type Goal = Schema['WorkGoal'];
@@ -62,6 +65,32 @@ export const changeWatch = (
 
 export function boardAPI(projectID: string) {
   return {
+    plans: (before?: string) =>
+      data(
+        client.GET('/api/v1/projects/{projectID}/plans', {
+          params: { path: { projectID }, query: { before } },
+        }),
+      ),
+    plan: (planID: string) =>
+      data(
+        client.GET('/api/v1/projects/{projectID}/plans/{planID}', {
+          params: { path: { projectID, planID } },
+        }),
+      ),
+    createPlan: (body: Schema['CreateWorkPlanRequest']) =>
+      data(
+        client.POST('/api/v1/projects/{projectID}/plans', {
+          params: { path: { projectID } },
+          body,
+        }),
+      ),
+    updatePlan: (planID: string, body: Schema['UpdateWorkPlanRequest']) =>
+      data(
+        client.PATCH('/api/v1/projects/{projectID}/plans/{planID}', {
+          params: { path: { projectID, planID } },
+          body,
+        }),
+      ),
     executors: () =>
       data(
         client.GET('/api/v1/projects/{projectID}/executors', {

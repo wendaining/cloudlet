@@ -13,6 +13,16 @@ import (
 // ReadIndex verifies the immutable archive before reading a single page.
 // No other entry is extracted or passed to a local executor.
 func ReadIndex(reader io.Reader, expectedDigest string) ([]byte, error) {
+	return readIndex(reader, expectedDigest, true)
+}
+
+// ReadHomepage returns only the root page of a verified site archive. An
+// archived acceptance check can refer to a site containing other assets.
+func ReadHomepage(reader io.Reader, expectedDigest string) ([]byte, error) {
+	return readIndex(reader, expectedDigest, false)
+}
+
+func readIndex(reader io.Reader, expectedDigest string, singleFile bool) ([]byte, error) {
 	const maxArchive = 64 << 20
 	const maxPage = 2 << 20
 	data, err := io.ReadAll(io.LimitReader(reader, maxArchive+1))
@@ -26,10 +36,23 @@ func ReadIndex(reader io.Reader, expectedDigest string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open ZIP: %w", err)
 	}
-	if len(files.File) != 1 || files.File[0].Name != "index.html" || !files.File[0].Mode().IsRegular() {
+	if singleFile && len(files.File) != 1 {
 		return nil, errors.New("a single regular index.html is required")
 	}
-	f, err := files.File[0].Open()
+	var index *zip.File
+	for _, entry := range files.File {
+		if entry.Name != "index.html" {
+			continue
+		}
+		if index != nil || !entry.Mode().IsRegular() {
+			return nil, errors.New("expected one regular index.html")
+		}
+		index = entry
+	}
+	if index == nil {
+		return nil, errors.New("missing index.html")
+	}
+	f, err := index.Open()
 	if err != nil {
 		return nil, err
 	}

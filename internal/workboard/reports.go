@@ -16,6 +16,7 @@ import (
 )
 
 type Verification struct {
+	GitCommit        *string `json:",omitempty"`
 	InitialDigest    string
 	OutputResourceID *uuid.UUID
 	Name             string
@@ -75,6 +76,14 @@ func (in ReportInput) validate() error {
 		if in.Verification.ExitCode != 0 {
 			return conflict("验收程序没有通过")
 		}
+		if commit := in.Verification.GitCommit; commit != nil {
+			if _, err := hex.DecodeString(*commit); err != nil || len(*commit) != 40 && len(*commit) != 64 || strings.ToLower(*commit) != *commit {
+				return invalid("请提供完整的 Git 提交编号")
+			}
+			if in.Verification.OutputResourceID != nil {
+				return invalid("对照评测不能提交 Git 版本")
+			}
+		}
 		if digest, err := hex.DecodeString(in.Verification.SHA256); err != nil || len(digest) != sha256.Size || strings.ToLower(in.Verification.SHA256) != in.Verification.SHA256 {
 			return invalid("验收输出摘要必须是 SHA-256 小写十六进制字符串")
 		}
@@ -86,7 +95,7 @@ func (in ReportInput) validate() error {
 
 func finishRun(tx *gorm.DB, r Run, state, summary string, now time.Time) error {
 	if err := tx.Model(&Run{}).Where("id = ?", r.ID).Updates(map[string]any{
-		"state": state, "summary": summary, "finished_at": now, "lease_until": nil,
+		"state": state, "summary": summary, "finished_at": now, "lease_until": nil, "git_commit": r.GitCommit,
 	}).Error; err != nil {
 		return fmt.Errorf("结束执行 %s: %w", r.ID, err)
 	}
@@ -135,6 +144,9 @@ func (s *Store) Report(ctx context.Context, projectID, runID, actorID uuid.UUID,
 	digest := sha256.Sum256(encoded)
 	var event TaskEvent
 	err = s.writeTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockExecutorMember(tx, projectID, actorID); err != nil {
+			return err
+		}
 		if in.Kind == "complete" {
 			if err := lockDependencies(tx, projectID); err != nil {
 				return err
@@ -198,13 +210,28 @@ func (s *Store) Report(ctx context.Context, projectID, runID, actorID uuid.UUID,
 				return err
 			}
 		case "complete":
+			run.GitCommit = in.Verification.GitCommit
+			proof := fmt.Sprintf("验收程序 %s\n退出码 %d\nSHA-256 %s", in.Verification.Name, in.Verification.ExitCode, in.Verification.SHA256)
+			if run.GitCommit != nil {
+				proof = joinDetail(proof, "Git "+*run.GitCommit)
+			}
+			event.Detail = joinDetail(event.Detail, proof)
+			var review bool
+			if err := tx.Model(&PlanTask{}).Select("review").Where("task_id=?", task.ID).Scan(&review).Error; err != nil {
+				return fmt.Errorf("读取任务 %s 的验收要求: %w", task.ID, err)
+			}
+			if review {
+				event.Kind = "review_submitted"
+				if err := board.submitPlanReview(ctx, task, run, event.Summary, proof, now); err != nil {
+					return err
+				}
+				break
+			}
 			if err := finishRun(tx, run, RunSucceeded, event.Summary, now); err != nil {
 				return err
 			}
-			proof := fmt.Sprintf("验收程序 %s\n退出码 %d\nSHA-256 %s", in.Verification.Name, in.Verification.ExitCode, in.Verification.SHA256)
-			event.Detail = joinDetail(event.Detail, proof)
 			if _, err := board.TransitionTask(ctx, projectID, task.ID, actorID, TransitionInput{
-				Action: "complete", ExpectedVersion: task.Version, Outcome: event.Summary, verifiedTrial: in.Verification.OutputResourceID != nil,
+				Action: "complete", ExpectedVersion: task.Version, Outcome: event.Summary, gitCommit: run.GitCommit, verifiedTrial: in.Verification.OutputResourceID != nil,
 			}); err != nil {
 				return err
 			}

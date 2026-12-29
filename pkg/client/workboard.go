@@ -14,6 +14,13 @@ type workAPIResponse interface {
 	GetBody() []byte
 }
 
+type WorkError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *WorkError) Error() string { return e.Message }
+
 func workResponseError(operation string, response workAPIResponse) error {
 	var payload apigen.Error
 	if body := response.GetBody(); len(body) > 0 {
@@ -21,10 +28,11 @@ func workResponseError(operation string, response workAPIResponse) error {
 			return fmt.Errorf("%s: decode HTTP %d error: %w", operation, response.StatusCode(), err)
 		}
 	}
+	message := fmt.Sprintf("%s returned HTTP %d", operation, response.StatusCode())
 	if payload.Message != "" {
-		return fmt.Errorf("%s: %s (HTTP %d)", operation, payload.Message, response.StatusCode())
+		message = fmt.Sprintf("%s: %s (HTTP %d)", operation, payload.Message, response.StatusCode())
 	}
-	return fmt.Errorf("%s returned HTTP %d", operation, response.StatusCode())
+	return &WorkError{StatusCode: response.StatusCode(), Message: message}
 }
 
 func workUUID(value, field string) (uuid.UUID, error) {

@@ -8,8 +8,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"log/slog"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,66 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/wendaining/cloudlet/internal/apigen"
-	"github.com/wendaining/cloudlet/internal/config"
-	"github.com/wendaining/cloudlet/internal/controlplane"
-	"github.com/wendaining/cloudlet/internal/gateway"
-	"github.com/wendaining/cloudlet/internal/routes"
-	"github.com/wendaining/cloudlet/internal/staticdeploy"
-	"github.com/wendaining/cloudlet/pkg/client"
 )
-
-func newPreviewBoard(t *testing.T) (*boardTest, *client.Client) {
-	t.Helper()
-	ctx := t.Context()
-	store := newProjectTestStore(t, ctx)
-	const email = "preview-owner@board.local"
-	password := uuid.NewString()
-	if err := store.SeedUser(ctx, email, password); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := store.Authenticate(ctx, email, password)
-	if err != nil {
-		t.Fatal(err)
-	}
-	project := createProject(t, ctx, store, owner.ID, "交付验收")
-	sites, err := staticdeploy.New(store, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { sites.Close() })
-	cfg := config.Config{Instance: "queue", PublicOrigin: "http://localhost", APIAddress: "127.0.0.1:0", GatewayAddress: "127.0.0.1:0"}
-	handler, err := gateway.NewHandler(cfg, slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
-	publisher, err := routes.NewPublisherWithSites(store, handler, sites.Handler)
-	if err != nil {
-		t.Fatal(err)
-	}
-	front := httptest.NewServer(handler)
-	t.Cleanup(front.Close)
-	cfg.GatewayAddress = front.Listener.Addr().String()
-	server := httptest.NewUnstartedServer(nil)
-	t.Cleanup(server.Close)
-	h, cleanup, err := controlplane.NewHandlerWithMCPAndWorkers(store, sites, nil, cfg, slog.Default(), "http://"+server.Listener.Addr().String(), nil, publisher)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(cleanup)
-	server.Config.Handler = h
-	server.Start()
-	api, err := client.New(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := api.Login(ctx, email, password); err != nil {
-		t.Fatal(err)
-	}
-	return &boardTest{
-		store: store, project: project, server: server, base: server.URL + "/api/v1/projects/" + project.String(),
-		owner: login(t, server, email, password), ownerID: uuid.MustParse(owner.ID),
-	}, api
-}
 
 // The same watcher must move past both a failed local command and a rejected
 // preview before it can publish the final page.

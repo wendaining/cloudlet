@@ -53,6 +53,26 @@ func (h *handler) ListWorkChecks(c *gin.Context, projectID uuid.UUID, params api
 	c.JSON(http.StatusOK, result)
 }
 
+func (h *handler) GetWorkCheckPage(c *gin.Context, projectID, checkID uuid.UUID) {
+	if _, _, _, ok := h.workProjectAccess(c, projectID); !ok || !h.workboardAvailable(c) {
+		return
+	}
+	page, err := h.workboard.CheckPage(c.Request.Context(), projectID, checkID)
+	if err != nil {
+		h.workError(c, err)
+		return
+	}
+	// Serve immutable bytes under an opaque origin, with no script execution,
+	// embedding, forms or requests for other resources on the management host.
+	c.Header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	c.Header("Cross-Origin-Opener-Policy", "same-origin")
+	c.Header("Cross-Origin-Resource-Policy", "same-origin")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.Data(http.StatusOK, "text/html; charset=utf-8", page)
+}
+
 func (h *handler) CheckWorkSite(c *gin.Context, projectID, taskID uuid.UUID) {
 	var body apigen.CheckWorkSiteRequest
 	actor, _, ok := h.runWriter(c, projectID, &body)

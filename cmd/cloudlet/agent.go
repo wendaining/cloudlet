@@ -18,7 +18,7 @@ import (
 
 func newAgentCommand() *cobra.Command {
 	var cfg agent.Config
-	var endpoint, email string
+	var endpoint, email, planID string
 	root := &cobra.Command{Use: "agent", Short: "Run and inspect project work using a local Codex CLI", Args: cobra.NoArgs}
 	root.PersistentFlags().StringVar(&endpoint, "endpoint", "http://127.0.0.1:8080", "management API endpoint")
 	root.PersistentFlags().StringVar(&cfg.ProjectID, "project", "", "project ID")
@@ -78,6 +78,17 @@ func newAgentCommand() *cobra.Command {
 			if _, err := cfg.Preview.Resolve(); err != nil {
 				return err
 			}
+			plan, err := optionalUUID(planID, "plan ID")
+			if err != nil {
+				return err
+			}
+			cfg.PlanID = plan
+			if cfg.Parallel < 1 || cfg.Parallel > 32 {
+				return errors.New("--parallel must be between 1 and 32")
+			}
+			if err := cfg.ValidatePlan(); err != nil {
+				return err
+			}
 			api, err := connect(cmd)
 			if err != nil {
 				return err
@@ -88,13 +99,24 @@ func newAgentCommand() *cobra.Command {
 			return agent.Watch(ctx, api, cfg, cmd.OutOrStdout())
 		}}
 	watch.Flags().StringVar(&cfg.Directory, "workspace", "", "absolute path to a trusted Git checkout")
+	watch.Flags().StringVar(&planID, "plan", "", "only claim tasks from this plan ID")
+	watch.Flags().BoolVar(&cfg.AllPlans, "all-plans", false, "watch current and future plans for this account, project and executor")
+	watch.Flags().StringVar(&cfg.Worktrees, "worktrees", "", "absolute directory for isolated Git worktrees, local commits and prerequisite merges")
+	watch.Flags().IntVar(&cfg.Parallel, "parallel", 1, "number of concurrent local workers across the selected plans (1 to 32)")
 	watch.Flags().StringVar(&cfg.Sandbox, "sandbox", "read-only", "Codex permissions: read-only or workspace-write")
 	watch.Flags().DurationVar(&cfg.Timeout, "timeout", 30*time.Minute, "total execution budget per claim")
 	watch.Flags().DurationVar(&cfg.Poll, "poll", 3*time.Second, "waiting time between empty claims")
 	watch.Flags().IntVar(&cfg.Turns, "turns", 3, "maximum Codex turns per claim (1 to 20)")
-	watch.Flags().BoolVar(&cfg.Once, "once", false, "check the queue once and exit after at most one claim")
+	watch.Flags().BoolVar(&cfg.Once, "once", false, "check the queue once per worker and exit")
 	watch.Flags().StringVar(&cfg.Preview.Directory, "preview-dir", "", "publish only index.html from this directory inside the workspace")
 	watch.Flags().StringVar(&cfg.Preview.Site, "preview-site", "", "dedicated preview site name")
+	watch.Flags().Func("preview-task", "publish only this task key in the selected plan", func(key string) error {
+		if key == "" || cfg.PreviewTask != "" {
+			return errors.New("provide exactly one nonempty --preview-task")
+		}
+		cfg.PreviewTask = key
+		return nil
+	})
 	watch.Flags().Func("preview-host", "publish at a single `NAME.localhost` (defaults to SITE.localhost)", func(host string) error {
 		if host == "" || cfg.Preview.Host != "" {
 			return errors.New("provide exactly one nonempty --preview-host")

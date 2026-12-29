@@ -1,19 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
 import { AutoComplete, Form } from 'antd';
-import { useWorkspace, type Workspace } from './hooks';
+import { useExecutors, useWorkspace, type Workspace } from './hooks';
 import { Hint } from './Shared';
 import type { Schema } from './api';
 import s from './executors.module.css';
 
 type Executor = Schema['WorkExecutor'];
-
-function useExecutors({ session, project, api }: Workspace) {
-  return useQuery({
-    queryKey: ['work', session.user.id, project.id, 'executors'],
-    queryFn: api.executors,
-    refetchInterval: 5000,
-  });
-}
 
 function Contact({ item }: { item: Executor }) {
   const at = item.last_seen_at;

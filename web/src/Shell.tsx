@@ -36,7 +36,7 @@ import {
   version,
   type Session,
 } from './client';
-import { boardAPI } from './work/api';
+import { boardAPI, type Plan } from './work/api';
 import { lastProject, useInbox, type Workspace } from './work/hooks';
 import styles from './shell.module.css';
 
@@ -47,8 +47,10 @@ export function Shell({ session }: { session: Session }) {
   const [menu, setMenu] = useState(false);
   const [info, setInfo] = useState<'environment' | 'agent'>();
   const [agent, setAgent] = useState('codex');
-  function connect(name: string) {
+  const [plan, setPlan] = useState<Plan>();
+  function connect(name: string, group?: Plan) {
     setAgent(name);
+    setPlan(group);
     setInfo('agent');
   }
   const { projectID } = useParams();
@@ -322,7 +324,7 @@ export function Shell({ session }: { session: Session }) {
       >
         {info === 'agent' && workspace?.canWrite ? (
           <Suspense fallback={<Spin />}>
-            <Connect workspace={workspace} initial={agent} />
+            <Connect workspace={workspace} initial={agent} plan={plan} />
           </Suspense>
         ) : info === 'environment' ? (
           <Environment />

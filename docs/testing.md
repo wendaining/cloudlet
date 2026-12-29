@@ -460,11 +460,16 @@ go test -race -count=1 -tags=integration -run '^TestBrowserCookieAndDownloadIsol
 ```sh
 go test -race -count=1 ./internal/workboard ./cmd/cloudlet ./internal/mcpserver
 go test -race -count=1 -tags=integration -run '^TestWork(board|Review|Run)' ./internal/controlplane
+go test -race -count=1 -tags=integration -run '^TestWork(Plan|CheckPage)' ./internal/controlplane
 go test -race -count=1 -tags=integration -run '^Test(Executor|PersonalExecutorContact|ProjectRunSources|ReviewOwnerAccessChange)' ./internal/controlplane
 go test -race -count=1 -tags=integration -run '^Test(TaskKnowledge|WorkEvaluation)' ./internal/controlplane ./internal/database
 ```
 
 测试创建独立 PostgreSQL 数据库并执行迁移。通过实际管理服务验证并发编号、项目隔离、依赖环、检查项、评审送达、人工等待、标签、目标进度和归档。客户端测试编译 CLI 并连接真实 MCP 服务，跨两个账号核对同一任务的决策结果。
+
+任务组测试使用 200 项任务和 2000 条依赖检查批量创建，用两个服务实例同时领取并核对并发上限。覆盖提交重放、已有任务的版本冲突和依赖环、暂停与停止、权限撤销、验收退回和通过后的结果交接。桌面和手机流程见 [工作台任务组测试](../tests/e2e/work-plans.spec.mjs)。
+
+TestWorkPlanProjectQueue 先轮询空队列，再分派多组任务，检查普通任务、其他执行端和暂停的任务组各自保留工作。TestWorkCheckPage 切换站点版本后，使用登录会话核对原验收首页、项目隔离和浏览器沙箱。完整演示见[多个执行端交付构建报告](demo.md#多个执行端交付构建报告)。
 
 TestTaskKnowledgeReferences 和 TestTaskKnowledgeClients 检查项目权限、陈旧版本、归档、执行期间的更改限制、移除后的领取结果和 CLI 与 MCP 的互通。TestTaskKnowledgeConcurrentWriters 验证所有者与开发者同时提交同一版本时只接受一次写入。TestWorkEvaluation 验证来源任务引用的知识不会进入任一评测组。
 
@@ -480,11 +485,15 @@ TestPersonalExecutorContact 通过真实的领取与续约请求核对联系时�
 go test -v -count=1 -tags=integration,codex -run '^TestCodexExecution$' ./internal/controlplane
 go test -race -v -count=1 -tags=integration,codex -run '^TestCodexWatchQueue$' ./internal/controlplane
 go test -race -v -count=1 -tags=integration,codex -run '^TestCodexPinnedKnowledge$' ./internal/controlplane
+go test -race -v -timeout 20m -count=1 -tags=integration,codex -run '^TestCodexWorkPlan$' ./internal/controlplane
+go test -race -v -count=1 -tags=integration,codex -run '^TestCodexPlanOnce$' ./internal/controlplane
 ```
 
 测试创建独立的 Git 仓库与 PostgreSQL 项目。第一次执行请求用户选择版本文件名，检查答复前工作目录干净。提交答复后，第二个 CLI 进程接手任务。本地 cmp 核实文件内容与 git rev-parse HEAD 的完整输出一致。
 
 TestCodexPinnedKnowledge 将随机文件名写入知识正文。任务引用该版本后，测试修改文件名并归档原条目。仅运行一轮 Codex，核对原文件名和提交编号，检查其他版本中的文件未生成。
+
+TestCodexWorkPlan 使用单个常驻执行端启动两个并行的 Codex 进程，分别生成目录与静态资源的构建版本。分派人退回其中一项，核对补充文件后验收通过。下游在独立工作树合并两个分支，用 cmp 核实最终清单，用 git merge-base 核实两个已验收提交都在交付历史中。只有汇总任务发布站点。测试核对 Gateway 返回的首页摘要与本地提交内容。
 
 TestCodexWatchQueue 使用同一个常驻 CLI 处理三项工作。第一项只读核对说明，独立的 cmp 因缺少版本文件返回非零。第二项的版本文件通过 cmp，预览首页只写入短编号，缺少要求的完整编号。第三项生成完整报告并发布到 revision 站点。测试核对两次失败的记录与领取顺序，检查只有合格的报告上传，并通过指定域名 review.localhost 的 Gateway 验收。随后以单次模式分别领取检查项未完成和验收域名冲突的任务，核对退出状态、站点版本、验收记录和文件归属。TestClaimPreservesAcceptanceAndCheckpoint 使用 51 条真实工具记录验证接手信息，并核对执行期间保留的人工确认。
 

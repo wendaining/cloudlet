@@ -15,9 +15,37 @@ bin/cloudlet agent watch --project "$PROJECT" --name codex \
 
 默认以 read-only 执行 Codex。确需修改文件时，由操作人在本机添加 `--sandbox workspace-write`。验收程序由本地账号执行，可能运行项目代码。只在自己信任的工作目录中使用，提前核实验收程序及其输入。单独的项目工作目录能避免其他任务改变验收对象。
 
+## 并行执行任务组
+
+要在网页上连续分派多组任务，可以先启动常驻执行端，再用同一账号在工作台选择执行端名称。下面的命令为当前项目中已有和以后新建的任务组提供两个进程，只领取分派给本账号和此执行端的组内任务。各组有独立的基础提交和并发上限。
+
+```sh
+bin/cloudlet agent watch --endpoint "$ENDPOINT" --project "$PROJECT" \
+  --email "$EMAIL" --name codex --all-plans --parallel 2 \
+  --workspace "$CHECKOUT" --worktrees "$WORKTREES" -- go test ./...
+```
+
+在有 Git 提交身份的本地仓库启动工作进程。将 PLAN 设为任务组编号，名称须在该组的执行端列表中。以下命令让同名执行端同时处理最多四项任务。服务还会检查整组的并发上限。
+
+```sh
+bin/cloudlet agent watch --project "$PROJECT" --name codex --plan "$PLAN" \
+  --email "$EMAIL" --workspace "$CHECKOUT" --worktrees "$WORKTREES" \
+  --parallel 4 --sandbox workspace-write -- go test ./...
+```
+
+CHECKOUT 是可信仓库的根目录，WORKTREES 是仓库外的独立目录。两者都使用绝对路径。指定 `--plan` 时，执行端在启动时把当前 HEAD 记录到本地 refs/cloudlet/plans/任务组编号/base。指定 `--all-plans` 时，每组首次创建工作树时记录 HEAD。后续执行端使用同一仓库、工作树目录和任务组编号即可接手。每项任务的目录名是任务 UUID，分支是 cloudlet/任务 UUID。执行端独占这项任务的工作目录，保留修改供重试和验收。
+
+启用工作树并授予 workspace-write 后，执行端在本地验收前使用 git add --all 暂存任务目录内的修改。验收通过后，执行端核对索引和工作文件，将更改提交到本地任务分支。验收命令可以通过 CLOUDLET_TASK_KEY 读取该任务的 key。分派前请确认项目忽略规则和验收命令。只读模式适用于检查已有提交。
+
+下游执行端先核对直接前置任务的本地分支和已验收的提交编号，再按任务编号合并。需要传递文件的执行端应共用同一本地仓库。分支缺失、版本不符或合并冲突会使该项任务失败，具体 Git 错误显示在本地终端。解决冲突并提交后，重新分派该任务。只有完成的前置任务才能提供提交，等待人工验收的结果继续保留在任务分支。
+
+`--parallel` 支持 1 至 32 个进程。并发数大于 1 时需要 `--worktrees`。指定 `--once` 时，每个进程只领取一次。各项任务独立执行，所有进程结束后，只要有一项失败，命令就以非零状态退出。常驻进程在任务组停止后继续轮询，恢复时领取新一轮执行。
+
+要发布组内某项任务的页面，使用 `--plan "$PLAN" --preview-task publish` 并提供下文的[单页预览参数](#自动发布单页预览)。将 publish 换成任务标识，给这项任务指定专门的执行端名称。在工作树模式下，执行端会先核对首页和本地 Git 提交中的文件内容。只有指定的任务会发布。需要在发布前人工验收时，将验收设在前置任务上。
+
 ## 确认执行端已联系项目
 
-在工作台打开连接执行端，或在另一个终端运行以下命令。
+在工作台打开连接执行端，或在另一个终端运行以下命令。只处理指定[任务组](workboard.md#批量分派任务)时，在 watch 的验收命令前添加 `--plan "$PLAN"`。
 
 ```sh
 bin/cloudlet agent status --project "$PROJECT" --email "$EMAIL"
@@ -47,6 +75,8 @@ bin/cloudlet agent cancel "$RUN" '暂停验收' --project "$PROJECT"
 ```
 
 Codex 可以提交检查点、请求决策、报告受阻或申请验收。下一轮读取任务描述、当前步骤、最近活动、检查项和已记录的答复。最新检查点单独保留，大量工具日志不会把它挤出接手信息。决策优先交给评审人，未设置时交给任务创建者。
+
+普通任务的执行端会把每项已完成的直接前置任务的编号、标题和完成结果交给 Codex。需要下游使用的构建编号、文件名或决定应写入完成结果。任务详情的 dependencies 数组通过 blocker_outcome 提供该结果。
 
 普通任务可以[引用知识](workboard.md#引用知识)。执行端把选定版本的标题、正文和版本号作为参考材料交给 Codex。知识库中其他条目、引用人和来源任务编号不随引用发送。引用内容会进入模型输入，请先核对是否适合分享。两组对照评测都不读取知识。
 

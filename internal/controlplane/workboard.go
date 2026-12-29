@@ -98,12 +98,13 @@ func (h *handler) GetWorkInbox(c *gin.Context) {
 }
 
 func (h *handler) ListWorkTasks(c *gin.Context, projectID uuid.UUID, params apigen.ListWorkTasksParams) {
-	user, _, _, ok := h.workProjectAccess(c, projectID)
-	if !ok || !h.workboardAvailable(c) {
+	user, _, member, ok := h.workProjectAccess(c, projectID)
+	if !ok || !h.workboardAvailable(c) || boolValue(params.PlanCandidate) && !requireWorkWriter(c, member) {
 		return
 	}
 	filter := workboard.ListTasksFilter{
-		OwnerID: params.OwnerId, Mine: boolValue(params.Mine), Unassigned: boolValue(params.Unassigned),
+		PlanCandidate: boolValue(params.PlanCandidate),
+		OwnerID:       params.OwnerId, Mine: boolValue(params.Mine), Unassigned: boolValue(params.Unassigned),
 		Tag: stringValue(params.Tag), Query: stringValue(params.Q), Trial: params.Trial,
 	}
 	if params.Status != nil {
@@ -374,7 +375,11 @@ func (h *handler) AnswerWorkRequest(c *gin.Context, projectID, requestID uuid.UU
 	if !decodeWorkBody(c, &body) {
 		return
 	}
-	request, err := h.workboard.AnswerRequest(c.Request.Context(), projectID, requestID, uuid.MustParse(user.ID), body.Answer)
+	var verdict string
+	if body.Verdict != nil {
+		verdict = string(*body.Verdict)
+	}
+	request, err := h.workboard.AnswerRequest(c.Request.Context(), projectID, requestID, uuid.MustParse(user.ID), body.Answer, verdict)
 	if err != nil {
 		h.workError(c, err)
 		return
@@ -617,7 +622,7 @@ func (h *handler) UpdateWorkKnowledge(c *gin.Context, projectID, entryID uuid.UU
 
 func workTaskResponse(task workboard.Task) apigen.WorkTask {
 	return apigen.WorkTask{
-		Id: task.ID, ProjectId: task.ProjectID, Number: task.Number, Title: task.Title,
+		Id: task.ID, ProjectId: task.ProjectID, Number: task.Number, Title: task.Title, GitCommit: task.GitCommit,
 		Description: task.Description, Status: apigen.WorkTaskStatus(task.Status),
 		Priority: apigen.WorkTaskPriority(task.Priority), NextStep: task.NextStep, Outcome: task.Outcome,
 		WaitingReason: task.WaitingReason, ClosedReason: task.ClosedReason, ParkedUntil: task.ParkedUntil,
@@ -656,12 +661,17 @@ func workDependencyResponse(dependency workboard.Dependency) apigen.WorkDependen
 	return apigen.WorkDependency{
 		TaskId: dependency.TaskID, BlockerId: dependency.BlockerID, BlockerNumber: dependency.BlockerNumber,
 		BlockerTitle: dependency.BlockerTitle, BlockerStatus: apigen.WorkTaskStatus(dependency.BlockerStatus),
-		BlockerOwner: dependency.BlockerOwner,
+		BlockerOwner: dependency.BlockerOwner, BlockerOutcome: dependency.BlockerOutcome, BlockerCommit: dependency.BlockerCommit,
 	}
 }
 
 func workRequestResponse(request workboard.TaskRequest) apigen.WorkRequest {
+	var verdict *apigen.WorkReviewVerdict
+	if request.Verdict != "" {
+		verdict = new(apigen.WorkReviewVerdict(request.Verdict))
+	}
 	return apigen.WorkRequest{
+		ReviewRunId: request.ReviewRunID, Verdict: verdict,
 		Id: request.ID, ProjectId: request.ProjectID, TaskId: request.TaskID,
 		Kind: apigen.WorkRequestKind(request.Kind), Title: request.Title, Body: request.Body,
 		Options: append([]string{}, request.Options...), RequesterId: request.RequesterID,
@@ -702,7 +712,12 @@ func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.Wor
 	if detail.LastCheckpoint != nil {
 		last = new(workTaskEventResponse(*detail.LastCheckpoint))
 	}
+	var plan *apigen.WorkTaskPlan
+	if p := detail.Plan; p != nil {
+		plan = &apigen.WorkTaskPlan{Id: p.ID, Title: p.Title, Instructions: p.Instructions, Key: p.TaskKey, Agents: p.Agents, CreatedBy: p.CreatedBy, Review: p.Review}
+	}
 	return apigen.WorkTaskDetail{
+		Plan:               plan,
 		Knowledge:          refs,
 		LastCheckpoint:     last,
 		EvaluationSourceId: detail.EvaluationSourceID,

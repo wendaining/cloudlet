@@ -16,6 +16,19 @@ import { useChange, useWorkspace } from './hooks';
 import { Hint, Loading } from './Shared';
 import s from './evidence.module.css';
 
+function CheckedPage({ check }: { check: Check }) {
+  return (
+    <a
+      href={`/api/v1/projects/${check.project_id}/checks/${check.id}/page`}
+      target="_blank"
+      rel="noreferrer"
+    >
+      查看验收首页
+      <ExternalLink size={14} />
+    </a>
+  );
+}
+
 export function EvidenceBar({
   check,
   open,
@@ -24,6 +37,8 @@ export function EvidenceBar({
   open: () => void;
 }) {
   const { project, session } = useWorkspace();
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  const gateway = local || !check.host.endsWith('.localhost');
   const url = useQuery({
     queryKey: [
       'work',
@@ -33,6 +48,7 @@ export function EvidenceBar({
       check.site_name,
     ],
     queryFn: () => staticSitePublication(project.id, check.site_name),
+    enabled: gateway,
     refetchInterval: 10000,
   });
   const good = check.passed && !check.changes.length;
@@ -50,12 +66,13 @@ export function EvidenceBar({
             </small>
           </span>
         </button>
-        {url.data?.version_id === check.version_id && (
+        {gateway && url.data?.version_id === check.version_id && (
           <a href={url.data.url} target="_blank" rel="noreferrer">
             打开预览
             <ExternalLink size={14} />
           </a>
         )}
+        {!gateway && check.status_code === 200 && <CheckedPage check={check} />}
       </div>
       <Hint error={url.error} />
     </>
@@ -81,7 +98,10 @@ function CheckDetail({ check }: { check: Check }) {
           {check.passed ? '通过' : '未通过'}，HTTP {check.status_code}
         </dd>
         <dt>站点首页</dt>
-        <dd>{check.host}</dd>
+        <dd>
+          {check.host}
+          {check.status_code === 200 && <CheckedPage check={check} />}
+        </dd>
         <dt>预期正文</dt>
         <dd>{check.expected_text}</dd>
         <dt>发布版本</dt>

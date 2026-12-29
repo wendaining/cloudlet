@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router';
 import type { Project, ProjectMember, Session } from '../client';
-import { boardAPI, inbox, type Schema } from './api';
+import { boardAPI, inbox, type Plan, type Schema } from './api';
 
 export type Workspace = {
   session: Session;
@@ -15,11 +15,20 @@ export type Workspace = {
   canWrite: boolean;
   isOwner: boolean;
   api: ReturnType<typeof boardAPI>;
-  connect: (agent: string) => void;
+  connect: (agent: string, plan?: Plan) => void;
 };
 
 export function useWorkspace() {
   return useOutletContext<Workspace>();
+}
+
+export function useExecutors({ session, project, api, canWrite }: Workspace) {
+  return useQuery({
+    queryKey: ['work', session.user.id, project.id, 'executors'],
+    queryFn: api.executors,
+    enabled: canWrite,
+    refetchInterval: 5000,
+  });
 }
 
 export function lastProject(session: Session) {
@@ -44,12 +53,15 @@ export function useTasks(
     owner_id?: string;
     unassigned?: boolean;
     trial?: boolean;
+    plan_candidate?: boolean;
     status?: Schema['WorkTaskStatus'];
   } = {},
+  enabled = true,
 ) {
   const { project, session, api } = useWorkspace();
   return useInfiniteQuery({
     queryKey: ['work', session.user.id, project.id, 'tasks', filter],
+    enabled,
     initialPageParam: undefined as number | undefined,
     queryFn: ({ pageParam }) =>
       api.tasks({ ...filter, limit: 50, before: pageParam }),

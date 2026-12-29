@@ -1,0 +1,47 @@
+{
+  "title": "Cloudlet 构建报告",
+  "instructions": "从实际项目文件核对版本。只写入本任务要求的文件，保留前置成果。使用 UTF-8 和 LF 换行。完成后在结果中说明文件名和核对结果。由执行端提交修改。",
+  "agents": ["build", "report"],
+  "max_parallel": 4,
+  "paused": true,
+  "tasks": [
+    {
+      "key": "server",
+      "title": "核对后端模块与 Go 版本",
+      "agent": "build",
+      "description": "用 go mod edit -json 读取模块路径和 Go 版本。写入 server.txt，第一行仅为模块路径，第二行为 Go、空格和版本号。每行末尾换行。"
+    },
+    {
+      "key": "web",
+      "title": "核对前端依赖",
+      "agent": "report",
+      "description": "使用 Node.js 读取 web/package.json。写入 web.txt，第一行是 React、空格和 dependencies.react 的值，第二行是 Vite、空格和 devDependencies.vite 的值。每行末尾换行。"
+    },
+    {
+      "key": "revision",
+      "title": "记录输入文件的提交编号",
+      "agent": "build",
+      "description": "运行 git rev-list --max-parents=0 HEAD，把这个专用仓库的初始提交编号原样写入 revision.txt，保留末尾换行。"
+    },
+    {
+      "key": "title",
+      "title": "请负责人选择报告标题",
+      "agent": "report",
+      "description": "先查看本任务的决策记录。若还没有答复，使用 decision 询问报告标题，选项为构建档案和交付清单，等待答复。取得答复后才写入 title.txt，仅写入选定标题和一个换行。"
+    },
+    {
+      "key": "manifest",
+      "title": "汇总版本并提交人工验收",
+      "depends_on": ["server", "web", "revision"],
+      "review": true,
+      "description": "依次拼接 server.txt、web.txt 和 revision.txt 的原始内容，保存为 manifest.txt。在完成摘要列出各版本号与完整提交编号，供负责人验收。"
+    },
+    {
+      "key": "publish",
+      "title": "生成并发布项目报告",
+      "agent": "report",
+      "depends_on": ["manifest", "title"],
+      "description": "读取 title.txt 和 manifest.txt。创建适合投影和手机阅读的独立中文页面 public/index.html。用所选标题作为主标题，正文逐行原样展示清单里的五项内容，完整显示每个版本和提交编号。使用内嵌 CSS，保持高对比度，长编号允许换行。禁止脚本、表单和外部资源。执行端负责发布。"
+    }
+  ]
+}

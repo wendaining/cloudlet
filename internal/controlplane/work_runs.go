@@ -10,7 +10,7 @@ import (
 )
 
 func runResponse(run workboard.Run) apigen.WorkRun {
-	return apigen.WorkRun{Id: run.ID, ProjectId: run.ProjectID, TaskId: run.TaskID, RequestedBy: run.RequestedBy,
+	return apigen.WorkRun{Id: run.ID, ProjectId: run.ProjectID, TaskId: run.TaskID, RequestedBy: run.RequestedBy, GitCommit: run.GitCommit,
 		Agent: run.Agent, Attempt: run.Attempt, RetriesLeft: run.RetriesLeft, State: apigen.WorkRunState(run.State),
 		Summary: run.Summary, CreatedAt: run.CreatedAt, StartedAt: run.StartedAt, FinishedAt: run.FinishedAt, LeaseUntil: run.LeaseUntil}
 }
@@ -118,7 +118,9 @@ func (h *handler) ClaimWorkRun(c *gin.Context, projectID uuid.UUID) {
 	if !ok {
 		return
 	}
-	claim, err := h.workboard.Claim(c.Request.Context(), projectID, user, body.Agent)
+	claim, err := h.workboard.ClaimNext(c.Request.Context(), projectID, user, workboard.ClaimInput{
+		Agent: body.Agent, PlanID: body.PlanId, PlansOnly: boolValue(body.PlansOnly),
+	})
 	if err != nil {
 		h.workError(c, err)
 		return
@@ -162,7 +164,7 @@ func (h *handler) ReportWorkRun(c *gin.Context, projectID, runID uuid.UUID) {
 			c.JSON(http.StatusBadRequest, apigen.Error{Message: "验收记录缺少退出码"})
 			return
 		}
-		in.Verification = &workboard.Verification{Name: v.Name, SHA256: v.Sha256, ExitCode: *v.ExitCode, InitialDigest: stringValue(v.InitialDigest), OutputResourceID: v.OutputResourceId}
+		in.Verification = &workboard.Verification{Name: v.Name, SHA256: v.Sha256, ExitCode: *v.ExitCode, InitialDigest: stringValue(v.InitialDigest), OutputResourceID: v.OutputResourceId, GitCommit: v.GitCommit}
 	}
 	event, err := h.workboard.Report(c.Request.Context(), projectID, runID, user, stringValue(body.LeaseToken), in)
 	if err != nil {

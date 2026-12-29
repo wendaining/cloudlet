@@ -10,7 +10,64 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/wendaining/cloudlet/internal/apigen"
 )
+
+func TestPlanPreviewSelection(t *testing.T) {
+	nodes := []apigen.WorkPlanNode{{Key: "build", Agent: "builder"}, {Key: "report", Agent: "publisher"}, {Key: "shared"}}
+	for _, test := range []struct {
+		key     string
+		allowed bool
+	}{
+		{"", true},
+		{"report", true},
+		{"shared", true},
+		{"build", false},
+		{"unknown", false},
+	} {
+		cfg := Config{Agent: "publisher", PreviewTask: test.key}
+		if err := cfg.checkPreviewTask(nodes); (err == nil) != test.allowed {
+			t.Fatalf("选择预览任务 %q: %v", test.key, err)
+		}
+	}
+}
+
+func TestPreviewMatchesCommit(t *testing.T) {
+	ctx := t.Context()
+	dir := checkoutRepo(t)
+	p := Preview{Directory: "public", Site: "report", Contains: "版本"}
+	if err := os.Mkdir(filepath.Join(dir, p.Directory), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(text string) string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, p.Directory, "index.html"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, hash, err := p.archive(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hash
+	}
+	hash := write("<h1>版本一</h1>")
+	if err := p.checkCommit(ctx, dir, "HEAD", hash); err == nil {
+		t.Fatal("允许发布未提交的首页")
+	}
+	if _, err := git(ctx, dir, "add", "public/index.html"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git(ctx, dir, "commit", "-qm", "feat: publish report"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.checkCommit(ctx, dir, "HEAD", hash); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.checkCommit(ctx, dir, "HEAD", write("<h1>版本二</h1>")); err == nil {
+		t.Fatal("允许发布与提交不一致的首页")
+	}
+}
 
 func TestPreviewBoundary(t *testing.T) {
 	dir := t.TempDir()

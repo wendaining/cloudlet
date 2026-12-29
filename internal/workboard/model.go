@@ -84,6 +84,7 @@ func transitionError(format string, args ...any) error {
 }
 
 type Task struct {
+	GitCommit     *string
 	ID            uuid.UUID  `gorm:"column:id;primaryKey"`
 	ProjectID     uuid.UUID  `gorm:"column:project_id"`
 	Number        int64      `gorm:"column:number"`
@@ -146,36 +147,42 @@ type ChecklistItem struct {
 func (ChecklistItem) TableName() string { return "work_checklist_items" }
 
 type Dependency struct {
-	TaskID        uuid.UUID  `gorm:"column:task_id"`
-	BlockerID     uuid.UUID  `gorm:"column:blocker_id"`
-	BlockerNumber int64      `gorm:"column:blocker_number"`
-	BlockerTitle  string     `gorm:"column:blocker_title"`
-	BlockerStatus string     `gorm:"column:blocker_status"`
-	BlockerOwner  *uuid.UUID `gorm:"column:blocker_owner"`
+	BlockerCommit  *string
+	TaskID         uuid.UUID  `gorm:"column:task_id"`
+	BlockerID      uuid.UUID  `gorm:"column:blocker_id"`
+	BlockerNumber  int64      `gorm:"column:blocker_number"`
+	BlockerTitle   string     `gorm:"column:blocker_title"`
+	BlockerStatus  string     `gorm:"column:blocker_status"`
+	BlockerOutcome string     `gorm:"column:blocker_outcome"`
+	BlockerOwner   *uuid.UUID `gorm:"column:blocker_owner"`
 }
 
 type TaskRequest struct {
-	ID          uuid.UUID  `gorm:"column:id;primaryKey"`
-	ProjectID   uuid.UUID  `gorm:"column:project_id"`
-	TaskID      uuid.UUID  `gorm:"column:task_id"`
-	Kind        string     `gorm:"column:kind"`
-	Title       string     `gorm:"column:title"`
-	Body        string     `gorm:"column:body"`
-	Options     []string   `gorm:"column:options;type:jsonb;serializer:json"`
-	RequesterID uuid.UUID  `gorm:"column:requester_id"`
-	RecipientID uuid.UUID  `gorm:"column:recipient_id"`
-	Blocking    bool       `gorm:"column:blocking"`
-	Status      string     `gorm:"column:status"`
-	Answer      string     `gorm:"column:answer"`
-	ResolvedBy  *uuid.UUID `gorm:"column:resolved_by"`
-	ResolvedAt  *time.Time `gorm:"column:resolved_at"`
-	CreatedAt   time.Time  `gorm:"column:created_at"`
-	UpdatedAt   time.Time  `gorm:"column:updated_at"`
+	ReviewRunID   *uuid.UUID
+	ReviewVersion *int
+	Verdict       string
+	ID            uuid.UUID  `gorm:"column:id;primaryKey"`
+	ProjectID     uuid.UUID  `gorm:"column:project_id"`
+	TaskID        uuid.UUID  `gorm:"column:task_id"`
+	Kind          string     `gorm:"column:kind"`
+	Title         string     `gorm:"column:title"`
+	Body          string     `gorm:"column:body"`
+	Options       []string   `gorm:"column:options;type:jsonb;serializer:json"`
+	RequesterID   uuid.UUID  `gorm:"column:requester_id"`
+	RecipientID   uuid.UUID  `gorm:"column:recipient_id"`
+	Blocking      bool       `gorm:"column:blocking"`
+	Status        string     `gorm:"column:status"`
+	Answer        string     `gorm:"column:answer"`
+	ResolvedBy    *uuid.UUID `gorm:"column:resolved_by"`
+	ResolvedAt    *time.Time `gorm:"column:resolved_at"`
+	CreatedAt     time.Time  `gorm:"column:created_at"`
+	UpdatedAt     time.Time  `gorm:"column:updated_at"`
 }
 
 func (TaskRequest) TableName() string { return "work_requests" }
 
 type TaskDetail struct {
+	Plan               *TaskPlan            `json:"plan,omitempty"`
 	Knowledge          []KnowledgeReference `json:"knowledge"`
 	LastCheckpoint     *TaskEvent           `json:"last_checkpoint,omitempty"`
 	EvaluationSourceID *uuid.UUID           `json:"evaluation_source_id,omitempty"`

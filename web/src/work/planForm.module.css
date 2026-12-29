@@ -1,0 +1,182 @@
+.modal {
+  top: 18px;
+  padding-bottom: 18px;
+}
+.form {
+  padding-top: 12px;
+}
+.importFile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.form :global(.ant-form-item) {
+  margin-bottom: 14px;
+}
+.form :global(.ant-form-item-label) {
+  padding-bottom: 5px;
+}
+.form :global(.ant-input-number) {
+  width: 100%;
+}
+.settings,
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 112px;
+  gap: 12px;
+}
+.line,
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.line {
+  justify-content: space-between;
+}
+.add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.add > :first-child {
+  min-width: 0;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(210px, 35%) minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 16px 0;
+  overflow: hidden;
+}
+.list {
+  min-width: 0;
+  max-height: 435px;
+  overflow-y: auto;
+  background: var(--wash);
+  border-right: 1px solid var(--line);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  padding: 12px 15px;
+  background: none;
+  text-align: left;
+  font-size: 12px;
+  color: var(--subtle);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.row b {
+  width: 100%;
+  font-size: 14px;
+  color: var(--text);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.row > svg {
+  margin-left: auto;
+}
+.row:hover,
+.row[aria-pressed='true'] {
+  background: var(--blue-light);
+}
+.row[aria-pressed='true'] {
+  box-shadow: inset 3px 0 var(--blue);
+}
+.row[aria-pressed='true'] b {
+  color: var(--blue-dark);
+}
+.row:focus-visible {
+  outline-offset: -3px;
+}
+.editor {
+  padding: 14px 18px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 13px;
+}
+.editor label:not(:global(.ant-checkbox-wrapper)) {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pair {
+  grid-template-columns: minmax(110px, 30%) minmax(0, 1fr);
+}
+.error {
+  margin-top: 10px;
+  color: var(--red);
+}
+.footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 14px 0;
+  margin: 8px 0 -10px;
+  background: white;
+  border-top: 1px solid var(--line);
+  justify-content: flex-end;
+}
+.footer > span {
+  color: var(--subtle);
+  margin-right: auto;
+  font-size: 13px;
+}
+@media (max-width: 700px) {
+  .modal {
+    top: 12px;
+  }
+  .settings {
+    grid-template-columns: minmax(0, 1fr) 90px;
+    gap: 0 10px;
+  }
+  .settings > :first-child {
+    grid-column: 1/-1;
+  }
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .list {
+    max-height: 158px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .editor {
+    padding: 12px;
+  }
+  .line {
+    gap: 8px;
+  }
+  .add {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .add > :first-child {
+    flex-basis: 100%;
+  }
+  .footer {
+    gap: 8px;
+  }
+  .footer > span {
+    width: 100%;
+  }
+}
