@@ -4,7 +4,24 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"gorm.io/gorm"
 )
+
+// Changing an input invalidates the submitted result even when the parent
+// finishes again before the reviewer opens the request.
+func invalidatePlanReview(tx *gorm.DB, task Task, now time.Time) error {
+	if task.Status != TaskStatusHumanReview {
+		return nil
+	}
+	err := tx.Exec(`UPDATE work_tasks SET version=version+1,updated_at=?
+		WHERE id=? AND EXISTS (SELECT 1 FROM work_requests WHERE task_id=work_tasks.id
+		 AND review_run_id IS NOT NULL AND status='open')`, now, task.ID).Error
+	if err != nil {
+		return fmt.Errorf("更新任务 %s 的验收版本: %w", task.ID, err)
+	}
+	return nil
+}
 
 func (s *Store) submitPlanReview(ctx context.Context, task Task, run Run, summary, proof string, now time.Time) error {
 	if err := s.checkCompletion(s.db, task); err != nil {

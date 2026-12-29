@@ -203,6 +203,47 @@ func TestWorkPlanCandidates(t *testing.T) {
 	requestJSON(t, b.viewer, "GET", b.base+"/tasks?plan_candidate=true", nil, 403, nil)
 }
 
+func TestWorkPlanDependencyHandoff(t *testing.T) {
+	b := newBoardTest(t)
+	var view apigen.WorkPlanDetail
+	requestJSON(t, b.owner, "POST", b.base+"/plans", map[string]any{
+		"request_id": uuid.New(), "title": "交接提交", "agents": []string{"lab"}, "max_parallel": 2,
+		"tasks": []map[string]any{
+			{"key": "before", "title": "构建版本"},
+			{"key": "independent", "title": "独立检查"},
+			{"key": "check", "title": "验收构建版本", "depends_on": []string{"before"}, "review": true},
+		},
+	}, 201, &view)
+	first := b.claimPlan(t, view.Plan.Id, "lab", true)
+	other := b.claimPlan(t, view.Plan.Id, "lab", true)
+	b.completeRevision(t, first)
+	b.completeRevision(t, other)
+	check := b.claimPlan(t, view.Plan.Id, "lab", true)
+	if check.Detail.Plan.Key != "check" {
+		t.Fatal("领取的任务不符")
+	}
+	deps := b.base + "/tasks/" + check.Run.TaskId.String() + "/dependencies"
+	t.Run("claimed inputs", func(t *testing.T) {
+		requestJSON(t, b.owner, "POST", deps, map[string]any{"blocker_id": other.Run.TaskId}, 409, nil)
+	})
+	t.Run("claimed dependency", func(t *testing.T) {
+		requestJSON(t, b.owner, "DELETE", deps+"/"+first.Run.TaskId.String(), nil, 409, nil)
+	})
+	b.completeRevision(t, check)
+	pending := b.detail(t, check.Run.TaskId)
+	before := b.detail(t, first.Run.TaskId)
+	reopened := b.transition(t, before.Task, "reopen", nil, 200)
+	start := b.transition(t, reopened, "start", nil, 200)
+	b.transition(t, start, "complete", map[string]any{"outcome": "已换用新的构建版本"}, 200)
+	path := b.base + "/requests/" + pending.Requests[0].Id.String() + "/answer"
+	requestJSON(t, b.owner, "POST", path, map[string]any{"verdict": "approve", "answer": "核对旧版本"}, 409, nil)
+	requestJSON(t, b.owner, "POST", path, map[string]any{"verdict": "revise", "answer": "核对新版本"}, 200, nil)
+	retry := b.claimPlan(t, view.Plan.Id, "lab", true)
+	if len(retry.Detail.Dependencies) != 1 || retry.Detail.Dependencies[0].BlockerOutcome != "已换用新的构建版本" {
+		t.Fatal("退回后缺少新的前置结果")
+	}
+}
+
 func TestWorkPlanReview(t *testing.T) {
 	b := newBoardTest(t)
 	var detail apigen.WorkPlanDetail

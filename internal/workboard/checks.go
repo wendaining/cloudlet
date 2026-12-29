@@ -58,13 +58,13 @@ type CheckInput struct {
 
 // Manual checks and checklist edits may continue until a worker actually
 // claims the task. Writers hold the task lock during the final check.
-func ensureAcceptanceEditable(db *gorm.DB, taskID uuid.UUID) error {
+func ensureRunInputsEditable(db *gorm.DB, taskID uuid.UUID) error {
 	var active bool
 	if err := db.Raw("SELECT EXISTS(SELECT 1 FROM work_runs WHERE task_id=? AND state='running')", taskID).Row().Scan(&active); err != nil {
 		return fmt.Errorf("查询任务 %s 的执行状态: %w", taskID, err)
 	}
 	if active {
-		return conflict("执行期间不能修改检查项或验收条件，请先取消当前执行")
+		return conflict("执行期间不能修改前置任务、检查项或验收条件，请先取消当前执行")
 	}
 	return nil
 }
@@ -73,7 +73,7 @@ func ensureAcceptanceEditable(db *gorm.DB, taskID uuid.UUID) error {
 // order as Report (run first, task second) before storing the observation.
 func (in CheckInput) authorize(db *gorm.DB, projectID, taskID, actorID uuid.UUID, lock bool) error {
 	if in.RunID == nil {
-		return ensureAcceptanceEditable(db, taskID)
+		return ensureRunInputsEditable(db, taskID)
 	}
 	var run Run
 	query := db.Where("id=? AND project_id=? AND task_id=?", *in.RunID, projectID, taskID)
@@ -268,7 +268,7 @@ func (s *Store) CheckSite(ctx context.Context, publisher *routes.Publisher, addr
 			return conflict("验收期间任务已变更")
 		}
 		if in.RunID == nil {
-			if err := ensureAcceptanceEditable(tx, taskID); err != nil {
+			if err := ensureRunInputsEditable(tx, taskID); err != nil {
 				return err
 			}
 		}

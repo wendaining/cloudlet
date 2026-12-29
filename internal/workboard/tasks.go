@@ -763,6 +763,12 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 					return err
 				}
 				if input.Action == "reopen" {
+					if err := ensureRunInputsEditable(tx, dependent.ID); err != nil {
+						return err
+					}
+					if err := invalidatePlanReview(tx, dependent, now); err != nil {
+						return err
+					}
 					if err := waitForDependency(tx, dependent, actorID, now); err != nil {
 						return err
 					}
@@ -902,7 +908,7 @@ func (s *Store) AddChecklistItem(ctx context.Context, projectID, taskID, actorID
 		if task.Status == TaskStatusDone || task.Status == TaskStatusClosed {
 			return transitionError("已完成或关闭的任务不能添加检查项")
 		}
-		if err := ensureAcceptanceEditable(tx, task.ID); err != nil {
+		if err := ensureRunInputsEditable(tx, task.ID); err != nil {
 			return err
 		}
 		var maxPosition int
@@ -944,7 +950,7 @@ func (s *Store) UpdateChecklistItem(ctx context.Context, projectID, taskID, item
 		if task.Status == TaskStatusDone || task.Status == TaskStatusClosed {
 			return transitionError("已完成或关闭的任务不能修改检查项")
 		}
-		if err := ensureAcceptanceEditable(tx, task.ID); err != nil {
+		if err := ensureRunInputsEditable(tx, task.ID); err != nil {
 			return err
 		}
 		if err := query.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&updated).Error; err != nil {
@@ -1004,7 +1010,7 @@ func (s *Store) DeleteChecklistItem(ctx context.Context, projectID, taskID, item
 		if task.Status == TaskStatusDone || task.Status == TaskStatusClosed {
 			return transitionError("已完成或关闭的任务不能删除检查项")
 		}
-		if err := ensureAcceptanceEditable(tx, task.ID); err != nil {
+		if err := ensureRunInputsEditable(tx, task.ID); err != nil {
 			return err
 		}
 		var item ChecklistItem
@@ -1034,11 +1040,6 @@ func lockDependencies(tx *gorm.DB, projectID uuid.UUID) error {
 func waitForDependency(tx *gorm.DB, task Task, actorID uuid.UUID, now time.Time) error {
 	if task.Status != TaskStatusReady && task.Status != TaskStatusInProgress {
 		return nil
-	}
-	if task.Status == TaskStatusInProgress {
-		if err := ensureManual(tx, task); err != nil {
-			return err
-		}
 	}
 	if err := tx.Model(&Task{}).Where("project_id = ? AND id = ?", task.ProjectID, task.ID).Updates(map[string]any{
 		"status": TaskStatusWaiting, "version": task.Version + 1, "updated_at": now,
@@ -1093,6 +1094,12 @@ func (s *Store) AddTaskDependency(ctx context.Context, projectID, taskID, blocke
 			return err
 		}
 		if existing == 0 {
+			if err := ensureRunInputsEditable(tx, taskID); err != nil {
+				return err
+			}
+			if err := invalidatePlanReview(tx, task, now); err != nil {
+				return err
+			}
 			if err := tx.Exec("INSERT INTO work_task_dependencies (project_id, task_id, blocker_task_id, created_by, created_at) VALUES (?, ?, ?, ?, ?)", projectID, taskID, blockerID, actorID, now).Error; err != nil {
 				return fmt.Errorf("添加任务依赖: %w", err)
 			}
@@ -1122,12 +1129,18 @@ func (s *Store) RemoveTaskDependency(ctx context.Context, projectID, taskID, blo
 		if err != nil {
 			return err
 		}
+		if err := ensureRunInputsEditable(tx, taskID); err != nil {
+			return err
+		}
 		result := tx.Exec("DELETE FROM work_task_dependencies WHERE project_id = ? AND task_id = ? AND blocker_task_id = ?", projectID, taskID, blockerID)
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
 			return nil
+		}
+		if err := invalidatePlanReview(tx, task, now); err != nil {
+			return err
 		}
 		var blocker Task
 		if err := tx.Where("project_id = ? AND id = ?", projectID, blockerID).Take(&blocker).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
