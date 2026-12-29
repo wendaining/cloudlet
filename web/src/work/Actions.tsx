@@ -63,6 +63,8 @@ export function Actions({ detail }: { detail: Detail }) {
   const mine = !task.owner_id || task.owner_id === session.user.id;
   const queue =
     !detail.evaluation_source_id &&
+    (!detail.plan || detail.plan.created_by === session.user.id) &&
+    !detail.requests.some((q) => q.review_run_id && q.status === 'open') &&
     mine &&
     !run &&
     (task.status === 'ready' ||
@@ -199,7 +201,7 @@ export function Actions({ detail }: { detail: Detail }) {
             requiredMark={false}
             preserve={false}
             initialValues={{
-              agent: 'codex',
+              agent: detail.plan?.agents[0] ?? 'codex',
               retries: 1,
               kind: 'decision',
               blocking: true,
@@ -213,7 +215,22 @@ export function Actions({ detail }: { detail: Detail }) {
                 <p className={s.note}>
                   由你在本机启动的同名执行端领取。执行端失联时，新会话可以从最近的进度继续。
                 </p>
-                <ExecutorField />
+                {detail.plan ? (
+                  <Form.Item
+                    label="执行端名称"
+                    name="agent"
+                    rules={[{ required: true }]}
+                  >
+                    <Select
+                      options={detail.plan.agents.map((value) => ({
+                        value,
+                        label: value,
+                      }))}
+                    />
+                  </Form.Item>
+                ) : (
+                  <ExecutorField />
+                )}
                 <Form.Item
                   label="允许自动恢复的次数"
                   name="retries"
