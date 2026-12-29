@@ -304,3 +304,34 @@ test("大组按任务查看前置和直接下游，切换全图保留每条依�
   await expect(after.getByRole("link")).toHaveCount(0);
   await fits(page);
 });
+
+test("自动发现其他客户端创建的任务组并保留当前选择", async ({ page }) => {
+  test.setTimeout(45000);
+  const { write } = await workspace(page);
+  await expect(page.getByText("还没有任务组")).toBeVisible();
+  const dispatch = (title) =>
+    write("/plans", {
+      title,
+      agents: ["build"],
+      max_parallel: 1,
+      request_id: randomUUID(),
+      tasks: [{ key: "verify", title: "核对" + title }],
+    });
+  const first = await dispatch("公共接口");
+  await expect(page.getByRole("article", { name: /核对公共接口/ })).toBeVisible(
+    { timeout: 14000 },
+  );
+  const second = await dispatch("部署清单");
+  const selector = page.getByRole("combobox", { name: "切换任务组" });
+  await selector.click();
+  const choose = page
+    .locator(".ant-select-item-option-content")
+    .filter({ hasText: "部署清单" });
+  await expect(choose).toBeVisible({ timeout: 14000 });
+  expect(new URL(page.url()).searchParams.get("plan")).toEqual(first.plan.id);
+  await choose.click();
+  await expect(
+    page.getByRole("article", { name: /核对部署清单/ }),
+  ).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("plan")).toEqual(second.plan.id);
+});

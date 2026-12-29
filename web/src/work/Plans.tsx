@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Button, Input, Modal, Popconfirm, Segmented, Select } from 'antd';
 import {
@@ -37,9 +37,17 @@ export default function Plans({ views }: { views: ReactNode }) {
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => api.plans(pageParam),
     getNextPageParam: (page) => page.next_before,
+    refetchInterval: (query) => (query.state.error ? false : 7500),
   });
   const plans = list.data?.pages.flatMap((p) => p.plans) ?? [];
-  const selected = params.get('plan') ?? plans[0]?.id;
+  const selected = params.get('plan') || plans[0]?.id;
+  // Pin the first selection before another dispatcher creates a newer group.
+  useEffect(() => {
+    if (!selected || params.get('plan')) return;
+    const next = new URLSearchParams(params);
+    next.set('plan', selected);
+    setParams(next, { replace: true });
+  }, [params, selected, setParams]);
   const detail = useQuery({
     queryKey: ['work', session.user.id, project.id, 'plan', selected],
     queryFn: () => api.plan(selected!),
