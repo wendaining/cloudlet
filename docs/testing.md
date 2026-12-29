@@ -460,11 +460,14 @@ go test -race -count=1 -tags=integration -run '^TestBrowserCookieAndDownloadIsol
 ```sh
 go test -race -count=1 ./internal/workboard ./cmd/cloudlet ./internal/mcpserver
 go test -race -count=1 -tags=integration -run '^TestWork(board|Review|Run)' ./internal/controlplane
+go test -race -count=1 -tags=integration -run '^TestWorkPlan' ./internal/controlplane
 go test -race -count=1 -tags=integration -run '^Test(Executor|PersonalExecutorContact|ProjectRunSources|ReviewOwnerAccessChange)' ./internal/controlplane
 go test -race -count=1 -tags=integration -run '^Test(TaskKnowledge|WorkEvaluation)' ./internal/controlplane ./internal/database
 ```
 
 测试创建独立 PostgreSQL 数据库并执行迁移。通过实际管理服务验证并发编号、项目隔离、依赖环、检查项、评审送达、人工等待、标签、目标进度和归档。客户端测试编译 CLI 并连接真实 MCP 服务，跨两个账号核对同一任务的决策结果。
+
+任务组测试使用 200 项任务和 2000 条依赖检查批量创建，用两个服务实例同时领取并核对并发上限。覆盖提交重放、已有任务的版本冲突和依赖环、暂停与停止、权限撤销、验收退回和通过后的结果交接。桌面和手机流程见 [工作台任务组测试](../tests/e2e/work-plans.spec.mjs)。
 
 TestTaskKnowledgeReferences 和 TestTaskKnowledgeClients 检查项目权限、陈旧版本、归档、执行期间的更改限制、移除后的领取结果和 CLI 与 MCP 的互通。TestTaskKnowledgeConcurrentWriters 验证所有者与开发者同时提交同一版本时只接受一次写入。TestWorkEvaluation 验证来源任务引用的知识不会进入任一评测组。
 

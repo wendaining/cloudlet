@@ -34,7 +34,18 @@
 }
 .line {
   justify-content: space-between;
+  flex-wrap: wrap;
   margin-bottom: 18px;
+}
+.board[data-kanban='false'][data-empty='false']
+  .line
+  :global(.ant-segmented-item-icon) {
+  display: none;
+}
+@media (max-width: 440px) {
+  .board .line :global(.ant-segmented-item-icon) {
+    display: none;
+  }
 }
 .line :global(.ant-segmented) {
   font-size: 13px;

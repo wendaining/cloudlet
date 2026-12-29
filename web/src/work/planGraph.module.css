@@ -1,0 +1,76 @@
+.graph {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  margin: 16px 0;
+  background: #f8f9fc;
+  height: clamp(410px, calc(100dvh - 335px), 1000px);
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.graph p {
+  padding: 9px 13px;
+  background: white;
+  color: var(--subtle);
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+}
+.graph .node {
+  text-align: left;
+  background: white;
+  border: 1px solid #c9d0e3;
+  padding: 0;
+  border-radius: 12px;
+  box-shadow: 0 1px 4px #202c6b0a;
+  font-family: var(--font);
+}
+.graph .node:hover {
+  border-color: var(--blue);
+}
+.node :global(.react-flow__handle) {
+  background: #8793b0;
+  border-color: white;
+  width: 9px;
+  height: 9px;
+}
+.link {
+  pointer-events: auto;
+  display: grid;
+  align-content: space-between;
+  padding: 11px 15px;
+  height: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: inherit;
+}
+.link span,
+.link small {
+  font-size: 12px;
+  color: var(--subtle);
+}
+.link small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.link b {
+  float: right;
+}
+.link[data-state='done'] b {
+  color: var(--green);
+}
+.link[data-state='running'] b {
+  color: var(--blue);
+}
+.link[data-state='attention'] b {
+  color: var(--amber);
+}
+.link strong {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}

@@ -276,6 +276,16 @@ function Panel({
           {owner?.email ?? (task.owner_id ? '负责人已离开项目' : '未分配')}
         </span>
         <Priority task={task} />
+        {detail.plan && (
+          <Link
+            to={`/projects/${task.project_id}?view=plans&plan=${detail.plan.id}`}
+          >
+            {detail.plan.title} / {detail.plan.key}
+          </Link>
+        )}
+        {task.git_commit && (
+          <code title={task.git_commit}>{task.git_commit.slice(0, 12)}</code>
+        )}
         <WatchButton taskID={task.id} />
         {task.due_at && <span>截止 {date(task.due_at)}</span>}
         {task.eta_at && <span>预计 {date(task.eta_at)}</span>}
@@ -284,7 +294,7 @@ function Panel({
       {context && context !== task.description && (
         <p className={s.context}>{context}</p>
       )}
-      {task.description && (
+      {(task.description || detail.plan?.instructions) && (
         <details
           className={s.brief}
           open={!runs.length && task.status === 'ready'}
@@ -294,7 +304,8 @@ function Panel({
             要求与验收条件
             <ChevronDown size={14} />
           </summary>
-          <p>{task.description}</p>
+          {detail.plan?.instructions && <p>{detail.plan.instructions}</p>}
+          {task.description && <p>{task.description}</p>}
         </details>
       )}
       {!detail.evaluation_source_id && (

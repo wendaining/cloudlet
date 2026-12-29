@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Button, Input, Segmented, Select } from 'antd';
 import {
   Columns3,
+  GitFork,
   Inbox,
   List,
   Plus,
@@ -26,6 +27,8 @@ import { TaskPanel } from './TaskPanel';
 import { TaskForm } from './TaskForm';
 import s from './board.module.css';
 
+const Plans = lazy(() => import('./Plans'));
+
 const groups: { label: string; states: Task['status'][] }[] = [
   { label: '待处理', states: ['ready', 'parked'] },
   { label: '进行中', states: ['in_progress'] },
@@ -41,7 +44,8 @@ export default function Board() {
   const [create, setCreate] = useState(false);
   const navigate = useNavigate();
   const root = '/projects/' + project.id;
-  const board = params.get('view') === 'board';
+  const plans = params.get('view') === 'plans';
+  const board = plans || params.get('view') === 'board';
   const trial = params.get('trial') === 'true';
   const mine = !trial && params.get('mine') === 'true';
   const unassigned = !mine && params.get('unassigned') === 'true';
@@ -73,17 +77,21 @@ export default function Board() {
   const status = options(statusText).find(
     (o) => o.value === params.get('status'),
   )?.value;
-  const list = useTasks({
-    q: search || undefined,
-    mine: mine || undefined,
-    owner_id: ownerID,
-    unassigned: unassigned || undefined,
-    trial,
-    status,
-  });
+  const list = useTasks(
+    {
+      q: search || undefined,
+      mine: mine || undefined,
+      owner_id: ownerID,
+      unassigned: unassigned || undefined,
+      trial,
+      status,
+    },
+    !plans,
+  );
   const checks = useQuery({
     queryKey: ['work', session.user.id, project.id, 'checks'],
     queryFn: () => api.checks({ limit: 100 }),
+    enabled: !plans,
     refetchInterval: 12000,
   });
   const update = (
@@ -93,6 +101,10 @@ export default function Board() {
     // The address changes before React Router commits the next render.
     // Preserve a filter set by the preceding keystroke or selection.
     const next = new URLSearchParams(window.location.search);
+    if (key === 'view' && value !== 'plans') {
+      next.delete('plan');
+      next.delete('layout');
+    }
     if (key === 'scope' || key === 'owner') {
       next.delete('mine');
       next.delete('owner_id');
@@ -111,7 +123,7 @@ export default function Board() {
     else setParams(next, { replace: true });
   };
   const tasks = list.data?.pages.flatMap((page) => page.tasks) ?? [];
-  const selected = taskID ?? tasks[0]?.id;
+  const selected = taskID ?? (plans ? undefined : tasks[0]?.id);
   const detail = useQuery({
     queryKey: ['work', session.user.id, project.id, 'task', selected],
     queryFn: () => api.task(selected!),
@@ -126,6 +138,18 @@ export default function Board() {
   useRememberTask(session.user.id, project.id, taskID, detail);
   const back = root + location.search;
   const to = (t: Task) => root + '/tasks/' + t.id + location.search;
+  const views = (
+    <Segmented
+      aria-label="任务视图"
+      value={plans ? 'plans' : board ? 'board' : 'list'}
+      onChange={(v) => update('view', v === 'list' ? undefined : v)}
+      options={[
+        { label: '列表', value: 'list', icon: <List size={15} /> },
+        { label: '看板', value: 'board', icon: <Columns3 size={15} /> },
+        { label: '任务组', value: 'plans', icon: <GitFork size={15} /> },
+      ]}
+    />
+  );
   const createButton = canWrite ? (
     <Button
       type="primary"
@@ -219,25 +243,16 @@ export default function Board() {
       data-detail={!!taskID}
       data-empty={empty && !taskID}
     >
-      {!(board && taskID) && (
+      {plans && !taskID && (
+        <Suspense fallback={<Loading />}>
+          <Plans views={views} key={project.id} />
+        </Suspense>
+      )}
+      {!plans && !(board && taskID) && (
         <section className={s.queue} aria-label="任务列表">
           <div className={s.toolbar}>
             <div className={s.line}>
-              <Segmented
-                aria-label="任务视图"
-                value={board ? 'board' : 'list'}
-                onChange={(v) =>
-                  update('view', v === 'list' ? undefined : 'board')
-                }
-                options={[
-                  { label: '列表', value: 'list', icon: <List size={15} /> },
-                  {
-                    label: '看板',
-                    value: 'board',
-                    icon: <Columns3 size={15} />,
-                  },
-                ]}
-              />
+              {views}
               {createButton}
             </div>
             <div className={s.filters}>
