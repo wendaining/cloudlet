@@ -74,6 +74,18 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+.graph[data-portrait='true'] .link {
+  padding: 9px 8px;
+}
+.graph[data-portrait='true'] .link strong {
+  font-size: 13px;
+  line-height: 17px;
+  -webkit-line-clamp: 3;
+}
+.graph[data-portrait='true'] .link span {
+  font-size: 11px;
+  white-space: nowrap;
+}
 .focusTools {
   display: flex;
   flex-wrap: wrap;

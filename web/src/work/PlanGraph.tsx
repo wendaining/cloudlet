@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Button, Select } from 'antd';
+import { Button, Grid, Select } from 'antd';
 import { Crosshair, GitFork } from 'lucide-react';
 import { Link } from 'react-router';
 import {
@@ -17,15 +17,15 @@ import { executor, nodeState } from './plan';
 import { statusText } from './labels';
 import s from './planGraph.module.css';
 
-const width = 216;
 const height = 108;
 
-function layoutNodes(nodes: PlanNode[]) {
+function layoutNodes(nodes: PlanNode[], portrait: boolean) {
+  const width = portrait ? 108 : 216;
   const graph = new Graph();
   graph.setGraph({
-    rankdir: 'LR',
-    nodesep: 26,
-    ranksep: 74,
+    rankdir: portrait ? 'TB' : 'LR',
+    nodesep: portrait ? 12 : 26,
+    ranksep: portrait ? 42 : 74,
     ranker: 'longest-path',
   });
   graph.setDefaultEdgeLabel(() => ({}));
@@ -58,7 +58,7 @@ function layoutNodes(nodes: PlanNode[]) {
     const { x, y } = graph.node(task.id);
     return { task, position: { x: x - width / 2, y: y - height / 2 } };
   });
-  return { positions, edges };
+  return { positions, edges, width };
 }
 
 type Props = {
@@ -170,6 +170,7 @@ function Related({
 }
 
 function FullGraph({ nodes, visible, to }: Props) {
+  const portrait = Grid.useBreakpoint().md === false;
   const ids = new Set(visible.map((n) => n.task.id));
   const filtering = visible.length !== nodes.length;
   const context = new Set(visible.flatMap((n) => n.blockers.map((d) => d.id)));
@@ -181,7 +182,10 @@ function FullGraph({ nodes, visible, to }: Props) {
           n.blockers.some((d) => ids.has(d.id)),
       )
     : nodes;
-  const { positions, edges } = useMemo(() => layoutNodes(included), [included]);
+  const { positions, edges, width } = useMemo(
+    () => layoutNodes(included, portrait),
+    [included, portrait],
+  );
   const byID = new Map(nodes.map((n) => [n.task.id, n]));
   const items: Node[] = positions.map(({ task, position }) => {
     const node = byID.get(task.id);
@@ -192,8 +196,8 @@ function FullGraph({ nodes, visible, to }: Props) {
       position,
       width,
       height,
-      sourcePosition: Position.Right,
-      targetPosition: Position.Left,
+      sourcePosition: portrait ? Position.Bottom : Position.Right,
+      targetPosition: portrait ? Position.Top : Position.Left,
       className: s.node,
       style: { opacity: filtering && !ids.has(task.id) ? 0.6 : 1 },
       data: {
@@ -215,13 +219,17 @@ function FullGraph({ nodes, visible, to }: Props) {
     };
   });
   return (
-    <section aria-label="任务依赖图" className={s.graph}>
+    <section
+      aria-label="任务依赖图"
+      className={s.graph}
+      data-portrait={portrait}
+    >
       <ReactFlow
         nodes={items}
         edges={edges}
-        key={items.map((n) => n.id).join(',')}
+        key={String(portrait) + items.map((n) => n.id).join(',')}
         fitView
-        fitViewOptions={{ padding: 0.14, maxZoom: 1.1 }}
+        fitViewOptions={{ padding: portrait ? 0.08 : 0.14, maxZoom: 1.1 }}
         minZoom={0.08}
         maxZoom={2}
         nodesDraggable={false}
@@ -233,7 +241,10 @@ function FullGraph({ nodes, visible, to }: Props) {
         <Background gap={20} size={1} color="#ced4e6" />
         <Controls showInteractive={false} />
       </ReactFlow>
-      <p>从左至右查看前置关系，实线表示前置任务已完成。</p>
+      <p>
+        {portrait ? '从上至下' : '从左至右'}
+        查看前置关系，实线表示前置任务已完成。
+      </p>
     </section>
   );
 }

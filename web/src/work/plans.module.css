@@ -295,8 +295,8 @@
   .tools :global(.ant-select) {
     width: 142px;
   }
-  .manage > span:first-child {
-    width: 100%;
+  .manage {
+    display: contents;
   }
   .manage :global(.ant-btn) {
     padding-inline: 10px;

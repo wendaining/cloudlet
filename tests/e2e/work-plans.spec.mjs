@@ -72,6 +72,28 @@ test("从文件导入任务组，在确认前检查分派和依赖", async ({ pa
   await expect(
     page.getByRole("button", { name: "连接执行端 report" }),
   ).toContainText("尚未联系");
+  await page.getByText("依赖图", { exact: true }).click();
+  const graph = page.getByRole("region", { name: "任务依赖图" });
+  await expect(graph.locator(".react-flow__edge-path")).toHaveCount(5);
+  const source = graph.getByRole("link", { name: /^#1 / });
+  const target = graph.getByRole("link", { name: /^#6 / });
+  if (page.viewportSize().width < 768) {
+    await expect
+      .poll(() =>
+        source.locator("strong").evaluate((title) => {
+          const zoom = title.getBoundingClientRect().width / title.offsetWidth;
+          return zoom * Number.parseFloat(getComputedStyle(title).fontSize);
+        }),
+      )
+      .toBeGreaterThan(10);
+    expect((await source.boundingBox()).y).toBeLessThan(
+      (await target.boundingBox()).y,
+    );
+  } else {
+    expect((await source.boundingBox()).x).toBeLessThan(
+      (await target.boundingBox()).x,
+    );
+  }
   await fits(page);
 });
 
