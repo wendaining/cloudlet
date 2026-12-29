@@ -3220,6 +3220,11 @@ type ClientInterface interface {
 	// 列出每项任务的最新验收，指定任务时返回该任务的验收历史。.
 	ListWorkChecks(ctx context.Context, projectID openapi_types.UUID, params *ListWorkChecksParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetWorkCheckPage performs a GET /api/v1/projects/{projectID}/checks/{checkID}/page (the `GetWorkCheckPage` operationId) request.
+	//
+	// 项目成员读取验收时的首页。服务核对站点归档和实际响应摘要，页面在浏览器沙箱中显示。.
+	GetWorkCheckPage(ctx context.Context, projectID openapi_types.UUID, checkID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CreateContainerWithBody performs a POST /api/v1/projects/{projectID}/containers (the `CreateContainer` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -4608,6 +4613,21 @@ func (c *Client) UpdateProjectCapacity(ctx context.Context, projectID string, bo
 // 列出每项任务的最新验收，指定任务时返回该任务的验收历史。.
 func (c *Client) ListWorkChecks(ctx context.Context, projectID openapi_types.UUID, params *ListWorkChecksParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListWorkChecksRequest(c.Server, projectID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWorkCheckPage performs a GET /api/v1/projects/{projectID}/checks/{checkID}/page (the `GetWorkCheckPage` operationId) request.
+//
+// 项目成员读取验收时的首页。服务核对站点归档和实际响应摘要，页面在浏览器沙箱中显示。.
+func (c *Client) GetWorkCheckPage(ctx context.Context, projectID openapi_types.UUID, checkID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkCheckPageRequest(c.Server, projectID, checkID)
 	if err != nil {
 		return nil, err
 	}
@@ -8541,6 +8561,47 @@ func NewListWorkChecksRequest(server string, projectID openapi_types.UUID, param
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
 		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetWorkCheckPageRequest constructs an http.Request for the GetWorkCheckPage method
+func NewGetWorkCheckPageRequest(server string, projectID openapi_types.UUID, checkID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "checkID", checkID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/checks/%s/page", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -14306,6 +14367,13 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	ListWorkChecksWithResponse(ctx context.Context, projectID openapi_types.UUID, params *ListWorkChecksParams, reqEditors ...RequestEditorFn) (*ListWorkChecksResponse, error)
 
+	// GetWorkCheckPageWithResponse performs a GET /api/v1/projects/{projectID}/checks/{checkID}/page (the `GetWorkCheckPage` operationId) request.
+	//
+	// 项目成员读取验收时的首页。服务核对站点归档和实际响应摘要，页面在浏览器沙箱中显示。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWorkCheckPageWithResponse(ctx context.Context, projectID openapi_types.UUID, checkID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkCheckPageResponse, error)
+
 	// CreateContainerWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/containers (the `CreateContainer` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -17155,6 +17223,75 @@ func (r ListWorkChecksResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListWorkChecksResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWorkCheckPageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWorkCheckPageResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetWorkCheckPageResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWorkCheckPageResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetWorkCheckPageResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetWorkCheckPageResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkCheckPageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkCheckPageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkCheckPageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkCheckPageResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -25684,6 +25821,19 @@ func (c *ClientWithResponses) ListWorkChecksWithResponse(ctx context.Context, pr
 	return ParseListWorkChecksResponse(rsp)
 }
 
+// GetWorkCheckPageWithResponse performs a GET /api/v1/projects/{projectID}/checks/{checkID}/page (the `GetWorkCheckPage` operationId) request.
+//
+// 项目成员读取验收时的首页。服务核对站点归档和实际响应摘要，页面在浏览器沙箱中显示。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWorkCheckPageWithResponse(ctx context.Context, projectID openapi_types.UUID, checkID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkCheckPageResponse, error) {
+	rsp, err := c.GetWorkCheckPage(ctx, projectID, checkID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkCheckPageResponse(rsp)
+}
+
 // CreateContainerWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/containers (the `CreateContainer` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -28925,6 +29075,60 @@ func ParseListWorkChecksResponse(rsp *http.Response) (*ListWorkChecksResponse, e
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWorkCheckPageResponse parses an HTTP response from a GetWorkCheckPageWithResponse call
+func ParseGetWorkCheckPageResponse(rsp *http.Response) (*GetWorkCheckPageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkCheckPageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
@@ -35664,6 +35868,9 @@ type ServerInterface interface {
 	// (GET /api/v1/projects/{projectID}/checks)
 	ListWorkChecks(c *gin.Context, projectID openapi_types.UUID, params ListWorkChecksParams)
 
+	// (GET /api/v1/projects/{projectID}/checks/{checkID}/page)
+	GetWorkCheckPage(c *gin.Context, projectID openapi_types.UUID, checkID openapi_types.UUID)
+
 	// (POST /api/v1/projects/{projectID}/containers)
 	CreateContainer(c *gin.Context, projectID string, params CreateContainerParams)
 
@@ -37057,6 +37264,40 @@ func (siw *ServerInterfaceWrapper) ListWorkChecks(c *gin.Context) {
 	}
 
 	siw.Handler.ListWorkChecks(c, projectID, params)
+}
+
+// GetWorkCheckPage operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkCheckPage(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "checkID" -------------
+	var checkID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "checkID", c.Param("checkID"), &checkID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter checkID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetWorkCheckPage(c, projectID, checkID)
 }
 
 // CreateContainer operation middleware
@@ -41138,6 +41379,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/runs/:runID/events", wrapper.ReportWorkRun)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/runs/:runID/cancel", wrapper.CancelWorkRun)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/checks", wrapper.ListWorkChecks)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/checks/:checkID/page", wrapper.GetWorkCheckPage)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/checks", wrapper.CheckWorkSite)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/resources", wrapper.AttachWorkResource)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/task-resources", wrapper.ListWorkResources)

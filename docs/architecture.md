@@ -81,7 +81,8 @@ PostgreSQL 保存账号、成员、任务、执行权、活动、决策、目标
 | runs、claim、heartbeat、events、cancel | 分派、领取、续约、提交证据与停止执行 |
 | goals、reviews、knowledge | 目标关联与复查计划、人工评审和知识归档 |
 | tasks/{taskID}/knowledge | 核对任务版本与知识版本，保存或移除同一项目内的知识引用。普通任务领取时读取保存的正文 |
-| checks、task-resources、evaluations | 站点验收、借用与回收、对照评测 |
+| checks、checks/{checkID}/page | 站点验收与历史记录，按验收版本核对归档和首页响应摘要，在隔离页面中显示首页 |
+| task-resources、evaluations | 借用与回收、对照评测 |
 | evolutions、actions、graph | 创建和读取演化分析，检出历史提交，保存验证证据与阶段映射 |
 
 ### 项目与执行环境

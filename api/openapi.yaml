@@ -4332,6 +4332,42 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/checks/{checkID}/page:
+    get:
+      operationId: getWorkCheckPage
+      description: 项目成员读取验收时的首页。服务核对站点归档和实际响应摘要，页面在浏览器沙箱中显示。
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: projectID
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: checkID
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 与验收记录一致的 UTF-8 首页，最大 2 MiB。
+          content:
+            text/html:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/projects/{projectID}/tasks/{taskID}/checks:
     parameters:
       - name: projectID

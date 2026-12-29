@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/wendaining/cloudlet/internal/routes"
+	"github.com/wendaining/cloudlet/internal/siteartifact"
 	"github.com/wendaining/cloudlet/migrations"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -301,6 +302,44 @@ func (s *Store) CheckSite(ctx context.Context, publisher *routes.Publisher, addr
 		return Check{}, err
 	}
 	return result, nil
+}
+
+// CheckPage uses the immutable version observed by the Gateway check. A later
+// deployment must never change the page associated with a historical result.
+func (s *Store) CheckPage(ctx context.Context, projectID, checkID uuid.UUID) ([]byte, error) {
+	var check Check
+	err := s.db.WithContext(ctx).Where("project_id = ? AND id = ?", projectID, checkID).Take(&check).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读取验收记录 %s: %w", checkID, err)
+	}
+	if check.StatusCode != http.StatusOK {
+		return nil, conflict("此次验收未取得站点首页")
+	}
+	if s.runtime.Sites == nil {
+		return nil, conflict("此环境未配置站点存储")
+	}
+	f, hash, err := s.runtime.Sites.OpenArchive(ctx, projectID.String(), check.SiteName, check.VersionID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读取验收版本 %s: %w", check.VersionID, err)
+	}
+	defer f.Close()
+	if hash != check.ArtifactDigest {
+		return nil, conflict("站点归档与验收记录不一致")
+	}
+	page, err := siteartifact.ReadHomepage(f, hash)
+	if err != nil {
+		return nil, fmt.Errorf("核对验收版本 %s 的首页: %w", check.VersionID, err)
+	}
+	if digest(page) != check.ResponseDigest {
+		return nil, conflict("首页与验收时的 Gateway 响应不一致")
+	}
+	return page, nil
 }
 
 func (s *Store) latestCheck(tx *gorm.DB, task Task, lock bool) (*Check, error) {
