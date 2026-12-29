@@ -285,7 +285,9 @@ function PlanView({ detail }: { detail: PlanDetail }) {
                 {contact && contact.recent ? (
                   <span className={s.online}>最近联系</span>
                 ) : mine && contacts.data ? (
-                  <span>{contact ? '联系超时' : '尚未联系'}</span>
+                  <span>
+                    {contact && contact.last_seen_at ? '联系超时' : '尚未联系'}
+                  </span>
                 ) : null}
                 {busy > 0 && <span>{busy} 项执行中</span>}
               </>
