@@ -21,7 +21,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useChange, useExecutors, useWorkspace } from './hooks';
 import type { Plan, PlanDetail, PlanNode, Schema } from './api';
 import { Decision, EmptyState, Hint, Loading, Priority } from './Shared';
-import { lanes, nodeState, planState } from './plan';
+import { executor, nodeState, planColumns, planState } from './plan';
 import b from './board.module.css';
 import s from './plans.module.css';
 
@@ -228,9 +228,11 @@ function PlanView({ detail }: { detail: PlanDetail }) {
   const mine = canWrite && plan.created_by === session.user.id;
   const hasEdges = nodes.some((n) => n.blockers.length);
   const graph = hasEdges && params.get('layout') === 'graph';
+  const byAgent = plan.agents.length > 1 && params.get('layout') === 'agents';
   const search = query.toLowerCase().trim();
-  const filtered = nodes.filter(({ task, key, agent: pinned, run }) => {
-    const assigned = run && run.state !== 'queued' ? run.agent : pinned;
+  const filtered = nodes.filter((node) => {
+    const { task, key } = node;
+    const assigned = executor(node);
     return (
       (!agent || !assigned || agent === assigned) &&
       (!search ||
@@ -239,10 +241,12 @@ function PlanView({ detail }: { detail: PlanDetail }) {
         ))
     );
   });
+  const columns = planColumns(filtered, plan.agents, byAgent);
+  const single = columns.filter((c) => c.items.length > 0).length === 1;
   const chooseLayout = (value: string) => {
     const next = new URLSearchParams(params);
     next.set('plan', plan.id);
-    if (value === 'graph') next.set('layout', 'graph');
+    if (value !== 'progress') next.set('layout', value);
     else next.delete('layout');
     setParams(next, { replace: true });
   };
@@ -314,10 +318,10 @@ function PlanView({ detail }: { detail: PlanDetail }) {
             allowClear
           />
         )}
-        {hasEdges && (
+        {(hasEdges || plan.agents.length > 1) && (
           <Segmented
             aria-label="任务组视图"
-            value={graph ? 'graph' : 'progress'}
+            value={graph ? 'graph' : byAgent ? 'agents' : 'progress'}
             onChange={chooseLayout}
             options={[
               {
@@ -325,7 +329,24 @@ function PlanView({ detail }: { detail: PlanDetail }) {
                 value: 'progress',
                 icon: <Columns3 size={14} />,
               },
-              { label: '依赖图', value: 'graph', icon: <GitFork size={14} /> },
+              ...(plan.agents.length > 1
+                ? [
+                    {
+                      label: '按执行端',
+                      value: 'agents',
+                      icon: <Bot size={14} />,
+                    },
+                  ]
+                : []),
+              ...(hasEdges
+                ? [
+                    {
+                      label: '依赖图',
+                      value: 'graph',
+                      icon: <GitFork size={14} />,
+                    },
+                  ]
+                : []),
             ]}
           />
         )}
@@ -342,9 +363,13 @@ function PlanView({ detail }: { detail: PlanDetail }) {
           />
         </Suspense>
       ) : (
-        <div className={b.kanban} data-filtered={Boolean(query || agent)}>
-          {Object.entries(lanes).map(([key, label]) => {
-            const group = filtered.filter((n) => nodeState(n).lane === key);
+        <div
+          className={b.kanban + ' ' + s.columns}
+          data-team={byAgent}
+          data-filtered={Boolean(query || agent)}
+          data-single={single}
+        >
+          {columns.map(({ key, label, items: group }) => {
             return (
               <section
                 key={key}
@@ -405,7 +430,7 @@ function TaskCard({
   const { session } = useWorkspace();
   const { lane, label, note } = nodeState(node);
   const request = requests.find((r) => r.recipient_id === session.user.id);
-  const agent = run && run.state !== 'queued' ? run.agent : node.agent;
+  const agent = executor(node);
   const needsRetry =
     mine &&
     task.status === 'ready' &&

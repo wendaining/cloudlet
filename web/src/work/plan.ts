@@ -14,6 +14,30 @@ export const lanes = {
   done: '已完成',
 };
 
+export function executor({ run, agent }: PlanNode) {
+  return run && run.state !== 'queued' ? run.agent : agent;
+}
+
+export function planColumns(
+  nodes: PlanNode[],
+  agents: string[],
+  byAgent: boolean,
+) {
+  const labels = byAgent
+    ? [['', '共享领取'], ...agents.map((name) => [name, name])]
+    : Object.entries(lanes);
+  const groups = new Map<string, PlanNode[]>();
+  for (const node of nodes) {
+    const key = byAgent ? executor(node) : nodeState(node).lane;
+    const group = groups.get(key) ?? [];
+    group.push(node);
+    groups.set(key, group);
+  }
+  return labels
+    .filter(([key]) => key || groups.has(''))
+    .map(([key, label]) => ({ key, label, items: groups.get(key) ?? [] }));
+}
+
 export function nodeState({ task, run, requests, blockers }: PlanNode) {
   if (task.status === 'done')
     return { lane: 'done', label: '已完成', note: task.outcome };

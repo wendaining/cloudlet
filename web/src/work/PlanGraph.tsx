@@ -13,7 +13,7 @@ import {
 import { Graph, layout } from '@dagrejs/dagre';
 import '@xyflow/react/dist/style.css';
 import type { PlanNode, Schema } from './api';
-import { nodeState } from './plan';
+import { executor, nodeState } from './plan';
 import { statusText } from './labels';
 import s from './planGraph.module.css';
 
@@ -186,8 +186,7 @@ function FullGraph({ nodes, visible, to }: Props) {
   const items: Node[] = positions.map(({ task, position }) => {
     const node = byID.get(task.id);
     const state = node && nodeState(node);
-    const agent =
-      node?.run && node.run.state !== 'queued' ? node.run.agent : node?.agent;
+    const agent = node && executor(node);
     return {
       id: task.id,
       position,

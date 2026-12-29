@@ -231,6 +231,14 @@ test("选择已有任务并将失败的分支重新分派给另一执行端", as
   ).toBeTruthy();
   const plan = await read("/plans/" + id);
   expect(plan.nodes[1].blockers[0].id).toBe(a.id);
+  await page.getByText("按执行端", { exact: true }).click();
+  const second = page.getByRole("region", { name: "second", exact: true });
+  await expect(
+    second.getByRole("article", { name: /核对发布分支/ }),
+  ).toBeVisible({ timeout: 10000 });
+  await expect(
+    page.getByRole("region", { name: "共享领取", exact: true }),
+  ).toContainText("检查变更记录");
   await page.getByLabel("搜索组内任务").fill("检查变更");
   await expect(page.getByRole("article", { name: /检查变更记录/ })).toHaveCount(
     1,
