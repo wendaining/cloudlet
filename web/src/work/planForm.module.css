@@ -21,7 +21,6 @@
   gap: 12px;
 }
 .line,
-.add,
 .footer {
   display: flex;
   align-items: center;
@@ -32,12 +31,15 @@
   justify-content: space-between;
 }
 .add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 10px;
   margin-top: 10px;
-  flex-wrap: nowrap;
 }
 .add > :first-child {
   min-width: 0;
-  flex: 1;
 }
 .split {
   display: grid;
@@ -159,6 +161,7 @@
     gap: 8px;
   }
   .add {
+    display: flex;
     flex-wrap: wrap;
   }
   .add > :first-child {

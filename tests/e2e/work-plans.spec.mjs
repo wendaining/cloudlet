@@ -178,8 +178,10 @@ test("选择已有任务并将失败的分支重新分派给另一执行端", as
   await agents.fill("second");
   await agents.press("Enter");
   await agents.press("Escape");
+  await expect(agents).toHaveAttribute("aria-expanded", "false");
   await dialog.getByText("已有任务", { exact: true }).click();
-  await dialog.getByRole("combobox", { name: "已有任务" }).click();
+  const existing = dialog.getByRole("combobox", { name: "已有任务" });
+  await existing.click();
   const option = (title) =>
     page
       .locator(".ant-select-dropdown:visible .ant-select-item-option-content")
@@ -188,8 +190,10 @@ test("选择已有任务并将失败的分支重新分派给另一执行端", as
   await expect(option(other.title)).toHaveCount(0);
   await option(a.title).click();
   await option(b.title).click();
-  await page.keyboard.press("Escape");
+  await existing.press("Escape");
+  await expect(option(b.title)).toBeHidden();
   await dialog.getByRole("button", { name: /加入清单 2/ }).click();
+  await expect(dialog.getByText("已有任务 #" + a.number)).toBeVisible();
   await dialog.getByRole("combobox", { name: "指定执行端" }).click();
   await option("codex").click();
   await dialog.getByRole("button", { name: "创建任务组" }).click();
