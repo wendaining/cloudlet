@@ -141,3 +141,29 @@ esac`
 	}
 	t.Logf("已汇合两个并发分支和一次退回修改，基础版本 %s，交付版本 %s", strings.TrimSpace(string(revision)), *final.Task.GitCommit)
 }
+
+func TestCodexPlanOnce(t *testing.T) {
+	b := newBoardTest(t)
+	source, _, revision := revisionCheckout(t)
+	var view apigen.WorkPlanDetail
+	requestJSON(t, b.owner, "POST", b.base+"/plans", map[string]any{
+		"request_id": uuid.New(), "title": "分别验收", "agents": []string{"local"}, "max_parallel": 2,
+		"tasks": []map[string]string{
+			{"key": "manual", "title": "确认配置", "priority": "high"},
+			{"key": "version", "title": "核对构建版本", "description": "读取 git rev-parse HEAD 的完整编号，记录在 summary 中，返回 done。"},
+		},
+	}, 201, &view)
+	path := b.base + "/tasks/" + view.Nodes[0].Task.Id.String() + "/checklist"
+	requestJSON(t, b.owner, "POST", path, map[string]string{"title": "与负责人核对配置"}, 201, nil)
+	cmd := boardCommand(t, b)("agent", "watch", "--once", "--parallel", "2", "--name", "local", "--workspace", source,
+		"--worktrees", t.TempDir(), "--plan", view.Plan.Id.String(), "--turns", "1", "--timeout", "3m", "--", "git", "rev-parse", "HEAD")
+	out, err := cmd.CombinedOutput()
+	if err == nil || !bytes.Contains(out, []byte("检查项尚未完成")) {
+		t.Fatalf("未报告人工检查结果 %s: %v", out, err)
+	}
+	requestJSON(t, b.owner, "GET", b.base+"/plans/"+view.Plan.Id.String(), nil, 200, &view)
+	task := view.Nodes[1].Task
+	if view.Nodes[0].Run.State != "failed" || task.Status != "done" || task.GitCommit == nil || *task.GitCommit != strings.TrimSpace(string(revision)) {
+		t.Fatalf("并发执行结果 %s 和 %s: %s", view.Nodes[0].Run.State, view.Nodes[1].Run.State, out)
+	}
+}

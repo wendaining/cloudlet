@@ -484,6 +484,7 @@ go test -v -count=1 -tags=integration,codex -run '^TestCodexExecution$' ./intern
 go test -race -v -count=1 -tags=integration,codex -run '^TestCodexWatchQueue$' ./internal/controlplane
 go test -race -v -count=1 -tags=integration,codex -run '^TestCodexPinnedKnowledge$' ./internal/controlplane
 go test -race -v -timeout 20m -count=1 -tags=integration,codex -run '^TestCodexWorkPlan$' ./internal/controlplane
+go test -race -v -count=1 -tags=integration,codex -run '^TestCodexPlanOnce$' ./internal/controlplane
 ```
 
 测试创建独立的 Git 仓库与 PostgreSQL 项目。第一次执行请求用户选择版本文件名，检查答复前工作目录干净。提交答复后，第二个 CLI 进程接手任务。本地 cmp 核实文件内容与 git rev-parse HEAD 的完整输出一致。

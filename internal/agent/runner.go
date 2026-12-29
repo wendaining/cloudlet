@@ -83,7 +83,13 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 		if err != nil {
 			return err
 		}
-		group, groupCtx := errgroup.WithContext(ctx)
+		// In one-shot mode a failed task sets the exit status, but every
+		// independent worker still needs to finish its own claim.
+		group := new(errgroup.Group)
+		groupCtx := ctx
+		if !cfg.Once {
+			group, groupCtx = errgroup.WithContext(ctx)
+		}
 		for range max(cfg.Parallel, 1) {
 			group.Go(func() error { return worker.watch(groupCtx) })
 		}
