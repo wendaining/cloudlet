@@ -152,6 +152,19 @@ func TestWorkPlanAdmission(t *testing.T) {
 	if c := claim("lab"); c.Run.TaskID != ordinary.Id || c.Detail.Plan != nil {
 		t.Fatal("任务组阻止普通任务领取")
 	}
+	another, err := board.CreatePlan(ctx, b.project, b.ownerID, workboard.CreatePlanInput{
+		RequestID: uuid.New(), Title: "另一组核对", Agents: []string{"local"}, MaxParallel: 1,
+		Tasks: []workboard.PlanTaskInput{{Key: "next", Title: "核对其他文件"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := claim("local"); c.Detail.Plan == nil || c.Detail.Plan.ID != another.ID {
+		t.Fatal("已达到上限的任务组阻止了其他组领取")
+	}
+	if c := claim("local"); c.Run.ID != uuid.Nil {
+		t.Fatal("任一任务组超过并发上限")
+	}
 }
 
 func TestWorkPlanRollback(t *testing.T) {

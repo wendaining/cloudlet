@@ -217,28 +217,35 @@ func (s *Store) ClaimInPlan(ctx context.Context, projectID, actorID uuid.UUID, a
 			return err
 		}
 		var run Run
-		// Skip tasks being edited. A shared task can be picked up by any listed
-		// executor, even when its initially selected queue is offline.
-		err := tx.Raw(`SELECT r.* FROM work_runs r
+		// Count occupied slots once and discard full or paused groups before
+		// joining the dependency graph. Recheck the queue state when locking.
+		err := tx.Raw(`WITH eligible AS MATERIALIZED (
+        SELECT q.id FROM work_runs q
+        LEFT JOIN work_plan_tasks n ON n.task_id=q.task_id
+        LEFT JOIN work_plans p ON p.id=n.plan_id
+        LEFT JOIN (
+            SELECT slot.plan_id,count(*) AS running
+            FROM work_runs busy JOIN work_plan_tasks slot ON slot.task_id=busy.task_id
+            WHERE busy.project_id=? AND busy.requested_by=? AND busy.state='running'
+            GROUP BY slot.plan_id
+        ) occupied ON occupied.plan_id=p.id
+        WHERE q.project_id=? AND q.requested_by=? AND q.state='queued'
+          AND (?::uuid IS NULL OR n.plan_id=?)
+          AND ((n.task_id IS NULL AND q.agent=?) OR (
+              p.state='running' AND p.created_by=q.requested_by
+              AND (n.agent=? OR (n.agent='' AND p.agents @> jsonb_build_array(?::text)))
+              AND COALESCE(occupied.running,0) < p.max_parallel
+          ))
+    )
+    SELECT r.* FROM eligible e JOIN work_runs r ON r.id=e.id AND r.state='queued'
     JOIN work_tasks t ON t.id=r.task_id AND t.project_id=r.project_id
-    LEFT JOIN work_plan_tasks n ON n.task_id=t.id
-    LEFT JOIN work_plans p ON p.id=n.plan_id
-    WHERE r.project_id=? AND r.requested_by=? AND r.state='queued'
-      AND (?::uuid IS NULL OR n.plan_id=?)
-      AND ((n.task_id IS NULL AND r.agent=?) OR (
-          p.state='running' AND p.created_by=r.requested_by
-          AND (n.agent=? OR (n.agent='' AND p.agents @> jsonb_build_array(?::text)))
-          AND (SELECT count(*) FROM work_plan_tasks sibling JOIN work_runs active
-               ON active.task_id=sibling.task_id AND active.state='running'
-               WHERE sibling.plan_id=p.id) < p.max_parallel
-      ))
-      AND t.status='ready' AND t.owner_id=r.requested_by
+    WHERE t.status='ready' AND t.owner_id=r.requested_by
       AND NOT EXISTS (SELECT 1 FROM work_task_dependencies d JOIN work_tasks b ON b.id=d.blocker_task_id
                       WHERE d.task_id=t.id AND b.status<>'done')
       AND NOT EXISTS (SELECT 1 FROM work_requests q WHERE q.task_id=t.id AND q.blocking AND q.status='open')
     ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
              t.due_at NULLS LAST,r.created_at,r.id
-    LIMIT 1 FOR UPDATE OF t,r SKIP LOCKED`, projectID, actorID, planID, planID, agent, agent, agent).Scan(&run).Error
+    LIMIT 1 FOR UPDATE OF t,r SKIP LOCKED`, projectID, actorID, projectID, actorID, planID, planID, agent, agent, agent).Scan(&run).Error
 		if err != nil {
 			return fmt.Errorf("领取项目 %s 任务: %w", projectID, err)
 		}
