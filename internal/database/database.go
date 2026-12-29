@@ -102,24 +102,38 @@ func (s *Store) Status(ctx context.Context) ([]*goose.MigrationStatus, error) {
 }
 
 func (s *Store) SeedUser(ctx context.Context, email, password string) error {
+	_, err := s.CreateUser(ctx, email, []byte(password))
+	return err
+}
+
+// CreateUser reports whether this call created the account. The unique email
+// constraint also protects the original password during concurrent setup.
+func (s *Store) CreateUser(ctx context.Context, email string, password []byte) (bool, error) {
 	normalized, err := NormalizeEmail(email)
-	if err != nil || len(password) < 16 || len(password) > 72 {
-		return errors.New("开发账号需要有效邮箱与长度为 16 至 72 字节的密码")
+	if err != nil {
+		return false, err
+	}
+	if len(password) < 16 || len(password) > 72 {
+		return false, errors.New("登录密码长度需要在 16 至 72 字节之间")
 	}
 	var existing User
-	err = s.DB.WithContext(ctx).Where("email = ?", normalized).First(&existing).Error
+	err = s.DB.WithContext(ctx).Select("id").Where("email = ?", normalized).Take(&existing).Error
 	if err == nil {
-		return nil
+		return false, nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
+		return false, fmt.Errorf("检查登录邮箱: %w", err)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword(password, bcrypt.DefaultCost)
 	if err != nil {
-		return err
+		return false, fmt.Errorf("生成密码摘要: %w", err)
 	}
 	user := User{ID: uuid.NewString(), Email: normalized, PasswordHash: string(hash)}
-	return s.DB.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "email"}}, DoNothing: true}).Create(&user).Error
+	result := s.DB.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "email"}}, DoNothing: true}).Create(&user)
+	if result.Error != nil {
+		return false, fmt.Errorf("创建登录账号: %w", result.Error)
+	}
+	return result.RowsAffected == 1, nil
 }
 
 func (s *Store) Authenticate(ctx context.Context, email, password string) (User, error) {

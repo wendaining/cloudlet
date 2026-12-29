@@ -132,6 +132,17 @@ Compose 部署已发布的应用镜像和 PostgreSQL，注入该环境的数据�
 
 具体技术见 [技术栈](technology-stack.md)，镜像与版本发布流程见 [交付与发布](releases.md)。Docker 的连接与环境配置说明见 [PostgreSQL 指南](https://docs.docker.com/guides/postgresql/) 和 [Compose 部署指南](https://docs.docker.com/compose/how-tos/production/)。
 
+### 在独立实例创建账号
+
+在可以访问实例数据库的管理终端执行 `make build`。通过环境变量 CLOUDLET_DATABASE_URL 连接该实例的 PostgreSQL。首次使用时，先运行迁移，再创建登录账号。
+
+```sh
+bin/cloudlet-admin migrate
+bin/cloudlet-admin create-user --email "$EMAIL"
+```
+
+EMAIL 填写登录邮箱。按终端提示输入 16 至 72 字节的密码，输入时终端隐藏密码。重复创建已有邮箱会报告冲突，原密码继续有效。登录后可以新建项目。已有项目的所有者可在成员列表按邮箱授予访问权限。
+
 ## 本地启用 Browser Run 管理 API
 
 在仓库根目录构建并配置 Chromium 会话镜像，然后启动开发环境：
