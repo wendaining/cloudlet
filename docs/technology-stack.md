@@ -34,6 +34,7 @@ GORM 管理 PostgreSQL 中的平台元数据。查询传递请求上下文，多
 | 页面路由 | React Router Declarative Mode | 页面切换、资源详情路径与 URL 参数 |
 | UI 组件 | Ant Design、Lucide React | 表格、表单、导航、图标、对话框和状态反馈 |
 | 任务依赖图 | React Flow、Dagre | 按前置关系布局任务，提供缩放、平移和任务详情入口 |
+| 任务组导入 | Zod、Dagre | 校验本地 JSON 的字段、执行端和依赖关系 |
 | 样式 | Ant Design 主题配置、CSS Modules、Fontsource | 工作台主题、局部样式和本地 Manrope 字体 |
 | 服务端数据 | TanStack Query | 查询、缓存、变更请求与刷新 |
 | API 客户端 | openapi-typescript、openapi-fetch | 生成接口类型，执行具有类型约束的 HTTP 请求 |

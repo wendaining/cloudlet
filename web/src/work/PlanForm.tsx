@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import {
   Button,
   Checkbox,
@@ -9,11 +10,16 @@ import {
   Select,
   Segmented,
 } from 'antd';
-import { GitFork, Plus, Trash2, UserRoundCheck } from 'lucide-react';
+import { FileUp, GitFork, Plus, Trash2, UserRoundCheck } from 'lucide-react';
 import type { PlanDetail, Task } from './api';
 import { useChange, useExecutors, useTasks, useWorkspace } from './hooks';
 import { options, priorityText } from './labels';
-import { planInputs, unavailableBlockers, type DraftTask } from './plan';
+import {
+  executorPattern,
+  planInputs,
+  unavailableBlockers,
+  type DraftTask,
+} from './plan';
 import { Hint } from './Shared';
 import s from './planForm.module.css';
 
@@ -37,7 +43,8 @@ export default function PlanForm({
   const contacts = useExecutors(workspace);
   const [form] = Form.useForm<Settings>();
   const agents = Form.useWatch('agents', form) ?? [];
-  const [requestID] = useState(() => crypto.randomUUID());
+  const [requestID, setRequestID] = useState<string>(() => crypto.randomUUID());
+  const fileInput = useRef<HTMLInputElement>(null);
   const save = useChange<PlanDetail>(saved);
   const nextID = useRef(1);
   const [items, setItems] = useState<DraftTask[]>([]);
@@ -48,6 +55,24 @@ export default function PlanForm({
   const [chosen, setChosen] = useState<Task[]>([]);
   const [problem, setProblem] = useState('');
   const [allReviews, setAllReviews] = useState(false);
+  const importer = useMutation({
+    mutationFn: async (file: File) => {
+      if (file.size > 256 * 1024) throw new Error('任务组文件超过 256 KiB');
+      const { readPlanTemplate } = await import('./planTemplate');
+      const json = new TextDecoder('utf-8', { fatal: true }).decode(
+        await file.arrayBuffer(),
+      );
+      return readPlanTemplate(json);
+    },
+    onSuccess: ({ settings, items, requestID }) => {
+      form.setFieldsValue(settings);
+      setRequestID(requestID ?? crypto.randomUUID());
+      setItems(items);
+      nextID.current = items.length + 1;
+      select(items[0].id);
+      setProblem('');
+    },
+  });
   const current = items.find((t) => t.id === selected);
   const available = useTasks(
     { plan_candidate: true, q: search || undefined },
@@ -149,9 +174,33 @@ export default function PlanForm({
         requiredMark={false}
         initialValues={{ agents: ['codex'], max_parallel: 2, paused: false }}
         onFinish={submit}
-        disabled={save.isPending}
+        disabled={save.isPending || importer.isPending}
         className={s.form}
       >
+        {!items.length && !pending.length && !chosen.length && (
+          <div className={s.importFile}>
+            <input
+              ref={fileInput}
+              type="file"
+              hidden
+              aria-label="任务组 JSON 文件"
+              accept=".json,application/json"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) importer.mutate(file);
+              }}
+            />
+            <Button
+              icon={<FileUp size={15} />}
+              loading={importer.isPending}
+              onClick={() => fileInput.current?.click()}
+            >
+              导入 JSON
+            </Button>
+            <Hint error={importer.error} />
+          </div>
+        )}
         <div className={s.settings}>
           <Form.Item
             name="title"
@@ -175,9 +224,7 @@ export default function PlanForm({
               },
               {
                 validator: (_, value: string[]) =>
-                  value?.every((a) =>
-                    /^(?!evaluation-)[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(a),
-                  )
+                  value?.every((a) => executorPattern.test(a))
                     ? Promise.resolve()
                     : Promise.reject(new Error('请检查执行端名称')),
               },

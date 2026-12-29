@@ -96,6 +96,9 @@ export type DraftTask = {
   dependencies: number[];
 };
 
+export const executorPattern =
+  /^(?!evaluation-)[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
 export function unavailableBlockers(tasks: DraftTask[], id: number) {
   const dependents = new Map<number, number[]>();
   for (const item of tasks) {

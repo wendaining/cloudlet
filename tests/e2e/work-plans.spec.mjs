@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { loadConfig } from "../../scripts/development/config.mjs";
 import { login } from "./navigation.mjs";
@@ -36,6 +37,43 @@ async function fits(page) {
     ),
   ).toBe(true);
 }
+
+test("从文件导入任务组，在确认前检查分派和依赖", async ({ page }) => {
+  const { read } = await workspace(page);
+  await page.getByRole("button", { name: "新建任务组" }).click();
+  const dialog = page.getByRole("dialog", { name: "新建任务组" });
+  const upload = async (path) => {
+    const [picker] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      dialog.getByRole("button", { name: "导入 JSON" }).click(),
+    ]);
+    await picker.setFiles(fileURLToPath(new URL(path, import.meta.url)));
+  };
+  await upload("../../package.json");
+  await expect(dialog.getByText(/请检查 title/)).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "创建任务组" }),
+  ).toBeDisabled();
+  await upload("../../docs/build-report.json");
+  await expect(dialog.getByText("6 项任务，5 条依赖")).toBeVisible();
+  await expect(dialog.getByLabel("任务组名称")).toHaveValue(
+    "Cloudlet 构建报告",
+  );
+  await expect(dialog.getByLabel("创建后暂停领取")).toBeChecked();
+  expect((await read("/plans")).plans).toHaveLength(0);
+  await dialog.getByRole("button", { name: "创建任务组" }).click();
+  await expect(page.getByRole("button", { name: "继续执行" })).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("plan");
+  const { plan, nodes } = await read("/plans/" + id);
+  expect(plan.state).toBe("paused");
+  expect(plan.agents).toEqual(["build", "report"]);
+  expect(nodes.find((n) => n.key === "manifest").review).toBe(true);
+  expect(nodes.find((n) => n.key === "publish").blockers).toHaveLength(2);
+  await expect(
+    page.getByRole("button", { name: "连接执行端 report" }),
+  ).toContainText("尚未联系");
+  await fits(page);
+});
 
 test("批量分派和依赖图，暂停、停止、恢复及人工验收", async ({ page }, info) => {
   test.setTimeout(100000);

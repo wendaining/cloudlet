@@ -5,6 +5,12 @@
 .form {
   padding-top: 12px;
 }
+.importFile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
 .form :global(.ant-form-item) {
   margin-bottom: 14px;
 }
