@@ -79,9 +79,14 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 	}
 	worker := runner{api: api, cfg: cfg, programs: programs, log: log, logMu: &sync.Mutex{}}
 	if cfg.Worktrees != "" {
-		worker.trees, err = newWorktrees(ctx, programs.directory, cfg.Worktrees, *cfg.PlanID)
+		worker.trees, err = newWorktrees(ctx, programs.directory, cfg.Worktrees)
 		if err != nil {
 			return err
+		}
+		if cfg.PlanID != nil {
+			if _, err := worker.trees.planBase(ctx, *cfg.PlanID); err != nil {
+				return err
+			}
 		}
 		// In one-shot mode a failed task sets the exit status, but every
 		// independent worker still needs to finish its own claim.
@@ -110,8 +115,12 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 
 func (r runner) watch(ctx context.Context) error {
 	cfg := r.cfg
+	input := apigen.ClaimWorkRunRequest{Agent: cfg.Agent, PlanId: cfg.PlanID}
+	if cfg.AllPlans {
+		input.PlansOnly = new(true)
+	}
 	for {
-		claim, err := r.api.ClaimWorkRun(ctx, cfg.ProjectID, apigen.ClaimWorkRunRequest{Agent: cfg.Agent, PlanId: cfg.PlanID})
+		claim, err := r.api.ClaimWorkRun(ctx, cfg.ProjectID, input)
 		if err != nil {
 			return err
 		}
@@ -119,7 +128,10 @@ func (r runner) watch(ctx context.Context) error {
 			if claim.Detail == nil || claim.LeaseToken == nil || claim.Run.TaskId != claim.Detail.Task.Id || claim.Run.ProjectId.String() != cfg.ProjectID || claim.Run.Agent != cfg.Agent {
 				return errors.New("invalid work claim")
 			}
-			if cfg.PlanID != nil && (claim.Detail.Plan == nil || claim.Detail.Plan.Id != *cfg.PlanID) {
+			if (cfg.PlanID != nil || cfg.AllPlans) && claim.Detail.Plan == nil {
+				return errors.New("missing plan in task group queue")
+			}
+			if cfg.PlanID != nil && claim.Detail.Plan.Id != *cfg.PlanID {
 				return errors.New("unexpected task in plan queue")
 			}
 			if cfg.trial != nil && claim.Run.TaskId != cfg.trial.taskID {
@@ -368,7 +380,7 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 		}
 	}
 	if r.trees != nil {
-		dir, lock, err := r.trees.checkout(ctx, detail.Task.Id)
+		dir, lock, err := r.trees.checkout(ctx, detail.Plan.Id, detail.Task.Id)
 		if err != nil {
 			return r.gitFailure(detail.Task.Number, "无法打开任务工作树", err)
 		}

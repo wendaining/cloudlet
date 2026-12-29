@@ -100,8 +100,9 @@ func newAgentCommand() *cobra.Command {
 		}}
 	watch.Flags().StringVar(&cfg.Directory, "workspace", "", "absolute path to a trusted Git checkout")
 	watch.Flags().StringVar(&planID, "plan", "", "only claim tasks from this plan ID")
+	watch.Flags().BoolVar(&cfg.AllPlans, "all-plans", false, "watch current and future plans for this account, project and executor")
 	watch.Flags().StringVar(&cfg.Worktrees, "worktrees", "", "absolute directory for isolated Git worktrees, local commits and prerequisite merges")
-	watch.Flags().IntVar(&cfg.Parallel, "parallel", 1, "number of concurrent local workers for the selected plan (1 to 32)")
+	watch.Flags().IntVar(&cfg.Parallel, "parallel", 1, "number of concurrent local workers across the selected plans (1 to 32)")
 	watch.Flags().StringVar(&cfg.Sandbox, "sandbox", "read-only", "Codex permissions: read-only or workspace-write")
 	watch.Flags().DurationVar(&cfg.Timeout, "timeout", 30*time.Minute, "total execution budget per claim")
 	watch.Flags().DurationVar(&cfg.Poll, "poll", 3*time.Second, "waiting time between empty claims")

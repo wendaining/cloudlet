@@ -18,7 +18,6 @@ type worktrees struct {
 	source string
 	root   string
 	common string
-	base   string
 }
 
 func (r *runner) gitFailure(number int64, summary string, err error) (apigen.ReportWorkRunRequest, error) {
@@ -40,9 +39,9 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
-func newWorktrees(ctx context.Context, source, root string, plan uuid.UUID) (*worktrees, error) {
-	if !filepath.IsAbs(root) || plan == uuid.Nil {
-		return nil, errors.New("worktrees require a plan ID and an absolute directory")
+func newWorktrees(ctx context.Context, source, root string) (*worktrees, error) {
+	if !filepath.IsAbs(root) {
+		return nil, errors.New("worktrees require an absolute directory")
 	}
 	top, err := git(ctx, source, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -75,33 +74,38 @@ func newWorktrees(ctx context.Context, source, root string, plan uuid.UUID) (*wo
 	if root == "/" || inWorkspace(source, root) || inWorkspace(common, root) {
 		return nil, errors.New("choose a worktree directory outside the source checkout and Git metadata")
 	}
+	return &worktrees{source: source, root: root, common: common}, nil
+}
+
+func (w *worktrees) planBase(ctx context.Context, plan uuid.UUID) (string, error) {
+	if plan == uuid.Nil {
+		return "", errors.New("missing plan ID")
+	}
 	// Pin the source once, including across restarts and other named watchers
 	// using the same repository. The empty old value prevents replacing a ref.
 	ref := "refs/cloudlet/plans/" + plan.String() + "/base"
-	base, err := git(ctx, source, "for-each-ref", "--format=%(objectname)", ref)
+	base, err := git(ctx, w.source, "for-each-ref", "--format=%(objectname)", ref)
+	if err != nil || base != "" {
+		return base, err
+	}
+	base, err = git(ctx, w.source, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	if base == "" {
-		base, err = git(ctx, source, "rev-parse", "--verify", "HEAD^{commit}")
-		if err != nil {
-			return nil, err
-		}
-		if _, err := git(ctx, source, "update-ref", ref, base, ""); err != nil {
-			current, readErr := git(ctx, source, "rev-parse", "--verify", ref)
-			if readErr != nil || current != base {
-				return nil, errors.Join(err, readErr)
-			}
+	if _, err := git(ctx, w.source, "update-ref", ref, base, ""); err != nil {
+		current, readErr := git(ctx, w.source, "rev-parse", "--verify", ref)
+		if readErr != nil || current != base {
+			return "", errors.Join(err, readErr)
 		}
 	}
-	return &worktrees{source: source, root: root, common: common, base: base}, nil
+	return base, nil
 }
 
 func taskBranch(id uuid.UUID) string {
 	return "cloudlet/" + id.String()
 }
 
-func (w *worktrees) checkout(ctx context.Context, id uuid.UUID) (string, *os.File, error) {
+func (w *worktrees) checkout(ctx context.Context, plan, id uuid.UUID) (string, *os.File, error) {
 	if id == uuid.Nil {
 		return "", nil, errors.New("missing task ID")
 	}
@@ -109,7 +113,11 @@ func (w *worktrees) checkout(ctx context.Context, id uuid.UUID) (string, *os.Fil
 	info, err := os.Lstat(dir)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		if _, err := git(ctx, w.source, "worktree", "add", "--no-track", "-b", taskBranch(id), dir, w.base); err != nil {
+		base, err := w.planBase(ctx, plan)
+		if err != nil {
+			return "", nil, err
+		}
+		if _, err := git(ctx, w.source, "worktree", "add", "--no-track", "-b", taskBranch(id), dir, base); err != nil {
 			return "", nil, err
 		}
 	case err != nil:

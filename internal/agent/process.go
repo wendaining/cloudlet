@@ -28,6 +28,7 @@ type Config struct {
 	PreviewTask string
 	ProjectID   string
 	PlanID      *uuid.UUID
+	AllPlans    bool
 	Worktrees   string
 	Parallel    int
 	Agent       string
@@ -45,8 +46,17 @@ func (cfg Config) ValidatePlan() error {
 	if cfg.Parallel < 0 || cfg.Parallel > 32 || cfg.Parallel > 1 && cfg.Worktrees == "" {
 		return errors.New("parallel execution requires --worktrees and at most 32 workers")
 	}
-	if cfg.Worktrees != "" && (cfg.PlanID == nil || cfg.trial != nil) {
-		return errors.New("--worktrees requires --plan outside an evaluation")
+	if cfg.AllPlans && cfg.PlanID != nil {
+		return errors.New("choose --plan or --all-plans")
+	}
+	if cfg.AllPlans && cfg.Worktrees == "" {
+		return errors.New("--all-plans requires --worktrees")
+	}
+	if cfg.Worktrees != "" && (cfg.PlanID == nil && !cfg.AllPlans || cfg.trial != nil) {
+		return errors.New("--worktrees requires --plan or --all-plans outside an evaluation")
+	}
+	if cfg.AllPlans && cfg.Preview.enabled() {
+		return errors.New("publishing a preview requires --plan and --preview-task")
 	}
 	if cfg.PreviewTask != "" && (cfg.PlanID == nil || !cfg.Preview.enabled()) {
 		return errors.New("--preview-task requires --plan, --preview-dir, --preview-site and --preview-contains")

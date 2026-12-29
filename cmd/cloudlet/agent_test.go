@@ -60,6 +60,10 @@ func TestWatchParallelOptions(t *testing.T) {
 		{[]string{"--parallel", "33"}, "between 1 and 32"},
 		{[]string{"--parallel", "2"}, "requires --worktrees"},
 		{[]string{"--worktrees", t.TempDir()}, "requires --plan"},
+		{[]string{"--all-plans"}, "requires --worktrees"},
+		{[]string{"--all-plans", "--worktrees", t.TempDir(), "--parallel", "4"}, "provide --email"},
+		{[]string{"--all-plans", "--worktrees", t.TempDir(), "--plan", "ecc50896-a539-4811-a6c0-837b61f3ddd0"}, "choose --plan or --all-plans"},
+		{[]string{"--all-plans", "--worktrees", t.TempDir(), "--preview-site", "report", "--preview-dir", "public", "--preview-contains", "release"}, "requires --plan"},
 		{[]string{"--plan", "unknown"}, "plan ID"},
 	} {
 		cmd := newAgentCommand()
