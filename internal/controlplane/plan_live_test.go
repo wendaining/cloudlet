@@ -80,7 +80,6 @@ esac`
 	defer cancel()
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
-	var first apigen.WorkRun
 	for view.Plan.DoneCount < 3 {
 		select {
 		case err := <-stopped:
@@ -89,7 +88,9 @@ esac`
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		case <-ticker.C:
-			requestJSON(t, b.owner, "GET", path, nil, 200, &view)
+			var current apigen.WorkPlanDetail
+			requestJSON(t, b.owner, "GET", path, nil, 200, &current)
+			view = current
 		}
 		for _, n := range view.Nodes {
 			if n.Run.State == "failed" || n.Run.State == "interrupted" {
@@ -103,10 +104,10 @@ esac`
 		if len(catalog.Requests) != 1 || catalog.Requests[0].ReviewRunId == nil || view.Nodes[2].Task.Status != "waiting" {
 			t.Fatal("验收期间任务状态不符")
 		}
-		answer := map[string]string{"verdict": "revise", "answer": "保留 CATALOG 内容，在项目根目录新增 STAGE，文件只写入小写 ready 和换行。"}
+		var answer map[string]string
 		switch catalog.Run.Attempt {
 		case 1:
-			first = *catalog.Run
+			answer = map[string]string{"verdict": "revise", "answer": "保留 CATALOG 内容，在项目根目录新增 STAGE，文件只写入小写 ready 和换行。"}
 		case 2:
 			stage, err := os.ReadFile(filepath.Join(root, catalog.Task.Id.String(), "STAGE"))
 			if err != nil || string(stage) != "ready\n" {
@@ -119,8 +120,13 @@ esac`
 		requestJSON(t, b.owner, "POST", b.base+"/requests/"+catalog.Requests[0].Id.String()+"/answer", answer, 200, nil)
 	}
 	other, final := view.Nodes[1], view.Nodes[2]
-	if first.StartedAt == nil || first.FinishedAt == nil || !first.StartedAt.Before(*other.Run.FinishedAt) || !other.Run.StartedAt.Before(*first.FinishedAt) {
-		t.Fatal("两个独立任务没有并行执行")
+	history := b.detail(t, view.Nodes[0].Task.Id)
+	if len(history.Runs) != 2 || history.Runs[1].Attempt != 1 || history.Runs[0].State != "succeeded" {
+		t.Fatalf("验收执行记录不符 %+v", history.Runs)
+	}
+	first := history.Runs[1]
+	if first.StartedAt == nil || first.FinishedAt == nil || other.Run.StartedAt == nil || other.Run.FinishedAt == nil || !first.StartedAt.Before(*other.Run.FinishedAt) || !other.Run.StartedAt.Before(*first.FinishedAt) {
+		t.Fatalf("两个独立任务的执行区间没有重叠 %v 至 %v，%v 至 %v", first.StartedAt, first.FinishedAt, other.Run.StartedAt, other.Run.FinishedAt)
 	}
 	dir := filepath.Join(root, final.Task.Id.String())
 	data, err := os.ReadFile(filepath.Join(dir, "RELEASE"))
