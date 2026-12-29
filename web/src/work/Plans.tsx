@@ -22,6 +22,7 @@ import { useChange, useExecutors, useWorkspace } from './hooks';
 import type { Plan, PlanDetail, PlanNode, Schema } from './api';
 import { Decision, EmptyState, Hint, Loading, Priority } from './Shared';
 import { executor, nodeState, planColumns, planState } from './plan';
+import { runTime, timeSpan } from './labels';
 import b from './board.module.css';
 import s from './plans.module.css';
 
@@ -118,7 +119,11 @@ export default function Plans({ views }: { views: ReactNode }) {
       {list.isPending || (selected && detail.isPending) ? (
         <Loading />
       ) : detail.data ? (
-        <PlanView key={detail.data.plan.id} detail={detail.data} />
+        <PlanView
+          key={detail.data.plan.id}
+          detail={detail.data}
+          observedAt={detail.dataUpdatedAt}
+        />
       ) : (
         !selected &&
         !list.error && (
@@ -220,7 +225,13 @@ function Controls({ plan }: { plan: Plan }) {
   );
 }
 
-function PlanView({ detail }: { detail: PlanDetail }) {
+function PlanView({
+  detail,
+  observedAt,
+}: {
+  detail: PlanDetail;
+  observedAt: number;
+}) {
   const { plan, nodes } = detail;
   const workspace = useWorkspace();
   const { canWrite, session, connect } = workspace;
@@ -395,6 +406,7 @@ function PlanView({ detail }: { detail: PlanDetail }) {
                   <TaskCard
                     key={node.task.id}
                     node={node}
+                    observedAt={observedAt}
                     to={to}
                     mine={mine}
                     review={setRequest}
@@ -425,12 +437,14 @@ function PlanView({ detail }: { detail: PlanDetail }) {
 
 function TaskCard({
   node,
+  observedAt,
   to,
   mine,
   review,
   retry,
 }: {
   node: PlanNode;
+  observedAt: number;
   to: (id: string) => string;
   mine: boolean;
   review: (id: string) => void;
@@ -468,6 +482,11 @@ function TaskCard({
           </b>
           <span>#{task.number}</span>
           <Priority task={task} />
+          {run?.state === 'running' && run.started_at && (
+            <time title="本轮用时" className={s.elapsed}>
+              {timeSpan(runTime(run, observedAt))}
+            </time>
+          )}
         </div>
         <strong>{task.title}</strong>
         {note && <p title={note}>{note}</p>}

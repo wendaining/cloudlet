@@ -192,6 +192,10 @@
 .row b {
   color: var(--subtle);
 }
+.elapsed {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
 .card[data-lane='running'] .row b {
   color: var(--blue-dark);
 }

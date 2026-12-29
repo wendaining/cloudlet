@@ -159,6 +159,7 @@ test("批量分派和依赖图，暂停、停止、恢复及人工验收", async
   await page.reload();
   await expect(card("核对商品目录")).toContainText("待验收");
   await expect(card("核对静态资源")).toContainText("执行中");
+  await expect(card("核对静态资源").getByTitle("本轮用时")).toContainText("秒");
   await page.screenshot({
     path: info.outputPath("plan-board.png"),
     fullPage: true,
