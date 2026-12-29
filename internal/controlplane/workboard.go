@@ -702,7 +702,12 @@ func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.Wor
 	if detail.LastCheckpoint != nil {
 		last = new(workTaskEventResponse(*detail.LastCheckpoint))
 	}
+	var plan *apigen.WorkTaskPlan
+	if p := detail.Plan; p != nil {
+		plan = &apigen.WorkTaskPlan{Id: p.ID, Title: p.Title, Instructions: p.Instructions, Key: p.TaskKey, Agents: p.Agents, CreatedBy: p.CreatedBy}
+	}
 	return apigen.WorkTaskDetail{
+		Plan:               plan,
 		Knowledge:          refs,
 		LastCheckpoint:     last,
 		EvaluationSourceId: detail.EvaluationSourceID,

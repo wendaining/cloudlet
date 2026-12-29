@@ -74,6 +74,7 @@ PostgreSQL 保存账号、成员、任务、执行权、活动、决策、目标
 | 资源 | 职责 |
 | --- | --- |
 | tasks、transitions、activity | 建立任务、变更状态、记录活动与跨任务分页追溯 |
+| plans、plans/{planID} | 批量登记任务和前置关系，控制组内并发、暂停、停止与继续，读取各项任务和最近一次执行 |
 | tasks/{taskID}/watch | 为当前成员保存关注起点和已读位置。个人更新从原始任务事件计算，[收件箱](workboard.md#关注任务和回顾决策)按当前成员权限汇总 |
 | executors | 按当前账号和项目汇总最近 24 小时的执行端联系、排队和有效执行数 |
 | checklist、dependencies、requests | 检查项、前置任务、答复和撤回 |

@@ -235,6 +235,27 @@ func (e WorkGoalStatus) Valid() bool {
 	}
 }
 
+// Defines values for WorkPlanState.
+const (
+	WorkPlanPaused  WorkPlanState = "paused"
+	WorkPlanRunning WorkPlanState = "running"
+	WorkPlanStopped WorkPlanState = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the WorkPlanState enum.
+func (e WorkPlanState) Valid() bool {
+	switch e {
+	case WorkPlanPaused:
+		return true
+	case WorkPlanRunning:
+		return true
+	case WorkPlanStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkRequestKind.
 const (
 	Decision WorkRequestKind = "decision"
@@ -724,6 +745,9 @@ type CheckWorkSiteRequest struct {
 // ClaimWorkRunRequest defines model for ClaimWorkRunRequest.
 type ClaimWorkRunRequest struct {
 	Agent string `json:"agent"`
+
+	// PlanId 仅领取指定任务组中的工作。
+	PlanId *openapi_types.UUID `json:"plan_id,omitempty"`
 }
 
 // ClickBrowserPageRequest defines model for ClickBrowserPageRequest.
@@ -988,6 +1012,19 @@ type CreateWorkKnowledgeRequest struct {
 	SourceTaskId *openapi_types.UUID `json:"source_task_id,omitempty"`
 	Tags         *[]string           `json:"tags,omitempty"`
 	Title        string              `json:"title"`
+}
+
+// CreateWorkPlanRequest defines model for CreateWorkPlanRequest.
+type CreateWorkPlanRequest struct {
+	Agents       WorkPlanAgents `json:"agents"`
+	Instructions *string        `json:"instructions,omitempty"`
+	MaxParallel  int            `json:"max_parallel"`
+	Paused       *bool          `json:"paused,omitempty"`
+
+	// RequestId 分派人在本项目内为本次提交指定的幂等编号。
+	RequestId openapi_types.UUID  `json:"request_id"`
+	Tasks     []WorkPlanTaskInput `json:"tasks"`
+	Title     string              `json:"title"`
 }
 
 // CreateWorkRequestRequest defines model for CreateWorkRequestRequest.
@@ -1603,6 +1640,13 @@ type UpdateWorkKnowledgeRequest struct {
 	Title           *string             `json:"title,omitempty"`
 }
 
+// UpdateWorkPlanRequest defines model for UpdateWorkPlanRequest.
+type UpdateWorkPlanRequest struct {
+	ExpectedVersion int            `json:"expected_version"`
+	MaxParallel     *int           `json:"max_parallel,omitempty"`
+	State           *WorkPlanState `json:"state,omitempty"`
+}
+
 // UpdateWorkTaskRequest defines model for UpdateWorkTaskRequest.
 type UpdateWorkTaskRequest struct {
 	ClearDueAt      *bool               `json:"clear_due_at,omitempty"`
@@ -1889,6 +1933,75 @@ type WorkKnowledgeReference struct {
 	Title        string              `json:"title"`
 }
 
+// WorkPlan defines model for WorkPlan.
+type WorkPlan struct {
+	Agents       WorkPlanAgents     `json:"agents"`
+	CreatedAt    time.Time          `json:"created_at"`
+	CreatedBy    openapi_types.UUID `json:"created_by"`
+	DoneCount    int                `json:"done_count"`
+	Id           openapi_types.UUID `json:"id"`
+	Instructions string             `json:"instructions"`
+	MaxParallel  int                `json:"max_parallel"`
+	ProjectId    openapi_types.UUID `json:"project_id"`
+	RunningCount int                `json:"running_count"`
+	State        WorkPlanState      `json:"state"`
+	TaskCount    int                `json:"task_count"`
+	Title        string             `json:"title"`
+	UpdatedAt    time.Time          `json:"updated_at"`
+	Version      int                `json:"version"`
+}
+
+// WorkPlanAgents defines model for WorkPlanAgents.
+type WorkPlanAgents = []string
+
+// WorkPlanBlocker defines model for WorkPlanBlocker.
+type WorkPlanBlocker struct {
+	Id     openapi_types.UUID `json:"id"`
+	Number int64              `json:"number"`
+	Status WorkTaskStatus     `json:"status"`
+	Title  string             `json:"title"`
+}
+
+// WorkPlanDetail defines model for WorkPlanDetail.
+type WorkPlanDetail struct {
+	Nodes []WorkPlanNode `json:"nodes"`
+	Plan  WorkPlan       `json:"plan"`
+}
+
+// WorkPlanNode defines model for WorkPlanNode.
+type WorkPlanNode struct {
+	// Agent 指定的执行端。空字符串表示共享领取。
+	Agent    string            `json:"agent"`
+	Blockers []WorkPlanBlocker `json:"blockers"`
+	Key      string            `json:"key"`
+	Requests []WorkRequest     `json:"requests"`
+	Run      *WorkRun          `json:"run,omitempty"`
+	Task     WorkTask          `json:"task"`
+}
+
+// WorkPlanPage defines model for WorkPlanPage.
+type WorkPlanPage struct {
+	NextBefore *openapi_types.UUID `json:"next_before,omitempty"`
+	Plans      []WorkPlan          `json:"plans"`
+}
+
+// WorkPlanState defines model for WorkPlanState.
+type WorkPlanState string
+
+// WorkPlanTaskInput 新任务提供标题。已有任务提供 task_id 和 expected_version。省略 agent 时组内任一执行端可领取。
+type WorkPlanTaskInput struct {
+	Agent *string `json:"agent,omitempty"`
+
+	// DependsOn 直接前置任务在本组的 key。每组最多 2000 条依赖。
+	DependsOn       *[]string           `json:"depends_on,omitempty"`
+	Description     *string             `json:"description,omitempty"`
+	ExpectedVersion *int                `json:"expected_version,omitempty"`
+	Key             string              `json:"key"`
+	Priority        *WorkTaskPriority   `json:"priority,omitempty"`
+	TaskId          *openapi_types.UUID `json:"task_id,omitempty"`
+	Title           *string             `json:"title,omitempty"`
+}
+
 // WorkRequest defines model for WorkRequest.
 type WorkRequest struct {
 	Answer      string              `json:"answer"`
@@ -2042,6 +2155,7 @@ type WorkTaskDetail struct {
 	// Knowledge 当前任务明确引用的知识版本。评测任务始终为空。
 	Knowledge      []WorkKnowledgeReference `json:"knowledge"`
 	LastCheckpoint *WorkTaskEvent           `json:"last_checkpoint,omitempty"`
+	Plan           *WorkTaskPlan            `json:"plan,omitempty"`
 	Requests       []WorkRequest            `json:"requests"`
 	Runs           []WorkRun                `json:"runs"`
 	Task           WorkTask                 `json:"task"`
@@ -2067,6 +2181,16 @@ type WorkTaskEvent struct {
 type WorkTaskPage struct {
 	NextBefore *int64     `json:"next_before,omitempty"`
 	Tasks      []WorkTask `json:"tasks"`
+}
+
+// WorkTaskPlan defines model for WorkTaskPlan.
+type WorkTaskPlan struct {
+	Agents       WorkPlanAgents     `json:"agents"`
+	CreatedBy    openapi_types.UUID `json:"created_by"`
+	Id           openapi_types.UUID `json:"id"`
+	Instructions string             `json:"instructions"`
+	Key          string             `json:"key"`
+	Title        string             `json:"title"`
 }
 
 // WorkTaskPriority defines model for WorkTaskPriority.
@@ -2519,6 +2643,12 @@ type CancelContainerStartParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// ListWorkPlansParams defines parameters for ListWorkPlans.
+type ListWorkPlansParams struct {
+	Before *openapi_types.UUID `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int                `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListWorkRunsParams defines parameters for ListWorkRuns.
 type ListWorkRunsParams struct {
 	TaskId *openapi_types.UUID `form:"task_id,omitempty" json:"task_id,omitempty"`
@@ -2681,6 +2811,12 @@ type UpdateWorkKnowledgeJSONRequestBody = UpdateWorkKnowledgeRequest
 
 // UpsertProjectMemberJSONRequestBody defines body for UpsertProjectMember for application/json ContentType.
 type UpsertProjectMemberJSONRequestBody = UpsertProjectMemberRequest
+
+// CreateWorkPlanJSONRequestBody defines body for CreateWorkPlan for application/json ContentType.
+type CreateWorkPlanJSONRequestBody = CreateWorkPlanRequest
+
+// UpdateWorkPlanJSONRequestBody defines body for UpdateWorkPlan for application/json ContentType.
+type UpdateWorkPlanJSONRequestBody = UpdateWorkPlanRequest
 
 // CreatePostgresBindingJSONRequestBody defines body for CreatePostgresBinding for application/json ContentType.
 type CreatePostgresBindingJSONRequestBody = PostgresBindingInput
@@ -3243,6 +3379,40 @@ type ClientInterface interface {
 	//
 	// 所有者或开发者取消尚未就绪的容器启动操作。请求先登记取消操作，再向创建中的容器启动发出取消信号，并等待目标操作进入终态。目标已终态时返回当前结果；其他动作返回 409。等待超过 60 秒返回 504。.
 	CancelContainerStart(ctx context.Context, projectID string, operationID string, params *CancelContainerStartParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListWorkPlans performs a GET /api/v1/projects/{projectID}/plans (the `ListWorkPlans` operationId) request.
+	//
+	// 按创建时间从新到旧列出项目任务组。.
+	ListWorkPlans(ctx context.Context, projectID openapi_types.UUID, params *ListWorkPlansParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateWorkPlanWithBody performs a POST /api/v1/projects/{projectID}/plans (the `CreateWorkPlan` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 在同一事务中创建任务组、登记依赖并分派执行。重复请求返回同一组的当前进度。.
+	CreateWorkPlanWithBody(ctx context.Context, projectID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateWorkPlan performs a POST /api/v1/projects/{projectID}/plans (the `CreateWorkPlan` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 在同一事务中创建任务组、登记依赖并分派执行。重复请求返回同一组的当前进度。.
+	CreateWorkPlan(ctx context.Context, projectID openapi_types.UUID, body CreateWorkPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetWorkPlan performs a GET /api/v1/projects/{projectID}/plans/{planID} (the `GetWorkPlan` operationId) request.
+	//
+	// 读取任务组、各项任务的直接前置、最近执行和待答复的阻塞请求。.
+	GetWorkPlan(ctx context.Context, projectID openapi_types.UUID, planID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateWorkPlanWithBody performs a PATCH /api/v1/projects/{projectID}/plans/{planID} (the `UpdateWorkPlan` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 分派人按版本调整任务组状态和并发上限。停止时收回正在执行的租约，继续时重新领取。.
+	UpdateWorkPlanWithBody(ctx context.Context, projectID openapi_types.UUID, planID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateWorkPlan performs a PATCH /api/v1/projects/{projectID}/plans/{planID} (the `UpdateWorkPlan` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 分派人按版本调整任务组状态和并发上限。停止时收回正在执行的租约，继续时重新领取。.
+	UpdateWorkPlan(ctx context.Context, projectID openapi_types.UUID, planID openapi_types.UUID, body UpdateWorkPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreatePostgresBindingWithBody performs a POST /api/v1/projects/{projectID}/postgres-bindings (the `CreatePostgresBinding` operationId) request,
 	// with any type of body and a specified content type.
@@ -5038,6 +5208,100 @@ func (c *Client) ListProjectOperations(ctx context.Context, projectID string, re
 // 所有者或开发者取消尚未就绪的容器启动操作。请求先登记取消操作，再向创建中的容器启动发出取消信号，并等待目标操作进入终态。目标已终态时返回当前结果；其他动作返回 409。等待超过 60 秒返回 504。.
 func (c *Client) CancelContainerStart(ctx context.Context, projectID string, operationID string, params *CancelContainerStartParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCancelContainerStartRequest(c.Server, projectID, operationID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListWorkPlans performs a GET /api/v1/projects/{projectID}/plans (the `ListWorkPlans` operationId) request.
+//
+// 按创建时间从新到旧列出项目任务组。.
+func (c *Client) ListWorkPlans(ctx context.Context, projectID openapi_types.UUID, params *ListWorkPlansParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkPlansRequest(c.Server, projectID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateWorkPlanWithBody performs a POST /api/v1/projects/{projectID}/plans (the `CreateWorkPlan` operationId) request,
+// with any type of body and a specified content type.
+//
+// 在同一事务中创建任务组、登记依赖并分派执行。重复请求返回同一组的当前进度。.
+func (c *Client) CreateWorkPlanWithBody(ctx context.Context, projectID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateWorkPlanRequestWithBody(c.Server, projectID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateWorkPlan performs a POST /api/v1/projects/{projectID}/plans (the `CreateWorkPlan` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 在同一事务中创建任务组、登记依赖并分派执行。重复请求返回同一组的当前进度。.
+func (c *Client) CreateWorkPlan(ctx context.Context, projectID openapi_types.UUID, body CreateWorkPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateWorkPlanRequest(c.Server, projectID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWorkPlan performs a GET /api/v1/projects/{projectID}/plans/{planID} (the `GetWorkPlan` operationId) request.
+//
+// 读取任务组、各项任务的直接前置、最近执行和待答复的阻塞请求。.
+func (c *Client) GetWorkPlan(ctx context.Context, projectID openapi_types.UUID, planID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkPlanRequest(c.Server, projectID, planID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateWorkPlanWithBody performs a PATCH /api/v1/projects/{projectID}/plans/{planID} (the `UpdateWorkPlan` operationId) request,
+// with any type of body and a specified content type.
+//
+// 分派人按版本调整任务组状态和并发上限。停止时收回正在执行的租约，继续时重新领取。.
+func (c *Client) UpdateWorkPlanWithBody(ctx context.Context, projectID openapi_types.UUID, planID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateWorkPlanRequestWithBody(c.Server, projectID, planID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateWorkPlan performs a PATCH /api/v1/projects/{projectID}/plans/{planID} (the `UpdateWorkPlan` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 分派人按版本调整任务组状态和并发上限。停止时收回正在执行的租约，继续时重新领取。.
+func (c *Client) UpdateWorkPlan(ctx context.Context, projectID openapi_types.UUID, planID openapi_types.UUID, body UpdateWorkPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateWorkPlanRequest(c.Server, projectID, planID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -9919,6 +10183,221 @@ func NewCancelContainerStartRequest(server string, projectID string, operationID
 	return req, nil
 }
 
+// NewListWorkPlansRequest constructs an http.Request for the ListWorkPlans method
+func NewListWorkPlansRequest(server string, projectID openapi_types.UUID, params *ListWorkPlansParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/plans", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Before != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateWorkPlanRequest calls the generic CreateWorkPlan builder with application/json body
+func NewCreateWorkPlanRequest(server string, projectID openapi_types.UUID, body CreateWorkPlanJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateWorkPlanRequestWithBody(server, projectID, "application/json", bodyReader)
+}
+
+// NewCreateWorkPlanRequestWithBody constructs an http.Request for the CreateWorkPlan method, with any body, and a specified content type
+func NewCreateWorkPlanRequestWithBody(server string, projectID openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/plans", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetWorkPlanRequest constructs an http.Request for the GetWorkPlan method
+func NewGetWorkPlanRequest(server string, projectID openapi_types.UUID, planID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "planID", planID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/plans/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateWorkPlanRequest calls the generic UpdateWorkPlan builder with application/json body
+func NewUpdateWorkPlanRequest(server string, projectID openapi_types.UUID, planID openapi_types.UUID, body UpdateWorkPlanJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateWorkPlanRequestWithBody(server, projectID, planID, "application/json", bodyReader)
+}
+
+// NewUpdateWorkPlanRequestWithBody constructs an http.Request for the UpdateWorkPlan method, with any body, and a specified content type
+func NewUpdateWorkPlanRequestWithBody(server string, projectID openapi_types.UUID, planID openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "planID", planID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/plans/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewCreatePostgresBindingRequest calls the generic CreatePostgresBinding builder with application/json body
 func NewCreatePostgresBindingRequest(server string, projectID string, body CreatePostgresBindingJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -14038,6 +14517,48 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	CancelContainerStartWithResponse(ctx context.Context, projectID string, operationID string, params *CancelContainerStartParams, reqEditors ...RequestEditorFn) (*CancelContainerStartResponse, error)
+
+	// ListWorkPlansWithResponse performs a GET /api/v1/projects/{projectID}/plans (the `ListWorkPlans` operationId) request.
+	//
+	// 按创建时间从新到旧列出项目任务组。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWorkPlansWithResponse(ctx context.Context, projectID openapi_types.UUID, params *ListWorkPlansParams, reqEditors ...RequestEditorFn) (*ListWorkPlansResponse, error)
+
+	// CreateWorkPlanWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/plans (the `CreateWorkPlan` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 在同一事务中创建任务组、登记依赖并分派执行。重复请求返回同一组的当前进度。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateWorkPlanWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWorkPlanResponse, error)
+
+	// CreateWorkPlanWithResponse performs a POST /api/v1/projects/{projectID}/plans (the `CreateWorkPlan` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 在同一事务中创建任务组、登记依赖并分派执行。重复请求返回同一组的当前进度。.
+	CreateWorkPlanWithResponse(ctx context.Context, projectID openapi_types.UUID, body CreateWorkPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkPlanResponse, error)
+
+	// GetWorkPlanWithResponse performs a GET /api/v1/projects/{projectID}/plans/{planID} (the `GetWorkPlan` operationId) request.
+	//
+	// 读取任务组、各项任务的直接前置、最近执行和待答复的阻塞请求。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWorkPlanWithResponse(ctx context.Context, projectID openapi_types.UUID, planID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkPlanResponse, error)
+
+	// UpdateWorkPlanWithBodyWithResponse performs a PATCH /api/v1/projects/{projectID}/plans/{planID} (the `UpdateWorkPlan` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 分派人按版本调整任务组状态和并发上限。停止时收回正在执行的租约，继续时重新领取。.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UpdateWorkPlanWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, planID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateWorkPlanResponse, error)
+
+	// UpdateWorkPlanWithResponse performs a PATCH /api/v1/projects/{projectID}/plans/{planID} (the `UpdateWorkPlan` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 分派人按版本调整任务组状态和并发上限。停止时收回正在执行的租约，继续时重新领取。.
+	UpdateWorkPlanWithResponse(ctx context.Context, projectID openapi_types.UUID, planID openapi_types.UUID, body UpdateWorkPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateWorkPlanResponse, error)
 
 	// CreatePostgresBindingWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/postgres-bindings (the `CreatePostgresBinding` operationId) request,
 	// with any type of body and a specified content type.
@@ -19013,6 +19534,303 @@ func (r CancelContainerStartResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r CancelContainerStartResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListWorkPlansResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkPlanPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkPlansResponse) GetJSON200() *WorkPlanPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListWorkPlansResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListWorkPlansResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListWorkPlansResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListWorkPlansResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkPlansResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkPlansResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkPlansResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkPlansResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateWorkPlanResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *WorkPlanDetail
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateWorkPlanResponse) GetJSON201() *WorkPlanDetail {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateWorkPlanResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateWorkPlanResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateWorkPlanResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CreateWorkPlanResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateWorkPlanResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreateWorkPlanResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateWorkPlanResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateWorkPlanResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateWorkPlanResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateWorkPlanResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWorkPlanResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkPlanDetail
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWorkPlanResponse) GetJSON200() *WorkPlanDetail {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetWorkPlanResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWorkPlanResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetWorkPlanResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkPlanResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkPlanResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkPlanResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkPlanResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateWorkPlanResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkPlanDetail
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateWorkPlanResponse) GetJSON200() *WorkPlanDetail {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateWorkPlanResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UpdateWorkPlanResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateWorkPlanResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateWorkPlanResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r UpdateWorkPlanResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r UpdateWorkPlanResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateWorkPlanResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateWorkPlanResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateWorkPlanResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateWorkPlanResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -25342,6 +26160,84 @@ func (c *ClientWithResponses) CancelContainerStartWithResponse(ctx context.Conte
 	return ParseCancelContainerStartResponse(rsp)
 }
 
+// ListWorkPlansWithResponse performs a GET /api/v1/projects/{projectID}/plans (the `ListWorkPlans` operationId) request.
+//
+// 按创建时间从新到旧列出项目任务组。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWorkPlansWithResponse(ctx context.Context, projectID openapi_types.UUID, params *ListWorkPlansParams, reqEditors ...RequestEditorFn) (*ListWorkPlansResponse, error) {
+	rsp, err := c.ListWorkPlans(ctx, projectID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkPlansResponse(rsp)
+}
+
+// CreateWorkPlanWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/plans (the `CreateWorkPlan` operationId) request,
+// with any type of body and a specified content type.
+//
+// 在同一事务中创建任务组、登记依赖并分派执行。重复请求返回同一组的当前进度。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateWorkPlanWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWorkPlanResponse, error) {
+	rsp, err := c.CreateWorkPlanWithBody(ctx, projectID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateWorkPlanResponse(rsp)
+}
+
+// CreateWorkPlanWithResponse performs a POST /api/v1/projects/{projectID}/plans (the `CreateWorkPlan` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 在同一事务中创建任务组、登记依赖并分派执行。重复请求返回同一组的当前进度。.
+func (c *ClientWithResponses) CreateWorkPlanWithResponse(ctx context.Context, projectID openapi_types.UUID, body CreateWorkPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkPlanResponse, error) {
+	rsp, err := c.CreateWorkPlan(ctx, projectID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateWorkPlanResponse(rsp)
+}
+
+// GetWorkPlanWithResponse performs a GET /api/v1/projects/{projectID}/plans/{planID} (the `GetWorkPlan` operationId) request.
+//
+// 读取任务组、各项任务的直接前置、最近执行和待答复的阻塞请求。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWorkPlanWithResponse(ctx context.Context, projectID openapi_types.UUID, planID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkPlanResponse, error) {
+	rsp, err := c.GetWorkPlan(ctx, projectID, planID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkPlanResponse(rsp)
+}
+
+// UpdateWorkPlanWithBodyWithResponse performs a PATCH /api/v1/projects/{projectID}/plans/{planID} (the `UpdateWorkPlan` operationId) request,
+// with any type of body and a specified content type.
+//
+// 分派人按版本调整任务组状态和并发上限。停止时收回正在执行的租约，继续时重新领取。.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateWorkPlanWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, planID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateWorkPlanResponse, error) {
+	rsp, err := c.UpdateWorkPlanWithBody(ctx, projectID, planID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateWorkPlanResponse(rsp)
+}
+
+// UpdateWorkPlanWithResponse performs a PATCH /api/v1/projects/{projectID}/plans/{planID} (the `UpdateWorkPlan` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 分派人按版本调整任务组状态和并发上限。停止时收回正在执行的租约，继续时重新领取。.
+func (c *ClientWithResponses) UpdateWorkPlanWithResponse(ctx context.Context, projectID openapi_types.UUID, planID openapi_types.UUID, body UpdateWorkPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateWorkPlanResponse, error) {
+	rsp, err := c.UpdateWorkPlan(ctx, projectID, planID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateWorkPlanResponse(rsp)
+}
+
 // CreatePostgresBindingWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/postgres-bindings (the `CreatePostgresBinding` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -30009,6 +30905,243 @@ func ParseCancelContainerStartResponse(rsp *http.Response) (*CancelContainerStar
 	return response, nil
 }
 
+// ParseListWorkPlansResponse parses an HTTP response from a ListWorkPlansWithResponse call
+func ParseListWorkPlansResponse(rsp *http.Response) (*ListWorkPlansResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkPlansResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkPlanPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateWorkPlanResponse parses an HTTP response from a CreateWorkPlanWithResponse call
+func ParseCreateWorkPlanResponse(rsp *http.Response) (*CreateWorkPlanResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateWorkPlanResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest WorkPlanDetail
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWorkPlanResponse parses an HTTP response from a GetWorkPlanWithResponse call
+func ParseGetWorkPlanResponse(rsp *http.Response) (*GetWorkPlanResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkPlanResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkPlanDetail
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateWorkPlanResponse parses an HTTP response from a UpdateWorkPlanWithResponse call
+func ParseUpdateWorkPlanResponse(rsp *http.Response) (*UpdateWorkPlanResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateWorkPlanResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkPlanDetail
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseCreatePostgresBindingResponse parses an HTTP response from a CreatePostgresBindingWithResponse call
 func ParseCreatePostgresBindingResponse(rsp *http.Response) (*CreatePostgresBindingResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -34567,6 +35700,18 @@ type ServerInterface interface {
 	// (POST /api/v1/projects/{projectID}/operations/{operationID}/cancel)
 	CancelContainerStart(c *gin.Context, projectID string, operationID string, params CancelContainerStartParams)
 
+	// (GET /api/v1/projects/{projectID}/plans)
+	ListWorkPlans(c *gin.Context, projectID openapi_types.UUID, params ListWorkPlansParams)
+
+	// (POST /api/v1/projects/{projectID}/plans)
+	CreateWorkPlan(c *gin.Context, projectID openapi_types.UUID)
+
+	// (GET /api/v1/projects/{projectID}/plans/{planID})
+	GetWorkPlan(c *gin.Context, projectID openapi_types.UUID, planID openapi_types.UUID)
+
+	// (PATCH /api/v1/projects/{projectID}/plans/{planID})
+	UpdateWorkPlan(c *gin.Context, projectID openapi_types.UUID, planID openapi_types.UUID)
+
 	// (POST /api/v1/projects/{projectID}/postgres-bindings)
 	CreatePostgresBinding(c *gin.Context, projectID string)
 
@@ -37120,6 +38265,143 @@ func (siw *ServerInterfaceWrapper) CancelContainerStart(c *gin.Context) {
 	}
 
 	siw.Handler.CancelContainerStart(c, projectID, operationID, params)
+}
+
+// ListWorkPlans operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkPlans(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkPlansParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", c.Request.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter before: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWorkPlans(c, projectID, params)
+}
+
+// CreateWorkPlan operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkPlan(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateWorkPlan(c, projectID)
+}
+
+// GetWorkPlan operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkPlan(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "planID" -------------
+	var planID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "planID", c.Param("planID"), &planID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter planID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetWorkPlan(c, projectID, planID)
+}
+
+// UpdateWorkPlan operation middleware
+func (siw *ServerInterfaceWrapper) UpdateWorkPlan(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "planID" -------------
+	var planID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "planID", c.Param("planID"), &planID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter planID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateWorkPlan(c, projectID, planID)
 }
 
 // CreatePostgresBinding operation middleware
@@ -39741,6 +41023,10 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID/activate", wrapper.ActivateWorkerDeployment)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID/stop", wrapper.StopWorkerDeployment)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/worker-deployments/:deploymentID/restore", wrapper.RestoreWorkerDeployment)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/plans", wrapper.ListWorkPlans)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/plans", wrapper.CreateWorkPlan)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/plans/:planID", wrapper.GetWorkPlan)
+	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID/plans/:planID", wrapper.UpdateWorkPlan)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/tasks", wrapper.ListWorkTasks)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks", wrapper.CreateWorkTask)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID", wrapper.GetWorkTask)

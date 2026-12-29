@@ -208,6 +208,7 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 		Number         int64
 		Title, Outcome string
 	}
+	type plan struct{ Title, Key, Instructions string }
 	type reference struct {
 		Title, Body string
 		Version     int
@@ -219,12 +220,16 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 		Activity                     []note
 		Knowledge                    []reference  `json:"knowledge,omitempty"`
 		Dependencies                 []dependency `json:"dependencies,omitempty"`
+		Plan                         *plan        `json:"plan,omitempty"`
 		LastCheckpoint               *note        `json:"last_checkpoint,omitempty"`
 		LastCheck                    string       `json:"local_verification,omitempty"`
 	}{Title: d.Task.Title, Description: d.Task.Description, NextStep: d.Task.NextStep, LastCheck: feedback}
 	if trial {
 		input.Title = "修订单页文件"
 	} else {
+		if p := d.Plan; p != nil {
+			input.Plan = &plan{Title: p.Title, Key: p.Key, Instructions: p.Instructions}
+		}
 		for _, dep := range d.Dependencies {
 			if dep.BlockerStatus == apigen.WorkTaskStatusDone {
 				input.Dependencies = append(input.Dependencies, dependency{dep.BlockerNumber, dep.BlockerTitle, dep.BlockerOutcome})

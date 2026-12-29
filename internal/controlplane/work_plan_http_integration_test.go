@@ -1,0 +1,118 @@
+//go:build integration
+
+package controlplane_test
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/wendaining/cloudlet/internal/apigen"
+)
+
+func (b *boardTest) claimPlan(t *testing.T, planID uuid.UUID, agent string, want bool) apigen.WorkClaim {
+	t.Helper()
+	var c apigen.WorkClaim
+	requestJSON(t, b.owner, "POST", b.base+"/runs/claim", map[string]any{"agent": agent, "plan_id": planID}, 200, &c)
+	if want != (c.Run != nil) || want != (c.LeaseToken != nil) || want != (c.Detail != nil) {
+		t.Fatalf("执行端 %s 领取结果与预期不符", agent)
+	}
+	if want && (c.Run.Agent != agent || c.Detail.Plan == nil || c.Detail.Plan.Id != planID) {
+		t.Fatalf("执行端 %s 收到其他任务组的工作", agent)
+	}
+	return c
+}
+
+func (b *boardTest) completeRevision(t *testing.T, c apigen.WorkClaim) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", "rev-parse", "HEAD")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := c.Detail.Task.Title + " " + strings.TrimSpace(string(output))
+	event := map[string]any{"kind": "complete", "lease_token": *c.LeaseToken, "summary": summary, "replay_key": uuid.New(),
+		"verification": map[string]any{"name": "git rev-parse HEAD", "exit_code": cmd.ProcessState.ExitCode(), "sha256": fmt.Sprintf("%x", sha256.Sum256(output))}}
+	path := b.base + "/runs/" + c.Run.Id.String() + "/events"
+	requestJSON(t, b.owner, "POST", path, event, 200, nil)
+	requestJSON(t, b.owner, "POST", path, event, 200, nil)
+	return summary
+}
+
+func TestWorkPlanHTTP(t *testing.T) {
+	b := newBoardTest(t)
+	path := b.base + "/plans"
+	existing := b.create(t, "核对提交编号")
+	body := map[string]any{
+		"request_id": uuid.New(), "title": "汇总构建编号", "instructions": "写入完整编号", "max_parallel": 2, "agents": []string{"ci", "release"},
+		"tasks": []map[string]any{
+			{"key": "join", "title": "汇总版本", "agent": "release", "depends_on": []string{"a", "b"}},
+			{"key": "a", "task_id": existing.Id, "expected_version": existing.Version},
+			{"key": "b", "title": "核对依赖", "priority": "high"},
+		},
+	}
+	requestJSON(t, b.viewer, "POST", path, body, 403, nil)
+	requestJSON(t, b.outsider, "POST", path, body, 404, nil)
+	var detail apigen.WorkPlanDetail
+	requestJSON(t, b.owner, "POST", path, body, 201, &detail)
+	p := detail.Plan
+	if p.Id == uuid.Nil || p.MaxParallel != 2 || p.TaskCount != 3 || p.CreatedBy != b.ownerID || len(p.Agents) != 2 || len(detail.Nodes) != 3 || len(detail.Nodes[0].Blockers) != 2 || detail.Nodes[0].Task.Status != "waiting" {
+		t.Fatalf("未构建依赖图 %+v", detail)
+	}
+	requestJSON(t, b.owner, "POST", path, body, 201, &detail)
+	if detail.Plan.Id != p.Id {
+		t.Fatal("重试创建了额外任务组")
+	}
+	url := path + "/" + p.Id.String()
+	requestJSON(t, b.viewer, "GET", url, nil, 200, &detail)
+	requestJSON(t, b.outsider, "GET", url, nil, 404, nil)
+	requestJSON(t, b.owner, "GET", path+"/"+uuid.NewString(), nil, 404, nil)
+	other := createProject(t, t.Context(), b.store, b.ownerID.String(), "独立项目")
+	otherURL := b.server.URL + "/api/v1/projects/" + other.String() + "/plans"
+	requestJSON(t, b.owner, "GET", otherURL+"/"+p.Id.String(), nil, 404, nil)
+	requestJSON(t, b.owner, "GET", otherURL+"?before="+p.Id.String(), nil, 400, nil)
+	state := map[string]any{"expected_version": p.Version, "state": "paused"}
+	requestJSON(t, b.viewer, "PATCH", url, state, 403, nil)
+	requestJSON(t, b.owner, "PATCH", url, state, 200, &detail)
+	requestJSON(t, b.owner, "PATCH", url, state, 409, nil)
+	b.claimPlan(t, p.Id, "ci", false)
+	requestJSON(t, b.owner, "PATCH", url, map[string]any{"expected_version": detail.Plan.Version, "state": "running"}, 200, &detail)
+	first := b.claimPlan(t, p.Id, "ci", true)
+	second := b.claimPlan(t, p.Id, "ci", true)
+	if first.Detail.Plan.Key != "b" || first.Detail.Plan.Instructions != "写入完整编号" || second.Run.TaskId != existing.Id {
+		t.Fatal("领取顺序或共同要求不符")
+	}
+	requestJSON(t, b.owner, "GET", url, nil, 200, &detail)
+	if detail.Plan.RunningCount != 2 || detail.Nodes[1].Run.Agent != "ci" {
+		t.Fatal(detail.Plan)
+	}
+	b.completeRevision(t, first)
+	b.claimPlan(t, p.Id, "release", false)
+	b.completeRevision(t, second)
+	b.claimPlan(t, p.Id, "ci", false)
+	last := b.claimPlan(t, p.Id, "release", true)
+	if len(last.Detail.Dependencies) != 2 || last.Detail.Dependencies[0].BlockerOutcome == "" || last.Detail.Dependencies[1].BlockerOutcome == "" {
+		t.Fatal("缺少前置结果")
+	}
+	b.completeRevision(t, last)
+	requestJSON(t, b.owner, "GET", url, nil, 200, &detail)
+	if detail.Plan.DoneCount != 3 || detail.Plan.RunningCount != 0 || detail.Nodes[0].Run.State != "succeeded" {
+		t.Fatal(detail.Plan)
+	}
+	body["request_id"] = uuid.New()
+	body["tasks"] = []map[string]any{{"key": "only", "title": "独立检查"}}
+	requestJSON(t, b.owner, "POST", path, body, 201, &detail)
+	var page apigen.WorkPlanPage
+	requestJSON(t, b.owner, "GET", path+"?limit=1", nil, 200, &page)
+	if len(page.Plans) != 1 || page.NextBefore == nil || page.Plans[0].Id != detail.Plan.Id {
+		t.Fatal(page)
+	}
+	var next apigen.WorkPlanPage
+	requestJSON(t, b.owner, "GET", path+"?limit=1&before="+page.NextBefore.String(), nil, 200, &next)
+	if len(next.Plans) != 1 || next.NextBefore != nil || next.Plans[0].Id != p.Id {
+		t.Fatal(next)
+	}
+}

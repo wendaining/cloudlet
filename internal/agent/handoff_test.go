@@ -36,17 +36,18 @@ func TestPromptIncludesCompletedDependencies(t *testing.T) {
 		{BlockerNumber: 9, BlockerTitle: "静态资源", BlockerStatus: "done", BlockerOutcome: "资源版本 v31"},
 		{BlockerNumber: 10, BlockerStatus: "closed", BlockerOutcome: "过期版本"},
 	}}
+	detail.Plan = &apigen.WorkTaskPlan{Id: uuid.New(), Title: "发布版本", Key: "combine", Instructions: "使用完整构建编号", Agents: []string{"private-agent"}}
 	for _, trial := range []bool{false, true} {
 		content, err := prompt(detail, "", trial)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, value := range []string{"商品目录", "目录版本 v18", "静态资源", "资源版本 v31"} {
+		for _, value := range []string{"商品目录", "目录版本 v18", "静态资源", "资源版本 v31", "发布版本", "combine", "使用完整构建编号"} {
 			if bytes.Contains(content, []byte(value)) == trial {
 				t.Fatalf("前置结果 %q 传递不符，trial=%t", value, trial)
 			}
 		}
-		if bytes.Contains(content, []byte(owner.String())) || bytes.Contains(content, []byte("过期版本")) {
+		if bytes.Contains(content, []byte(owner.String())) || bytes.Contains(content, []byte("过期版本")) || bytes.Contains(content, []byte("private-agent")) {
 			t.Fatal("前置结果包含账号或已关闭的任务")
 		}
 	}

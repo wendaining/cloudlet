@@ -118,7 +118,7 @@ func (h *handler) ClaimWorkRun(c *gin.Context, projectID uuid.UUID) {
 	if !ok {
 		return
 	}
-	claim, err := h.workboard.Claim(c.Request.Context(), projectID, user, body.Agent)
+	claim, err := h.workboard.ClaimInPlan(c.Request.Context(), projectID, user, body.Agent, body.PlanId)
 	if err != nil {
 		h.workError(c, err)
 		return

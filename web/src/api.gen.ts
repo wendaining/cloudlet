@@ -1137,6 +1137,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 按创建时间从新到旧列出项目任务组。 */
+        get: operations["listWorkPlans"];
+        put?: never;
+        /** @description 在同一事务中创建任务组、登记依赖并分派执行。重复请求返回同一组的当前进度。 */
+        post: operations["createWorkPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/plans/{planID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                planID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 读取任务组、各项任务的直接前置、最近执行和待答复的阻塞请求。 */
+        get: operations["getWorkPlan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description 分派人按版本调整任务组状态和并发上限。停止时收回正在执行的租约，继续时重新领取。 */
+        patch: operations["updateWorkPlan"];
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/tasks": {
         parameters: {
             query?: never;
@@ -2901,6 +2942,98 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        WorkPlanAgents: string[];
+        /** @enum {string} */
+        WorkPlanState: "running" | "paused" | "stopped";
+        /** @description 新任务提供标题。已有任务提供 task_id 和 expected_version。省略 agent 时组内任一执行端可领取。 */
+        WorkPlanTaskInput: {
+            key: string;
+            title?: string;
+            description?: string;
+            priority?: components["schemas"]["WorkTaskPriority"];
+            /** Format: uuid */
+            task_id?: string;
+            expected_version?: number;
+            agent?: string;
+            /** @description 直接前置任务在本组的 key。每组最多 2000 条依赖。 */
+            depends_on?: string[];
+        };
+        CreateWorkPlanRequest: {
+            /**
+             * Format: uuid
+             * @description 分派人在本项目内为本次提交指定的幂等编号。
+             */
+            request_id: string;
+            title: string;
+            instructions?: string;
+            agents: components["schemas"]["WorkPlanAgents"];
+            max_parallel: number;
+            /** @default false */
+            paused: boolean;
+            tasks: components["schemas"]["WorkPlanTaskInput"][];
+        };
+        UpdateWorkPlanRequest: {
+            expected_version: number;
+            state?: components["schemas"]["WorkPlanState"];
+            max_parallel?: number;
+        };
+        WorkTaskPlan: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            key: string;
+            instructions: string;
+            agents: components["schemas"]["WorkPlanAgents"];
+            /** Format: uuid */
+            created_by: string;
+        };
+        WorkPlan: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            created_by: string;
+            title: string;
+            instructions: string;
+            agents: components["schemas"]["WorkPlanAgents"];
+            max_parallel: number;
+            state: components["schemas"]["WorkPlanState"];
+            version: number;
+            task_count: number;
+            running_count: number;
+            done_count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WorkPlanBlocker: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            number: number;
+            title: string;
+            status: components["schemas"]["WorkTaskStatus"];
+        };
+        WorkPlanNode: {
+            key: string;
+            /** @description 指定的执行端。空字符串表示共享领取。 */
+            agent: string;
+            task: components["schemas"]["WorkTask"];
+            run?: components["schemas"]["WorkRun"];
+            blockers: components["schemas"]["WorkPlanBlocker"][];
+            requests: components["schemas"]["WorkRequest"][];
+        };
+        WorkPlanDetail: {
+            plan: components["schemas"]["WorkPlan"];
+            nodes: components["schemas"]["WorkPlanNode"][];
+        };
+        WorkPlanPage: {
+            plans: components["schemas"]["WorkPlan"][];
+            /** Format: uuid */
+            next_before?: string;
+        };
         /** @enum {string} */
         WorkTaskStatus: "ready" | "in_progress" | "waiting" | "human_review" | "parked" | "done" | "closed";
         /** @enum {string} */
@@ -3035,6 +3168,7 @@ export interface components {
             updated_at: string;
         };
         WorkTaskDetail: {
+            plan?: components["schemas"]["WorkTaskPlan"];
             /** @description 当前任务明确引用的知识版本。评测任务始终为空。 */
             knowledge: components["schemas"]["WorkKnowledgeReference"][];
             last_checkpoint?: components["schemas"]["WorkTaskEvent"];
@@ -3437,6 +3571,11 @@ export interface components {
             retries: number;
         };
         ClaimWorkRunRequest: {
+            /**
+             * Format: uuid
+             * @description 仅领取指定任务组中的工作。
+             */
+            plan_id?: string;
             agent: string;
         };
         WorkClaim: {
@@ -6475,6 +6614,126 @@ export interface operations {
                 };
             };
             503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkPlans: {
+        parameters: {
+            query?: {
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 任务组进度 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPlanPage"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorkPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description 任务组和各项任务 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPlanDetail"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                planID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前任务组 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPlanDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateWorkPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                planID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description 调整后的任务组 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPlanDetail"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
