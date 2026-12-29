@@ -174,7 +174,9 @@ test("实际站点切换后标出过期证据，重新验收并保留历史", as
     expect(result.status()).toBe(201);
     return (await result.json()).id;
   };
-  const first = await upload("<h1>版本一</h1>");
+  const first = await upload(
+    "<h1>版本一</h1><script>document.querySelector('h1').remove()</script>",
+  );
   const host = `work-${project}.localhost`;
   const published = await page.request.post(
     `${path}/versions/${first}/publish`,
@@ -223,6 +225,19 @@ test("实际站点切换后标出过期证据，重新验收并保留历史", as
   await expect(
     detail.locator("details[open]").getByText(history[0].response_digest),
   ).toBeVisible();
+  const original = detail.locator("details").filter({ hasText: first });
+  await original.locator("summary").click();
+  const archivedPage = original.getByRole("link", { name: "查看验收首页" });
+  await expect(archivedPage).toBeVisible();
+  const [archived] = await Promise.all([
+    page.context().waitForEvent("page"),
+    archivedPage.click(),
+  ]);
+  await expect(archived).toHaveURL(
+    `/api/v1/projects/${project}/checks/${history[2].id}/page`,
+  );
+  await expect(archived.getByRole("heading", { name: "版本一" })).toBeVisible();
+  await archived.close();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
