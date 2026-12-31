@@ -100,3 +100,21 @@ func TestPromptExactByteBudget(t *testing.T) {
 		t.Fatalf("必需信息超出一个字节，得到 %d 字节提示，错误 %v", len(data), err)
 	}
 }
+
+func TestPromptReleasesExcessBufferAfterEscaping(t *testing.T) {
+	d := apigen.WorkTaskDetail{}
+	text := strings.Repeat("&", 24000)
+	for i := range 20 {
+		d.Activity = append(d.Activity, apigen.WorkTaskEvent{Id: int64(20 - i), Kind: "comment", Summary: "转义内容", Detail: text})
+	}
+	data, err := prompt(d, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Count(data, []byte("转义内容")) != 3 {
+		t.Fatal("没有按转义后的字节数选择最近三条活动")
+	}
+	if cap(data) > 2*len(data) {
+		t.Fatalf("提示占用 %d 字节，保留了 %d 字节缓冲区", len(data), cap(data))
+	}
+}
