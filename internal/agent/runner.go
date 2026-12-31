@@ -283,6 +283,8 @@ Use failed to report a blocker. Use done only when ready for independent verific
 Do not publish changes, contact people, edit the verification program or invoke Cloudlet.
 `
 
+const maxContextBytes = 512 << 10
+
 func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error) {
 	// Keep account data and infrastructure metadata out of the model input.
 	type step struct {
@@ -358,14 +360,32 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 			input.Activity = append(input.Activity, note{e.Kind, e.Summary, e.Detail})
 		}
 	}
-	body, err := json.Marshal(input)
-	if err != nil {
-		return nil, err
+	// Activity is newest first. Try all eligible notes once, then find the
+	// longest prefix that fits after JSON escaping. All other fields are required.
+	notes := input.Activity
+	low, high := 0, len(notes)
+	for {
+		body, err := json.Marshal(input)
+		if err != nil {
+			return nil, err
+		}
+		n := len(input.Activity)
+		if len(body) <= maxContextBytes {
+			if n == high {
+				return append([]byte(instructions), body...), nil
+			}
+			low = n
+		} else {
+			if n == 0 {
+				return nil, errors.New("task context exceeds 512 KiB")
+			}
+			high = n - 1
+		}
+		input.Activity = notes[:(low+high+1)/2]
+		if len(input.Activity) == 0 {
+			input.Activity = nil
+		}
 	}
-	if len(body) > 512<<10 {
-		return nil, errors.New("task context exceeds 512 KiB")
-	}
-	return append([]byte(instructions), body...), nil
 }
 
 func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWorkRunRequest, error) {
