@@ -1,0 +1,75 @@
+classDiagram
+    direction LR
+
+    class contextTurn["会话轮次"] {
+        +string Scenario
+        +int Session
+        +int Turn
+        +validate()
+        +check(trial)
+    }
+    class corpusTool["工具调用"] {
+        +int64 EventID
+        +string Name
+        +string[] Args
+        +int ExitCode
+        +string SHA256
+    }
+    class corpusExpectation["交接要求"] {
+        +string Checkpoint
+        +string NextStep
+        +string Answer
+        +string Knowledge
+        +int Version
+        +string[] Forbidden
+    }
+    class WorkTaskDetail["任务详情"] {
+        +WorkTask Task
+        +WorkTaskEvent LastCheckpoint
+        +WorkDependency[] Dependencies
+        +WorkChecklistItem[] Checklist
+    }
+    class WorkTaskEvent["活动记录"] {
+        +int64 Id
+        +UUID RunId
+        +string Kind
+        +string Summary
+        +string Detail
+    }
+    class WorkRequest["人工请求"] {
+        +string Title
+        +string Status
+        +string Answer
+    }
+    class WorkKnowledgeReference["知识快照"] {
+        +string Title
+        +int EntryVersion
+        +string Body
+    }
+    class runner["本地执行端"] {
+        +work()
+        +report()
+    }
+    class contextResult["场景结果"] {
+        +int Turns
+        +int Passed
+        +int TrialPassed
+        +int Rejected
+        +int MaxBodyBytes
+        +int64 NSPerPrompt
+        +int64 BytesPerPrompt
+        +uint32 Cycles
+    }
+
+    contextResult "1" .. "1..*" contextTurn : 汇总
+    contextTurn "1" *-- "1..*" corpusTool : 本轮调用
+    contextTurn "1" *-- "1" corpusExpectation : 核对
+    contextTurn "1" *-- "1" WorkTaskDetail : 记录
+    runner .. WorkTaskDetail : 读取
+    WorkTaskDetail "1" *-- "0..50" WorkTaskEvent : 最近活动
+    WorkTaskDetail "1" *-- "0..*" WorkRequest : 请求
+    WorkTaskDetail "1" *-- "0..5" WorkKnowledgeReference : 引用
+
+    style contextTurn fill:#e5f0fe,stroke:#4873aa,color:#142c4a
+    style contextResult fill:#dcf5ef,stroke:#267667,color:#133e38
+    style WorkTaskDetail fill:#e5f0fe,stroke:#4873aa,color:#142c4a
