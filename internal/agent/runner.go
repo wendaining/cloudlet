@@ -333,6 +333,10 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 			input.Steps = append(input.Steps, step{Title: c.Title, Done: c.CompletedAt != nil})
 		}
 		for _, q := range d.Requests {
+			// A withdrawn request stores its withdrawal reason in Answer.
+			if q.Status == apigen.Withdrawn {
+				continue
+			}
 			input.Decisions = append(input.Decisions, decision{Question: q.Title, Context: q.Body, Status: string(q.Status), Answer: q.Answer, Verdict: q.Verdict})
 		}
 	}

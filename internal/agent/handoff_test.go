@@ -2,6 +2,8 @@ package agent
 
 import (
 	"bytes"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -63,5 +65,31 @@ func TestIncompleteChecks(t *testing.T) {
 	}
 	if checks[1].CompletedAt == nil || checks[0].CompletedAt != nil || checks[2].CompletedAt != nil {
 		t.Fatal("改变了人工确认状态")
+	}
+}
+
+func TestPromptExcludesWithdrawnRequests(t *testing.T) {
+	d := apigen.WorkTaskDetail{Requests: []apigen.WorkRequest{
+		{Title: "确认公开范围", Body: "公开给所有用户", Status: apigen.Withdrawn, Answer: "撤回公开方案"},
+		{Title: "确认公开范围", Body: "仅项目成员可见", Status: apigen.Answered, Answer: "同意项目内发布"},
+		{Title: "决定复查日期", Status: apigen.Open},
+	}}
+	before := slices.Clone(d.Requests)
+	got, err := prompt(d, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(d.Requests, before) {
+		t.Fatal("执行端改变了工作台的请求")
+	}
+	for _, value := range []string{"公开给所有用户", "撤回公开方案"} {
+		if bytes.Contains(got, []byte(value)) {
+			t.Errorf("撤回的请求仍进入执行端提示 %q", value)
+		}
+	}
+	for _, value := range []string{"确认公开范围", "同意项目内发布", "决定复查日期"} {
+		if bytes.Count(got, []byte(value)) != 1 {
+			t.Errorf("请求内容缺失或重复 %q", value)
+		}
 	}
 }
