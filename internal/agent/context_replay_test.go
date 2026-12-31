@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/wendaining/cloudlet/internal/apigen"
 )
@@ -45,11 +46,20 @@ func (row contextTurn) validate() error {
 		len(row.Tools) != tools || len(d.Activity) < min(tools, 50) {
 		return errors.New("missing checkpoint, tool calls or expectations")
 	}
-	if row.Scenario == "conflict" && len(want.Forbidden) < 2 {
-		return errors.New("missing conflicting values")
+	if row.Scenario == "conflict" {
+		if len(want.Forbidden) != 2 || want.Forbidden[0] == "" || want.Forbidden[1] == "" ||
+			!slices.ContainsFunc(d.Requests, func(q apigen.WorkRequest) bool {
+				return q.Status == apigen.Withdrawn && q.Answer == want.Forbidden[0]
+			}) {
+			return errors.New("missing conflicting values or withdrawal")
+		}
 	}
-	if row.Scenario == "pressure" && row.Turn == row.Turns && len(d.Activity) < 4 {
-		return errors.New("missing pressure artifacts")
+	if row.Scenario == "pressure" && row.Turn == row.Turns {
+		for i := range 4 {
+			if i >= len(d.Activity) || d.Activity[i].Kind != "artifact" || utf8.RuneCountInString(d.Activity[i].Detail) != 45000 {
+				return errors.New("missing or incomplete pressure artifact")
+			}
+		}
 	}
 	last := d.LastCheckpoint.Id
 	for i, call := range row.Tools {
@@ -137,10 +147,10 @@ func (row contextTurn) check(trial bool) (int, error) {
 }
 
 type contextResult struct {
-	Turns, Tools, Passed, TrialPassed, MaxBodyBytes, Replays int
-	NSPerPrompt, BytesPerPrompt, AllocsPerPrompt             int64
-	Cycles                                                   uint32
-	Failures                                                 map[string]int
+	Turns, Tools, Passed, TrialPassed, Rejected, MaxBodyBytes, Replays int
+	NSPerPrompt, BytesPerPrompt, AllocsPerPrompt                       int64
+	Cycles                                                             uint32
+	Failures                                                           map[string]int
 }
 
 func measureContext(b *testing.B, rows []contextTurn) contextResult {
@@ -168,6 +178,9 @@ func measureContext(b *testing.B, rows []contextTurn) contextResult {
 	for i, row := range rows {
 		_, err := prompt(row.Detail, "", false)
 		rejected[i] = err != nil
+		if rejected[i] {
+			r.Rejected++
+		}
 	}
 	runtime.GC()
 	runtime.ReadMemStats(&before)
@@ -221,6 +234,13 @@ func BenchmarkContextCorpus(b *testing.B) {
 			}
 			if err := row.validate(); err != nil {
 				b.Fatalf("%s session %d turn %d: %v", scenario, row.Session, row.Turn, err)
+			}
+			if row.Turn > 1 {
+				prev := rows[len(rows)-1]
+				if prev.Detail.Task.Id != row.Detail.Task.Id || *prev.Detail.LastCheckpoint.RunId != *row.Detail.LastCheckpoint.RunId ||
+					row.Detail.LastCheckpoint.Id <= prev.Tools[len(prev.Tools)-1].EventID {
+					b.Fatalf("discontinuous %s session %d turn %d", scenario, row.Session, row.Turn)
+				}
 			}
 			rows = append(rows, row)
 			if row.Session == sessions && row.Turn == turns {

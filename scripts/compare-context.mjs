@@ -57,7 +57,7 @@ try {
     assert(a.Turns > 0 && a.Turns === b.Turns && a.Tools === b.Tools && a.Replays === runs && b.Replays === runs,
       `${scenario} 两次输入规模不一致`);
     delta[scenario] = {
-      passed: b.Passed - a.Passed, trialPassed: b.TrialPassed - a.TrialPassed,
+      passed: b.Passed - a.Passed, trialPassed: b.TrialPassed - a.TrialPassed, rejected: b.Rejected - a.Rejected,
       nsPerPrompt: b.NSPerPrompt - a.NSPerPrompt, bytesPerPrompt: b.BytesPerPrompt - a.BytesPerPrompt,
       allocsPerPrompt: b.AllocsPerPrompt - a.AllocsPerPrompt, cycles: b.Cycles - a.Cycles,
     };
