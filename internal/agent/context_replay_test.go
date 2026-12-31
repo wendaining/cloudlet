@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -214,41 +215,46 @@ func measureContext(b *testing.B, rows []contextTurn) contextResult {
 	return r
 }
 
-func BenchmarkContextCorpus(b *testing.B) {
-	path := os.Getenv("CLOUDLET_CORPUS")
-	if path == "" {
-		b.Skip("set CLOUDLET_CORPUS to replay task snapshots")
-	}
+func readContextCorpus(t testing.TB, path string, visit func(string, []contextTurn)) {
+	t.Helper()
 	file, err := os.Open(path)
 	if err != nil {
-		b.Fatal(err)
+		t.Fatal(err)
 	}
 	defer file.Close()
-	dec := json.NewDecoder(file)
-	results := map[string]contextResult{}
+	var src io.Reader = file
+	if strings.HasSuffix(path, ".gz") {
+		z, err := gzip.NewReader(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer z.Close()
+		src = z
+	}
+	dec := json.NewDecoder(src)
 	var sessions, turns int
 	for _, scenario := range []string{"long", "tools", "conflict", "pressure"} {
 		var rows []contextTurn
 		for {
 			var row contextTurn
 			if err := dec.Decode(&row); err != nil {
-				b.Fatalf("%s turn %d: %v", scenario, len(rows)+1, err)
+				t.Fatalf("%s turn %d: %v", scenario, len(rows)+1, err)
 			}
 			if sessions == 0 {
 				sessions, turns = row.Sessions, row.Turns
 			}
 			if sessions < 1 || turns < 2 || row.Sessions != sessions || row.Turns != turns || row.Scenario != scenario ||
 				row.Session != len(rows)/turns+1 || row.Turn != len(rows)%turns+1 {
-				b.Fatalf("invalid %s record %d", scenario, len(rows)+1)
+				t.Fatalf("invalid %s record %d", scenario, len(rows)+1)
 			}
 			if err := row.validate(); err != nil {
-				b.Fatalf("%s session %d turn %d: %v", scenario, row.Session, row.Turn, err)
+				t.Fatalf("%s session %d turn %d: %v", scenario, row.Session, row.Turn, err)
 			}
 			if row.Turn > 1 {
 				prev := rows[len(rows)-1]
 				if prev.Detail.Task.Id != row.Detail.Task.Id || *prev.Detail.LastCheckpoint.RunId != *row.Detail.LastCheckpoint.RunId ||
 					row.Detail.LastCheckpoint.Id <= prev.Tools[len(prev.Tools)-1].EventID {
-					b.Fatalf("discontinuous %s session %d turn %d", scenario, row.Session, row.Turn)
+					t.Fatalf("discontinuous %s session %d turn %d", scenario, row.Session, row.Turn)
 				}
 			}
 			rows = append(rows, row)
@@ -256,15 +262,38 @@ func BenchmarkContextCorpus(b *testing.B) {
 				break
 			}
 		}
-		if !b.Run(scenario, func(b *testing.B) {
-			results[scenario] = measureContext(b, rows)
-		}) {
-			return
-		}
+		visit(scenario, rows)
 	}
 	if err := dec.Decode(new(json.RawMessage)); err != io.EOF {
-		b.Fatalf("expected end of corpus, got %v", err)
+		t.Fatalf("expected end of corpus, got %v", err)
 	}
+}
+
+func TestRecordedContext(t *testing.T) {
+	readContextCorpus(t, "testdata/context.jsonl.gz", func(scenario string, rows []contextTurn) {
+		t.Run(scenario, func(t *testing.T) {
+			for _, row := range rows {
+				for _, trial := range []bool{false, true} {
+					if _, err := row.check(trial); err != nil {
+						t.Fatalf("session %d turn %d trial=%t: %v", row.Session, row.Turn, trial, err)
+					}
+				}
+			}
+		})
+	})
+}
+
+func BenchmarkContextCorpus(b *testing.B) {
+	path := os.Getenv("CLOUDLET_CORPUS")
+	if path == "" {
+		b.Skip("set CLOUDLET_CORPUS to replay task snapshots")
+	}
+	results := map[string]contextResult{}
+	readContextCorpus(b, path, func(scenario string, rows []contextTurn) {
+		b.Run(scenario, func(b *testing.B) {
+			results[scenario] = measureContext(b, rows)
+		})
+	})
 	if path := os.Getenv("CLOUDLET_REPORT"); path != "" {
 		data, err := json.MarshalIndent(results, "", "  ")
 		if err != nil {

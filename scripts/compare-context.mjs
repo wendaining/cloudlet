@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, createReadStream, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const [ref, input, output] = process.argv.slice(2);
@@ -19,7 +19,7 @@ const go = execFileSync('go', ['version'], { cwd: root, encoding: 'utf8' }).trim
 
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'cloudlet-context-')));
 const checkout = join(temp, 'base');
-const corpus = join(temp, 'turns.jsonl');
+const corpus = join(temp, 'turns' + extname(input));
 const replay = 'internal/agent/context_replay_test.go';
 const runs = 64;
 
