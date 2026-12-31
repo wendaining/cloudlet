@@ -479,6 +479,8 @@ TestPersonalExecutorContact 通过真实的领取与续约请求核对联系时�
 
 ## 本地 Codex 执行端
 
+常规测试中的 `TestRecordedContext` 回放长会话、连续工具调用、冲突记忆和大段活动正文，核对普通任务和评测的模型输入。批量生成命令、跨版本对比和实测结果见[上下文与 GC 压测](context-stress.md)。
+
 用 `go test -race ./internal/agent ./pkg/client` 检查真实进程退出、摘要、超时、工作目录独占和连接地址。已登录 Codex 的本机可以运行下列测试，会调用真实模型。
 
 ```sh
