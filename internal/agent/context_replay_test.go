@@ -24,6 +24,7 @@ type contextTurn struct {
 	Tools                          []struct {
 		EventID      int64 `json:"event_id"`
 		Name, SHA256 string
+		Args         []string
 		ExitCode     int `json:"exit_code"`
 	}
 	Detail apigen.WorkTaskDetail
@@ -54,6 +55,11 @@ func (row contextTurn) validate() error {
 			return errors.New("missing conflicting values or withdrawal")
 		}
 	}
+	if row.Scenario == "long" && (!slices.ContainsFunc(d.Activity, func(e apigen.WorkTaskEvent) bool {
+		return e.Kind == "comment" && e.RunId == nil && e.Id < d.LastCheckpoint.Id
+	}) || !strings.Contains(d.LastCheckpoint.Detail, row.Tools[0].SHA256)) {
+		return errors.New("missing question or checkpoint digest")
+	}
 	if row.Scenario == "pressure" && row.Turn == row.Turns {
 		for i := range 4 {
 			if i >= len(d.Activity) || d.Activity[i].Kind != "artifact" || utf8.RuneCountInString(d.Activity[i].Detail) != 45000 {
@@ -64,7 +70,7 @@ func (row contextTurn) validate() error {
 	last := d.LastCheckpoint.Id
 	for i, call := range row.Tools {
 		digest, err := hex.DecodeString(call.SHA256)
-		if err != nil || len(digest) != 32 || call.Name == "" || call.EventID <= last || call.ExitCode != 0 {
+		if err != nil || len(digest) != 32 || call.Name != "git" || len(call.Args) == 0 || call.EventID <= last || call.ExitCode != 0 {
 			return errors.New("invalid tool record")
 		}
 		last = call.EventID
@@ -126,8 +132,8 @@ func (row contextTurn) check(trial bool) (int, error) {
 			return len(body), errors.New("knowledge mismatch")
 		}
 	}
-	// The only public notes in this corpus are previous checkpoints and
-	// the newest three complete artifacts that fit on the pressure turn.
+	// Ordinary turns keep questions and previous checkpoints. Only three
+	// complete artifacts fit on the pressure turn.
 	var expected []note
 	if !trial && row.Scenario == "pressure" && row.Turn == row.Turns {
 		for _, e := range row.Detail.Activity[:3] {
@@ -135,8 +141,11 @@ func (row contextTurn) check(trial bool) (int, error) {
 		}
 	} else {
 		for _, e := range row.Detail.Activity {
-			if e.Kind == "checkpoint" && e.Id != row.Detail.LastCheckpoint.Id {
+			if (e.Kind == "checkpoint" && e.Id != row.Detail.LastCheckpoint.Id) || (!trial && e.Kind == "comment") {
 				expected = append(expected, note{e.Kind, e.Summary, e.Detail})
+				if len(expected) == 20 {
+					break
+				}
 			}
 		}
 	}

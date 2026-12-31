@@ -21,10 +21,11 @@ import (
 )
 
 type corpusTool struct {
-	Name     string `json:"name"`
-	EventID  int64  `json:"event_id"`
-	ExitCode int    `json:"exit_code"`
-	SHA256   string `json:"sha256"`
+	Name     string   `json:"name"`
+	Args     []string `json:"args"`
+	EventID  int64    `json:"event_id"`
+	ExitCode int      `json:"exit_code"`
+	SHA256   string   `json:"sha256"`
 }
 
 type corpusExpectation struct {
@@ -138,7 +139,7 @@ func corpusGit(t *testing.T, args ...string) corpusTool {
 	if err != nil {
 		t.Fatalf("执行 git %s: %v", strings.Join(args, " "), err)
 	}
-	return corpusTool{Name: "git " + args[0], ExitCode: cmd.ProcessState.ExitCode(), SHA256: fmt.Sprintf("%x", sha256.Sum256(output))}
+	return corpusTool{Name: "git", Args: args, ExitCode: cmd.ProcessState.ExitCode(), SHA256: fmt.Sprintf("%x", sha256.Sum256(output))}
 }
 
 func writeCorpusSession(t *testing.T, b *boardTest, out *json.Encoder, scenario string, session, sessions, turns int) {
@@ -168,7 +169,13 @@ func writeCorpusSession(t *testing.T, b *boardTest, out *json.Encoder, scenario 
 			count = 51
 		}
 		tools := make([]corpusTool, count)
-		file := files[i%len(files)]
+		index := (i + session - 1) % len(files)
+		file := files[index]
+		if scenario == "long" {
+			question := fmt.Sprintf("第 %d 轮请核对 %s 在当前提交中的 Git 对象编号，并记录校验摘要。", turn, file)
+			requestJSON(t, b.owner, "POST", b.base+"/tasks/"+claim.Run.TaskId.String()+"/activity",
+				apigen.AddWorkTaskActivityRequest{Summary: question}, 201, nil)
+		}
 		tools[0] = corpusGit(t, "rev-parse", "HEAD:"+file)
 		want.Checkpoint = fmt.Sprintf("%s 第 %d 轮已读取 %s 的 Git 对象编号", label, turn, file)
 		want.NextStep = fmt.Sprintf("复查 %s 第 %d 轮的版本摘要", label, turn)
@@ -182,9 +189,9 @@ func writeCorpusSession(t *testing.T, b *boardTest, out *json.Encoder, scenario 
 			if j%2 == 1 {
 				*call = corpusGit(t, "version")
 			} else if j > 0 {
-				*call = corpusGit(t, "rev-parse", "HEAD:"+files[(i+j/2)%len(files)])
+				*call = corpusGit(t, "rev-parse", "HEAD:"+files[(index+j/2)%len(files)])
 			}
-			summary := fmt.Sprintf("第 %d 轮第 %d 次核对，%s 退出码 %d，SHA256 %s", turn, j+1, call.Name, call.ExitCode, call.SHA256)
+			summary := fmt.Sprintf("第 %d 轮第 %d 次核对，%s %s 退出码 %d，SHA256 %s", turn, j+1, call.Name, call.Args[0], call.ExitCode, call.SHA256)
 			call.EventID = report(apigen.ReportWorkRunRequest{Kind: "tool", Summary: summary})
 		}
 		if scenario == "pressure" && turn == turns {
