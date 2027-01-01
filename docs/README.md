@@ -27,6 +27,7 @@
 | [CLI 操作查询](cli.md) | Operation 查询命令与稳定退出码 |
 | [实施清单](development-deployment-checklist.md) | 本地开发与部署的命令、任务和验收条件 |
 | [测试与验收](testing.md) | 检查范围、真实依赖与业务验收 |
+| [执行端上下文与 GC 压测](context-stress.md) | 批量采集轨迹、回放交接信息、比较两个版本的耗时和内存开销 |
 | [交付与发布](releases.md) | CI、镜像、版本发布及使用方式 |
 
 ## 协作流程

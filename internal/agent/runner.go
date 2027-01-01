@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -283,6 +284,13 @@ Use failed to report a blocker. Use done only when ready for independent verific
 Do not publish changes, contact people, edit the verification program or invoke Cloudlet.
 `
 
+const (
+	maxContextBytes = 512 << 10
+	maxContextNotes = 20
+)
+
+var errContextTooLarge = errors.New("task context exceeds 512 KiB")
+
 func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error) {
 	// Keep account data and infrastructure metadata out of the model input.
 	type step struct {
@@ -315,29 +323,46 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 		LastCheckpoint               *note        `json:"last_checkpoint,omitempty"`
 		LastCheck                    string       `json:"local_verification,omitempty"`
 	}{Title: d.Task.Title, Description: d.Task.Description, NextStep: d.Task.NextStep, LastCheck: feedback}
+	// Raw text is a lower bound on JSON size. Avoid encoding history that
+	// cannot fit even before escaping, and reserve space for the final prompt.
+	textBytes := len(input.Description) + len(input.NextStep) + len(feedback)
 	if trial {
 		input.Title = "修订单页文件"
 	} else {
 		if p := d.Plan; p != nil {
 			input.Plan = &plan{Title: p.Title, Key: p.Key, Instructions: p.Instructions}
+			textBytes += len(p.Title) + len(p.Key) + len(p.Instructions)
 		}
 		for _, dep := range d.Dependencies {
 			if dep.BlockerStatus == apigen.WorkTaskStatusDone {
 				input.Dependencies = append(input.Dependencies, dependency{dep.BlockerNumber, dep.BlockerTitle, dep.BlockerOutcome, dep.BlockerCommit})
+				textBytes += len(dep.BlockerTitle) + len(dep.BlockerOutcome)
 			}
 		}
 		for _, ref := range d.Knowledge {
 			input.Knowledge = append(input.Knowledge, reference{Title: ref.Title, Body: ref.Body, Version: ref.EntryVersion})
+			textBytes += len(ref.Title) + len(ref.Body)
 		}
 		for _, c := range d.Checklist {
 			input.Steps = append(input.Steps, step{Title: c.Title, Done: c.CompletedAt != nil})
+			textBytes += len(c.Title)
 		}
 		for _, q := range d.Requests {
+			// A withdrawn request stores its withdrawal reason in Answer.
+			if q.Status == apigen.Withdrawn {
+				continue
+			}
 			input.Decisions = append(input.Decisions, decision{Question: q.Title, Context: q.Body, Status: string(q.Status), Answer: q.Answer, Verdict: q.Verdict})
+			textBytes += len(q.Title) + len(q.Body) + len(q.Answer)
 		}
 	}
 	if e := d.LastCheckpoint; e != nil && e.Kind == "checkpoint" && e.RunId != nil {
 		input.LastCheckpoint = &note{e.Kind, e.Summary, e.Detail}
+		textBytes += len(e.Summary) + len(e.Detail)
+	}
+	textBytes += len(input.Title)
+	if textBytes > maxContextBytes {
+		return nil, errContextTooLarge
 	}
 	for _, e := range d.Activity {
 		if input.LastCheckpoint != nil && e.Id == d.LastCheckpoint.Id {
@@ -346,22 +371,57 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 		if trial && (e.Kind != "checkpoint" || e.RunId == nil) {
 			continue
 		}
-		if len(input.Activity) >= 20 {
-			break
-		}
 		switch e.Kind {
 		case "checkpoint", "artifact", "comment", "progress", "fail", "run_interrupted":
-			input.Activity = append(input.Activity, note{e.Kind, e.Summary, e.Detail})
+		default:
+			continue
+		}
+		size := len(e.Kind) + len(e.Summary) + len(e.Detail)
+		if len(input.Activity) == maxContextNotes || size > maxContextBytes-textBytes {
+			break
+		}
+		if input.Activity == nil {
+			input.Activity = make([]note, 0, min(maxContextNotes, len(d.Activity)))
+		}
+		input.Activity = append(input.Activity, note{e.Kind, e.Summary, e.Detail})
+		textBytes += size
+	}
+	// Activity is newest first. Try all eligible notes once, then find the
+	// longest prefix that fits after JSON escaping. All other fields are required.
+	notes := input.Activity
+	low, high := 0, len(notes)
+	var output bytes.Buffer
+	// Allow for JSON keys and the 25% spare capacity jsontext keeps when
+	// writing to bytes.Buffer. Only the encoded length determines the budget.
+	estimate := len(instructions) + textBytes + 1024
+	output.Grow(estimate + estimate/4)
+	output.WriteString(instructions)
+	for {
+		output.Truncate(len(instructions))
+		if err := jsonv2.MarshalWrite(&output, &input, json.DefaultOptionsV1()); err != nil {
+			return nil, err
+		}
+		n := len(input.Activity)
+		if output.Len()-len(instructions) <= maxContextBytes {
+			if n == high {
+				// Do not retain the discarded history for the lifetime of a turn.
+				if n < len(notes) {
+					return bytes.Clone(output.Bytes()), nil
+				}
+				return output.Bytes(), nil
+			}
+			low = n
+		} else {
+			if n == 0 {
+				return nil, errContextTooLarge
+			}
+			high = n - 1
+		}
+		input.Activity = notes[:(low+high+1)/2]
+		if len(input.Activity) == 0 {
+			input.Activity = nil
 		}
 	}
-	body, err := json.Marshal(input)
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > 512<<10 {
-		return nil, errors.New("task context exceeds 512 KiB")
-	}
-	return append([]byte(instructions), body...), nil
 }
 
 func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWorkRunRequest, error) {
