@@ -23,6 +23,23 @@ Cloudlet 把原始要求、每次执行、人的答复和实际交付物放在�
 
 一次完成、结果容易当场检查的任务，直接使用本机工具更省事。跨人交接、等待决策或后续复查频繁时，持久记录才值得维护。
 
+## 软件工程课程设计
+
+[Taskboard 构建报告](docs/demo.md#多个执行端交付构建报告)展示如何让多个执行端接手同一组任务。参见[评审与需求变更](docs/course/reviews.md)和[需求、代码与测试索引](docs/course/traceability.md)。
+
+| 课程交付物 | 入口 |
+| --- | --- |
+| 调研材料 | [需求调研与选题](docs/course/lesson-01-requirements-research.md) |
+| 用户故事 | [24 条用户故事与验收条件](docs/course/lesson-02-user-stories.md)、[故事 Issue](https://github.com/wendaining/cloudlet/issues?q=is%3Aissue%20label%3Astory%20milestone%3A%E9%9C%80%E6%B1%82%E8%B0%83%E7%A0%94%E9%98%B6%E6%AE%B5) |
+| 需求规约 | [SRS v1.0 Release](https://github.com/wendaining/cloudlet/releases/tag/srs-v1.0)、[规约正文](docs/course/lesson-03-srs.md) |
+| 分析模型 | [模型源文件](models/README.md)、[追溯矩阵](docs/course/lesson-04-traceability.md) |
+| 设计与 ADR | [概要设计](docs/course/lesson-06-design.md)、[详细设计](docs/course/lesson-07-design.md)、[架构决策](docs/adr/README.md) |
+| 部署图 | [部署图](docs/course/lesson-07-design.md#部署图)、[部署说明](docs/development.md) |
+| 测试与 CI | [测试计划](docs/course/lesson-07-design.md#测试计划)、[测试报告](docs/course/test-report.md)、[CI 记录](https://github.com/wendaining/cloudlet/actions/workflows/ci.yml) |
+| AI 使用报告 | [工具、审核与修改记录](docs/course/ai-usage.md) |
+
+[![CI 状态](https://github.com/wendaining/cloudlet/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/wendaining/cloudlet/actions/workflows/ci.yml) [课程里程碑](docs/course/lesson-07-design.md#迭代计划) · [GitHub 里程碑](https://github.com/wendaining/cloudlet/milestones) · [首个可运行版本 v0.1.0](https://github.com/wendaining/cloudlet/releases/tag/v0.1.0) · [全部 Tag](https://github.com/wendaining/cloudlet/tags)
+
 ## 本地运行
 
 准备 Git、Make、Go 1.27.5、Node.js 24 及以上版本、Docker Compose 和 ShellCheck。Windows 使用 WSL2。
