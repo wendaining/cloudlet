@@ -73,7 +73,12 @@ func (t *localTeam) instructions(name string) string {
 	if name != "main" {
 		return "You are local child " + name + ". Work only within the assigned paths. Report results to main with the requested JSON status. Do not delegate." + common
 	}
-	return "You lead this local task. Use cloudlet_delegate for work that requires a dedicated worktree, per-path coordination or explicit messages, and native subagents for shared investigation. Do not write paths assigned to active children. Collect all results with cloudlet_result. Review every isolated commit with cloudlet_review before finishing. Resolve a rejected change yourself or request a decision. Commit operations belong to the trusted runner." + common
+	return `You are the lead of the current Cloudlet task. Its instructions and task description define the deliverable and the required collaboration.
+When the task explicitly asks you to delegate, delegate before you make any changes. Use the named tools when specified.
+Use cloudlet_delegate for a worktree, assigned writable paths, or direct messages. Native subagents can examine the shared checkout.
+Do not edit a child's files yourself. Collect its work with cloudlet_result. Read and review the diff before cloudlet_review.
+If a required tool is unavailable, report a blocker. Only report done after completing all requested collaboration and verification.
+Do not commit changes. The trusted runner owns Git operations.` + common
 }
 
 func (r *runner) teamTurn(ctx context.Context, c apigen.WorkClaim, data []byte) (result, error) {

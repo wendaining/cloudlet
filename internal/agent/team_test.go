@@ -12,6 +12,21 @@ import (
 	"github.com/wendaining/cloudlet/internal/apigen"
 )
 
+func TestLocalTeamInstructions(t *testing.T) {
+	d := apigen.WorkTaskDetail{}
+	single, err := prompt(d, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := buildPrompt(d, "", false, collaborationInstructions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(single), "cloudlet_*") || !strings.Contains(string(team), "local cloudlet_*") || strings.Contains(string(team), "or invoke Cloudlet.") {
+		t.Fatal("协作权限与执行方式不一致")
+	}
+}
+
 func TestWriteScopes(t *testing.T) {
 	for _, path := range []string{"../source", ".", "/tmp", "x/.git", "src/*.go", "a\\b", "a/.env"} {
 		if validWritePath(path) {
