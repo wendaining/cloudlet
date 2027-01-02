@@ -63,7 +63,11 @@ export function Actions({ detail }: { detail: Detail }) {
   const mine = !task.owner_id || task.owner_id === session.user.id;
   const queue =
     !detail.evaluation_source_id &&
-    (!detail.plan || detail.plan.created_by === session.user.id) &&
+    (!detail.plan ||
+      (detail.plan.assignee_id
+        ? !!detail.plan.accepted_at &&
+          detail.plan.assignee_id === session.user.id
+        : detail.plan.created_by === session.user.id)) &&
     !detail.requests.some((q) => q.review_run_id && q.status === 'open') &&
     mine &&
     !run &&
@@ -71,21 +75,50 @@ export function Actions({ detail }: { detail: Detail }) {
       (task.status === 'waiting' && !task.waiting_reason) ||
       (task.status === 'parked' && task.parked_until) ||
       task.status === 'human_review');
+  if (
+    detail.plan?.assignee_id &&
+    !detail.plan.accepted_at &&
+    !['closed', 'done'].includes(task.status)
+  ) {
+    return mine ? (
+      <>
+        <Button
+          type="primary"
+          loading={mutation.isPending}
+          onClick={() =>
+            mutation.mutate(() =>
+              api.transition(task.id, {
+                action: 'accept_card',
+                expected_version: task.version,
+              }),
+            )
+          }
+        >
+          认领任务
+        </Button>
+        <Hint error={mutation.error} />
+      </>
+    ) : (
+      <span>等待负责人认领</span>
+    );
+  }
   const primary: Action | undefined = run
     ? run.requested_by === session.user.id || isOwner
       ? 'cancel'
       : undefined
-    : queue
-      ? 'queue'
-      : actions.includes('complete')
-        ? 'complete'
-        : actions.includes('reopen')
-          ? 'reopen'
-          : actions.includes('resume')
-            ? 'resume'
-            : actions.includes('start')
-              ? 'start'
-              : undefined;
+    : detail.plan?.assignee_id && !mine
+      ? undefined
+      : queue
+        ? 'queue'
+        : actions.includes('complete')
+          ? 'complete'
+          : actions.includes('reopen')
+            ? 'reopen'
+            : actions.includes('resume')
+              ? 'resume'
+              : actions.includes('start')
+                ? 'start'
+                : undefined;
   const items: { key: Action; label: string; icon?: React.ReactNode }[] = [];
   if (!run && !detail.evaluation_source_id)
     items.push({ key: 'edit', label: '编辑任务', icon: <Pencil size={14} /> });
@@ -100,7 +133,8 @@ export function Actions({ detail }: { detail: Detail }) {
       icon: <MessageSquareText size={14} />,
     });
   for (const action of actions) {
-    if (action !== primary) items.push({ key: action, label: titles[action] });
+    if (action !== primary && (!detail.plan?.assignee_id || mine))
+      items.push({ key: action, label: titles[action] });
   }
   function choose(action: Action) {
     mutation.reset();
@@ -215,7 +249,7 @@ export function Actions({ detail }: { detail: Detail }) {
                 <p className={s.note}>
                   由你在本机启动的同名执行端领取。执行端失联时，新会话可以从最近的进度继续。
                 </p>
-                {detail.plan ? (
+                {detail.plan && !detail.plan.assignee_id ? (
                   <Form.Item
                     label="执行端名称"
                     name="agent"

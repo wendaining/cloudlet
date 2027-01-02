@@ -39,7 +39,10 @@ func requireWorkWriter(c *gin.Context, member database.ProjectMember) bool {
 }
 
 func decodeWorkBody(c *gin.Context, target any) bool {
-	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, workRequestLimit))
+	return decodeWorkLimit(c, target, workRequestLimit)
+}
+func decodeWorkLimit(c *gin.Context, target any, limit int64) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		c.JSON(http.StatusBadRequest, apigen.Error{Message: "任务板请求格式无效"})
@@ -714,7 +717,7 @@ func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.Wor
 	}
 	var plan *apigen.WorkTaskPlan
 	if p := detail.Plan; p != nil {
-		plan = &apigen.WorkTaskPlan{Id: p.ID, Title: p.Title, Instructions: p.Instructions, Key: p.TaskKey, Agents: p.Agents, CreatedBy: p.CreatedBy, Review: p.Review}
+		plan = &apigen.WorkTaskPlan{AssigneeId: p.AssigneeID, AcceptedAt: p.AcceptedAt, Id: p.ID, Title: p.Title, Instructions: p.Instructions, Key: p.TaskKey, Agents: p.Agents, CreatedBy: p.CreatedBy, Review: p.Review}
 	}
 	return apigen.WorkTaskDetail{
 		Plan:               plan,

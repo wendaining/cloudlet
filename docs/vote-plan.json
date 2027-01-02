@@ -1,0 +1,23 @@
+{
+  "title": "校园夜跑投票页",
+  "agents": ["mac", "homelab"],
+  "max_parallel": 2,
+  "paused": true,
+  "instructions": "只修改 public/index.html。保留校园夜跑活动内容、可见按钮文字「投票支持」、按钮 id=vote 和可显示纯数字的计票元素 id=count。页面使用内嵌 CSS，不添加脚本和外部资源，平台提供投票交互。兼顾 1280×720 桌面和手机布局。不要提交 Git 修改。完成后返回 done，概述改动。",
+  "tasks": [
+    {
+      "key": "poster",
+      "title": "设计夜跑海报式投票页",
+      "agent": "mac",
+      "review": true,
+      "description": "设计一张具有排版特色的校园夜跑海报。采用深蓝色夜景与暖黄路灯，使用内联 SVG 绘制河岸、月亮和跑道。主标题、当前票数、投票按钮清晰可见。请调用一名本机子 Agent 检查页面可读性，核对后完成。"
+    },
+    {
+      "key": "agenda",
+      "title": "设计活动邀请式投票页",
+      "agent": "homelab",
+      "review": true,
+      "description": "请用 cloudlet_delegate 在独立 worktree 中委派给名为 layout 的子 Agent，文件范围仅 public/index.html。让它设计明亮的活动邀请页，用湖绿和白色，包含路线插图、集合时间、人数和明显的投票按钮。完成后用 cloudlet_send 给 main 汇报。主 Agent 调用 cloudlet_result 取得差异，审查后用 cloudlet_review 合并，最后检查结果。"
+    }
+  ]
+}

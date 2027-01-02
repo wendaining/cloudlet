@@ -40,6 +40,7 @@ export function agentLabel(agent: string) {
   return agent;
 }
 export const actionText: Record<Schema['WorkTaskAction'], string> = {
+  accept_card: '认领任务',
   start: '手动开始',
   progress: '记录进展',
   wait: '等待外部条件',

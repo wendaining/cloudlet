@@ -16,6 +16,7 @@ const template = z.strictObject({
         title: z.string(),
         description: z.string().max(50000).default(''),
         agent: z.string().optional(),
+        assignee_id: z.uuid().optional(),
         priority: z.enum(['low', 'normal', 'high']).default('normal'),
         review: z.boolean().default(false),
         depends_on: z.array(z.string()).max(199).default([]),

@@ -28,6 +28,9 @@ go:
   - '!**/*.md'
 
 tooling:
+  - 'runtimes/agent/**'
+  - 'examples/vote/**'
+  - 'docs/vote-plan.json'
   - '.node-version'
   - '.air.toml'
   - 'compose*.yaml'
@@ -254,6 +257,8 @@ unclassified:
   - '!migrations/**'
   - '!api/**'
   - '!web/**'
+  - '!runtimes/agent/**'
+  - '!examples/vote/**'
   - '!runtimes/browser/**'
   - '!runtimes/workers/**'
   - '!tests/development.test.mjs'

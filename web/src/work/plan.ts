@@ -8,9 +8,9 @@ export const planState: Record<Plan['state'], string> = {
 };
 
 export const lanes = {
-  queue: '等待与排队',
-  running: '执行中',
   attention: '需要处理',
+  running: '执行中',
+  queue: '等待与排队',
   done: '已完成',
 };
 
@@ -24,11 +24,21 @@ export function planColumns(
   byAgent: boolean,
 ) {
   const labels = byAgent
-    ? [['', '共享领取'], ...agents.map((name) => [name, name])]
+    ? [
+        ['', '共享领取'],
+        ...(nodes.some((n) => n.assignee_id && !executor(n))
+          ? [['待选择执行端', '待选择执行端']]
+          : []),
+        ...Array.from(
+          new Set([...agents, ...nodes.map(executor).filter(Boolean)]),
+        ).map((name) => [name, name]),
+      ]
     : Object.entries(lanes);
   const groups = new Map<string, PlanNode[]>();
   for (const node of nodes) {
-    const key = byAgent ? executor(node) : nodeState(node).lane;
+    const key = byAgent
+      ? executor(node) || (node.assignee_id ? '待选择执行端' : '')
+      : nodeState(node).lane;
     const group = groups.get(key) ?? [];
     group.push(node);
     groups.set(key, group);
@@ -38,7 +48,26 @@ export function planColumns(
     .map(([key, label]) => ({ key, label, items: groups.get(key) ?? [] }));
 }
 
-export function nodeState({ task, run, requests, blockers }: PlanNode) {
+export function nodeState({
+  task,
+  run,
+  requests,
+  blockers,
+  assignee_id,
+  accepted_at,
+}: PlanNode) {
+  if (assignee_id && !accepted_at && !['done', 'closed'].includes(task.status))
+    return {
+      lane: 'attention',
+      label: '待认领',
+      note: '由指定成员选择手动处理或交给自己的 Agent',
+    };
+  if (assignee_id && accepted_at && !run && task.status === 'ready')
+    return {
+      lane: 'attention',
+      label: '已认领',
+      note: '请在卡片详情中选择执行方式',
+    };
   if (task.status === 'done')
     return { lane: 'done', label: '已完成', note: task.outcome };
   if (task.status === 'closed')
@@ -92,6 +121,7 @@ export type DraftTask = {
   priority: Task['priority'];
   source?: Task;
   agent?: string;
+  assignee_id?: string;
   review: boolean;
   dependencies: number[];
 };
@@ -122,6 +152,8 @@ export function planInputs(tasks: DraftTask[]): Schema['WorkPlanTaskInput'][] {
   if (new Set(keys.values()).size !== tasks.length)
     throw new Error('每个任务标识只能使用一次');
   return tasks.map((task) => {
+    if (task.assignee_id && task.agent)
+      throw new Error('分派给成员的卡片由本人选择执行端');
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(task.key))
       throw new Error('请检查「' + task.title + '」的任务标识');
     if (!task.title.trim() || Array.from(task.title.trim()).length > 200)
@@ -129,6 +161,7 @@ export function planInputs(tasks: DraftTask[]): Schema['WorkPlanTaskInput'][] {
     return {
       key: task.key,
       agent: task.agent,
+      assignee_id: task.assignee_id,
       review: task.review,
       depends_on: task.dependencies.map((id) => {
         const key = keys.get(id);

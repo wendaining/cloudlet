@@ -11,6 +11,10 @@
 | Browser Run 验收 | 孟希孟使用 Codex 协助编写集成测试，讨论浏览器会话关闭时的资源释放。 | [个人记录](lesson-05-reflections/孟希孟.md)指出查询接口也会触发清理。验收时先等待数据库状态变化，再检查实际容器和项目容量，最后调用接口。 | [PR #217](https://github.com/wendaining/cloudlet/pull/217) 和[到期回收测试](../../internal/database/browser_cleanup_integration_test.go)记录了 15 秒期限与无管理请求期间的观察步骤。 |
 | Taskboard | [PR #416](https://github.com/wendaining/cloudlet/pull/416) 记录 Agent 参与任务调度、工作台、执行端和自动验证。 | [工程审查](https://github.com/wendaining/cloudlet/pull/416#pullrequestreview-6546182245)记录了 xswt442-cmd 的批准。PR 内浏览器选择答复、提交验收均由自动化程序执行。 | [任务组的人工验收规则](../../internal/workboard/plan_review.go)要求负责人做出决定。输入变化后，原验收请求需要退回重新处理。 |
 
+## 双机任务与子 Agent
+
+[Issue #423](https://github.com/wendaining/cloudlet/issues/423) 的实现与文档使用 Codex 辅助。需求范围、团队认领方式、同一父任务内的通信、主 Agent 审查与合并规则由使用者确认。Mac 上的 Codex 与 Linux 上通过 Magpie 接入的 DeepSeek 分别生成演示页面。实际执行过程由执行端记录，验收使用真实 Git、Docker、Chromium 和计票服务。具体时间和结果见[双机协作验收](test-report.md#双机协作验收)。
+
 ## 如何复核一处模型变更
 
 从 [FR-04 和 FR-05](lesson-03-srs.md#功能需求)出发，假定版本 A 正在服务，B 已经就绪。评审人关心的是开发者尚未激活 B 时，访问者看到哪个版本。

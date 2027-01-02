@@ -499,6 +499,17 @@ TestCodexWorkPlan 使用单个常驻执行端启动两个并行的 Codex 进程�
 
 TestCodexWatchQueue 使用同一个常驻 CLI 处理三项工作。第一项只读核对说明，独立的 cmp 因缺少版本文件返回非零。第二项的版本文件通过 cmp，预览首页只写入短编号，缺少要求的完整编号。第三项生成完整报告并发布到 revision 站点。测试核对两次失败的记录与领取顺序，检查只有合格的报告上传，并通过指定域名 review.localhost 的 Gateway 验收。随后以单次模式分别领取检查项未完成和验收域名冲突的任务，核对退出状态、站点版本、验收记录和文件归属。TestClaimPreservesAcceptanceAndCheckpoint 使用 51 条真实工具记录验证接手信息，并核对执行期间保留的人工确认。
 
+## 成员认领与本机子 Agent
+
+在已登录的本机 Codex 上执行以下测试。第一项使用真实 PostgreSQL 和两个账号验证认领、队列并发与源码权限。第二项使用 Codex 子 Agent 在独立工作树修改实际页面，主 Agent 审查并合并，检查消息、验收记录和源目录。
+
+```sh
+go test -race -count=1 -tags=integration -run '^Test(MemberCards|WorkspacePermissionsAndVersions)$' ./internal/controlplane
+go test -race -v -timeout 10m -count=1 -tags=integration,codex -run '^TestCodexTeamDelivery$' ./internal/controlplane
+```
+
+在具备[隔离执行环境](agent-collaboration.md#linux-部署)的 Linux 主机上，同时提供 `CLOUDLET_TEST_AGENT_IMAGE` 和 `CLOUDLET_TEST_AGENT_NETWORK` 运行第二项。测试会使用实际的模型额度。
+
 ## 站点验收依据
 
 执行 `go test -race -count=1 -tags=integration -run '^TestWorkAcceptance$' ./internal/database`。使用两个真实静态站点、PostgreSQL、Gateway 和管理 API，验证切换其中一个版本只影响对应任务，HTTP 200 但内容不符时拒绝完成，正确版本通过后仍可以读取历史记录。

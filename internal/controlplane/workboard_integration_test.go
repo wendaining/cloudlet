@@ -54,7 +54,7 @@ func newBoardTest(t *testing.T) *boardTest {
 	if err := store.UpsertProjectMember(ctx, project.String(), vid.String(), "viewer"); err != nil {
 		t.Fatal(err)
 	}
-	handler, cleanup := controlplane.NewHandler(store, config.Config{Instance: "integration", PublicOrigin: "http://localhost"}, slog.Default())
+	handler, cleanup := controlplane.NewHandler(store, config.Config{Instance: "integration", PublicOrigin: "http://localhost", SiteStorageDirectory: t.TempDir()}, slog.Default())
 	t.Cleanup(cleanup)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)

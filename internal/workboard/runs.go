@@ -236,13 +236,14 @@ func (s *Store) ClaimNext(ctx context.Context, projectID, actorID uuid.UUID, inp
         LEFT JOIN (
             SELECT slot.plan_id,count(*) AS running
             FROM work_runs busy JOIN work_plan_tasks slot ON slot.task_id=busy.task_id
-            WHERE busy.project_id=? AND busy.requested_by=? AND busy.state='running'
+            WHERE busy.project_id=? AND busy.state='running'
             GROUP BY slot.plan_id
         ) occupied ON occupied.plan_id=p.id
         WHERE q.project_id=? AND q.requested_by=? AND q.state='queued'
           AND (?::uuid IS NULL OR n.plan_id=?)
           AND ((NOT ? AND n.task_id IS NULL AND q.agent=?) OR (
-              p.state='running' AND p.created_by=q.requested_by
+              p.state='running' AND ((n.assignee_id IS NULL AND p.created_by=q.requested_by)
+              OR (n.assignee_id=q.requested_by AND n.accepted_at IS NOT NULL))
               AND (n.agent=? OR (n.agent='' AND p.agents @> jsonb_build_array(?::text)))
               AND COALESCE(occupied.running,0) < p.max_parallel
           ))
@@ -255,7 +256,7 @@ func (s *Store) ClaimNext(ctx context.Context, projectID, actorID uuid.UUID, inp
       AND NOT EXISTS (SELECT 1 FROM work_requests q WHERE q.task_id=t.id AND q.blocking AND q.status='open')
     ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
              t.due_at NULLS LAST,r.created_at,r.id
-    LIMIT 1 FOR UPDATE OF t,r SKIP LOCKED`, projectID, actorID, projectID, actorID, planID, planID, input.PlansOnly, agent, agent, agent).Scan(&run).Error
+    LIMIT 1 FOR UPDATE OF t,r SKIP LOCKED`, projectID, projectID, actorID, planID, planID, input.PlansOnly, agent, agent, agent).Scan(&run).Error
 		if err != nil {
 			return fmt.Errorf("领取项目 %s 任务: %w", projectID, err)
 		}

@@ -18,6 +18,14 @@ function draft(
 }
 
 describe('任务组清单', () => {
+  it('分派成员时由本人选择执行端', () => {
+    const task = {
+      ...draft(1, 'design'),
+      assignee_id: '4b9cf7b4-3b00-4fe3-bee5-7f101c0e639d',
+    };
+    expect(planInputs([task])[0].assignee_id).toBe(task.assignee_id);
+    expect(() => planInputs([{ ...task, agent: 'other' }])).toThrow('本人');
+  });
   it('重命名和排序后使用新标识，保留汇合关系与执行端', () => {
     const tasks = [
       { ...draft(4, 'release', [2, 3]), agent: 'release', review: true },

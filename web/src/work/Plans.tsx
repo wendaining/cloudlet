@@ -26,6 +26,12 @@ import { runTime, timeSpan } from './labels';
 import b from './board.module.css';
 import s from './plans.module.css';
 
+const Compare = lazy(() =>
+  import('./WorkspaceView').then((m) => ({ default: m.Compare })),
+);
+const Team = lazy(() =>
+  import('./WorkspaceView').then((m) => ({ default: m.TaskArchive })),
+);
 const PlanForm = lazy(() => import('./PlanForm'));
 const PlanGraph = lazy(() => import('./PlanGraph'));
 
@@ -239,6 +245,7 @@ function PlanView({
   const [query, setQuery] = useState('');
   const [agent, setAgent] = useState<string>();
   const [request, setRequest] = useState<string>();
+  const [compare, setCompare] = useState(false);
   const [retry, setRetry] = useState<PlanNode>();
   const contacts = useExecutors(workspace);
   const pending = nodes
@@ -247,7 +254,10 @@ function PlanView({
   const mine = canWrite && plan.created_by === session.user.id;
   const hasEdges = nodes.some((n) => n.blockers.length);
   const graph = hasEdges && params.get('layout') === 'graph';
-  const byAgent = plan.agents.length > 1 && params.get('layout') === 'agents';
+  const agents = Array.from(
+    new Set([...plan.agents, ...nodes.map(executor).filter(Boolean)]),
+  );
+  const byAgent = agents.length > 1 && params.get('layout') === 'agents';
   const search = query.toLowerCase().trim();
   const filtered = nodes.filter((node) => {
     const { task, key } = node;
@@ -320,8 +330,22 @@ function PlanView({
         </div>
         {mine && <Hint error={contacts.error} />}
       </div>
+      {compare && (
+        <Suspense fallback={<Loading />}>
+          <Compare nodes={nodes} close={() => setCompare(false)} />
+        </Suspense>
+      )}
       <div className={s.tools}>
+        {nodes.length > 1 && (
+          <Button
+            icon={<Columns3 size={15} />}
+            onClick={() => setCompare(true)}
+          >
+            比较方案
+          </Button>
+        )}
         <Input
+          className={s.search}
           placeholder="搜索标题、编号或执行端"
           aria-label="搜索组内任务"
           prefix={<Search size={15} />}
@@ -329,17 +353,17 @@ function PlanView({
           onChange={(e) => setQuery(e.target.value)}
           allowClear
         />
-        {plan.agents.length > 1 && (
+        {agents.length > 1 && (
           <Select
             aria-label="筛选执行端"
             value={agent}
             placeholder="全部执行端"
-            options={plan.agents.map((value) => ({ value, label: value }))}
+            options={agents.map((value) => ({ value, label: value }))}
             onChange={setAgent}
             allowClear
           />
         )}
-        {(hasEdges || plan.agents.length > 1) && (
+        {(hasEdges || agents.length > 1) && (
           <Segmented
             aria-label="任务组视图"
             value={graph ? 'graph' : byAgent ? 'agents' : 'progress'}
@@ -350,7 +374,7 @@ function PlanView({
                 value: 'progress',
                 icon: <Columns3 size={14} />,
               },
-              ...(plan.agents.length > 1
+              ...(agents.length > 1
                 ? [
                     {
                       label: '按执行端',
@@ -451,12 +475,18 @@ function TaskCard({
   retry: (n: PlanNode) => void;
 }) {
   const { task, run, blockers, requests } = node;
-  const { session } = useWorkspace();
+  const { session, members, api, canWrite } = useWorkspace();
+  const accept = useChange();
+  const [expanded, setExpanded] = useState(false);
+  const owner = members.find((m) => m.user_id === task.owner_id);
+  const commit =
+    task.git_commit ?? (run?.state === 'waiting' ? run.git_commit : undefined);
   const { lane, label, note } = nodeState(node);
   const request = requests.find((r) => r.recipient_id === session.user.id);
   const agent = executor(node);
   const needsRetry =
     mine &&
+    !node.assignee_id &&
     task.status === 'ready' &&
     run &&
     ['failed', 'interrupted', 'cancelled', 'waiting'].includes(run.state);
@@ -509,20 +539,61 @@ function TaskCard({
       <div className={s.row}>
         <span>
           <Bot size={14} />
-          {agent || '共享领取'}
+          {agent || (node.assignee_id ? '待选择执行端' : '共享领取')}
         </span>
         {node.review && task.status !== 'done' && <span>人工验收</span>}
-        {task.git_commit && (
-          <span title={task.git_commit}>
+        {owner && <span>{owner.email}</span>}
+        {commit && (
+          <span title={commit}>
             <GitCommitHorizontal size={14} />
-            {task.git_commit.slice(0, 8)}
+            {commit.slice(0, 8)}
           </span>
         )}
       </div>
+      {node.assignee_id === session.user.id &&
+        canWrite &&
+        !node.accepted_at &&
+        !['closed', 'done'].includes(task.status) && (
+          <>
+            <Button
+              size="small"
+              type="primary"
+              loading={accept.isPending}
+              onClick={() =>
+                accept.mutate(() =>
+                  api.transition(task.id, {
+                    action: 'accept_card',
+                    expected_version: task.version,
+                  }),
+                )
+              }
+            >
+              认领任务
+            </Button>
+            <Hint error={accept.error} />
+          </>
+        )}
       {request && (
         <Button type="primary" size="small" onClick={() => review(request.id)}>
           {request.review_run_id ? '验收任务' : '答复请求'}
         </Button>
+      )}
+      {run?.started_at && (
+        <>
+          <Button
+            type="text"
+            size="small"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? '收起工作记录' : '子任务与版本'}
+          </Button>
+          {expanded && (
+            <Suspense fallback={<Loading />}>
+              <Team task={task} compact />
+            </Suspense>
+          )}
+        </>
       )}
       {needsRetry && (
         <Button

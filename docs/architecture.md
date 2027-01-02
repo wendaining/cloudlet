@@ -73,6 +73,7 @@ PostgreSQL 保存账号、成员、任务、执行权、活动、决策、目标
 
 | 资源 | 职责 |
 | --- | --- |
+| tasks/{taskID}/workspace | 执行端用本次执行凭据提交版本归档与子任务记录。授权读者按提交查看源码、差异、截图和验收结果，见[协作与验收](agent-collaboration.md) |
 | tasks、transitions、activity | 建立任务、变更状态、记录活动与跨任务分页追溯 |
 | plans、plans/{planID} | 批量登记任务和前置关系，控制组内并发、暂停、停止与继续，读取各项任务和最近一次执行 |
 | tasks/{taskID}/watch | 为当前成员保存关注起点和已读位置。个人更新从原始任务事件计算，[收件箱](workboard.md#关注任务和回顾决策)按当前成员权限汇总 |

@@ -65,6 +65,40 @@ export const changeWatch = (
 
 export function boardAPI(projectID: string) {
   return {
+    workspace: (taskID: string) =>
+      data(
+        client.GET('/api/v1/projects/{projectID}/tasks/{taskID}/workspace', {
+          params: { path: { projectID, taskID } },
+        }),
+      ),
+    files: (taskID: string, recordID: string) =>
+      data(
+        client.GET(
+          '/api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}',
+          { params: { path: { projectID, taskID, recordID } } },
+        ),
+      ),
+    capture: (taskID: string, recordID: string, vote: boolean) =>
+      data(
+        client.POST(
+          '/api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}',
+          { params: { path: { projectID, taskID, recordID } }, body: { vote } },
+        ),
+      ),
+    votes: (taskID: string, recordID: string) =>
+      data(
+        client.GET(
+          '/api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote',
+          { params: { path: { projectID, taskID, recordID } } },
+        ),
+      ),
+    vote: (taskID: string, recordID: string) =>
+      data(
+        client.POST(
+          '/api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote',
+          { params: { path: { projectID, taskID, recordID } } },
+        ),
+      ),
     plans: (before?: string) =>
       data(
         client.GET('/api/v1/projects/{projectID}/plans', {

@@ -14,7 +14,7 @@ func checkResponse(item *workboard.Check) *apigen.WorkCheck {
 		return nil
 	}
 	return &apigen.WorkCheck{
-		Id: item.ID, ProjectId: item.ProjectID, TaskId: item.TaskID, ActorId: item.ActorID, CheckedAt: item.CheckedAt,
+		RunId: item.RunID, Id: item.ID, ProjectId: item.ProjectID, TaskId: item.TaskID, ActorId: item.ActorID, CheckedAt: item.CheckedAt,
 		Host: item.Host, Instance: item.Instance, SchemaVersion: item.SchemaVersion, Verifier: item.Verifier,
 		SiteId: item.SiteID, SiteName: item.SiteName, VersionId: item.VersionID, Revision: item.Revision, ArtifactDigest: item.ArtifactDigest,
 		RequirementDigest: item.RequirementDigest, ExpectedText: item.ExpectedText, StatusCode: item.StatusCode, ResponseDigest: item.ResponseDigest, Passed: item.Passed, Changes: item.Changes,

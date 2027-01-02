@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,7 +21,9 @@ import (
 func newAgentCommand() *cobra.Command {
 	var cfg agent.Config
 	var endpoint, email, planID string
+	var access bool
 	root := &cobra.Command{Use: "agent", Short: "Run and inspect project work using a local Codex CLI", Args: cobra.NoArgs}
+	root.PersistentFlags().BoolVar(&access, "cloudflare-access", false, "read the current HTTPS application token with cf access token")
 	root.PersistentFlags().StringVar(&endpoint, "endpoint", "http://127.0.0.1:8080", "management API endpoint")
 	root.PersistentFlags().StringVar(&cfg.ProjectID, "project", "", "project ID")
 	root.PersistentFlags().StringVar(&email, "email", "", "prompt for a password instead of using CLOUDLET_COOKIE")
@@ -34,6 +38,18 @@ func newAgentCommand() *cobra.Command {
 		}
 		if err := api.CheckAgentEndpoint(); err != nil {
 			return nil, err
+		}
+		if access {
+			if !strings.HasPrefix(endpoint, "https://") {
+				return nil, errors.New("Cloudflare Access 需要 HTTPS 入口")
+			}
+			output, err := exec.CommandContext(cmd.Context(), "cf", "access", "token", endpoint).Output()
+			if err != nil {
+				return nil, fmt.Errorf("请先使用 cf access login 登录当前应用: %w", err)
+			}
+			if err := api.SetAccessToken(strings.TrimSpace(string(output))); err != nil {
+				return nil, err
+			}
 		}
 		if email != "" {
 			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Cloudlet password for %s at %s: ", email, endpoint); err != nil {
@@ -98,6 +114,12 @@ func newAgentCommand() *cobra.Command {
 			cfg.Verify = args
 			return agent.Watch(ctx, api, cfg, cmd.OutOrStdout())
 		}}
+	watch.Flags().StringVar(&cfg.RunscImage, "runsc-image", "", "immutable local image ID for the workspace and verifier")
+	watch.Flags().StringVar(&cfg.ModelNetwork, "model-network", "", "private workspace network with only the model gateway")
+	watch.Flags().BoolVar(&cfg.Magpie, "magpie", false, "use the local Magpie-configured Codex provider")
+	watch.Flags().BoolVar(&cfg.Team, "team", false, "enable local collaboration and record subagent activity")
+	watch.Flags().StringVar(&cfg.ArchiveDir, "archive-dir", "", "explicit tracked source directory to archive by commit")
+	watch.Flags().StringSliceVar(&cfg.Readers, "workspace-reader", nil, "project member UUID allowed to read archived files and collaboration details")
 	watch.Flags().StringVar(&cfg.Directory, "workspace", "", "absolute path to a trusted Git checkout")
 	watch.Flags().StringVar(&planID, "plan", "", "only claim tasks from this plan ID")
 	watch.Flags().BoolVar(&cfg.AllPlans, "all-plans", false, "watch current and future plans for this account, project and executor")

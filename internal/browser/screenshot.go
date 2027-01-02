@@ -55,16 +55,21 @@ func openBrowserArtifactStore(directory string, maxBytes int64) (*artifacts.Stor
 	return artifacts.New(directory, maxBytes)
 }
 
-func (s *Service) CaptureScreenshot(ctx context.Context, projectID, sessionID uuid.UUID, fullPage bool) (database.BrowserScreenshot, error) {
+// WorkspacePNG leaves private delivery evidence out of the project screenshot list.
+func (s *Service) WorkspacePNG(ctx context.Context, projectID, sessionID uuid.UUID, fullPage bool) ([]byte, error) {
 	session, err := s.Session(ctx, projectID, sessionID)
 	if err != nil {
-		return database.BrowserScreenshot{}, err
+		return nil, err
 	}
 	endpoint, err := s.runtimeEndpoint(ctx, session)
 	if err != nil {
-		return database.BrowserScreenshot{}, err
+		return nil, err
 	}
-	image, err := s.capture(ctx, endpoint, sessionID, fullPage)
+	return s.capture(ctx, endpoint, sessionID, fullPage)
+}
+
+func (s *Service) CaptureScreenshot(ctx context.Context, projectID, sessionID uuid.UUID, fullPage bool) (database.BrowserScreenshot, error) {
+	image, err := s.WorkspacePNG(ctx, projectID, sessionID, fullPage)
 	if err != nil {
 		return database.BrowserScreenshot{}, err
 	}

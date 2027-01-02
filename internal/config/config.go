@@ -27,6 +27,8 @@ type Route struct {
 }
 
 type Config struct {
+	PreviewSocket          string            `json:"preview_socket,omitempty"`
+	PreviewOrigin          string            `json:"preview_origin,omitempty"`
 	Environment            string            `json:"environment,omitempty"`
 	Instance               string            `json:"instance,omitempty"`
 	PublicOrigin           string            `json:"public_origin,omitempty"`
@@ -232,6 +234,12 @@ func (cfg Config) Validate() error {
 		}
 		if cfg.Workers.HostBudget != cfg.Containers.HostBudget || cfg.Workers.ProjectQuota != cfg.Containers.ProjectQuota {
 			return errors.New("Worker and Container runtimes must use the same host budget and project quota")
+		}
+	}
+	if cfg.PreviewSocket != "" || cfg.PreviewOrigin != "" {
+		origin, err := url.Parse(cfg.PreviewOrigin)
+		if err != nil || !filepath.IsAbs(cfg.PreviewSocket) || origin.Scheme != "http" || origin.Port() == "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" || !net.ParseIP(origin.Hostname()).IsPrivate() || cfg.BrowserImage == "" || cfg.Workers == nil {
+			return errors.New("preview requires an absolute dedicated socket, private HTTP origin with port, Browser Run and Workers")
 		}
 	}
 	if cfg.BrowserImage != "" || cfg.BrowserSeccomp != "" {

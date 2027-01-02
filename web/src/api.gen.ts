@@ -1716,6 +1716,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 读取获授权的任务工作空间记录 */
+        get: operations["getTaskWorkspace"];
+        put?: never;
+        /** @description 凭有效执行权提交子任务记录或版本归档 */
+        post: operations["recordWorkspaceItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                recordID: string;
+            };
+            cookie?: never;
+        };
+        /** @description 读取指定提交的归档源码和差异 */
+        get: operations["getWorkspaceFiles"];
+        put?: never;
+        /** @description 使用 Browser Run 核验已提交的页面 */
+        post: operations["verifyWorkspacePage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/screenshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                recordID: string;
+            };
+            cookie?: never;
+        };
+        get: operations["getWorkspaceScreenshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                recordID: string;
+            };
+            cookie?: never;
+        };
+        get: operations["getWorkspaceVotes"];
+        put?: never;
+        post: operations["castWorkspaceVote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/executors": {
         parameters: {
             query?: never;
@@ -2959,11 +3042,64 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        WorkspaceVote: {
+            value: number;
+        };
+        WorkspaceFiles: {
+            files: {
+                [key: string]: string;
+            };
+            diff: string;
+        };
+        WorkspaceEvent: {
+            kind: string;
+            thread: string;
+            parent: string;
+            target: string;
+            summary: string;
+            detail: string;
+        };
+        WorkspaceSubmission: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            run_id: string;
+            lease_token: string;
+            readers: string[];
+            event: components["schemas"]["WorkspaceEvent"];
+            commit?: components["schemas"]["WorkGitCommit"];
+            parents?: components["schemas"]["WorkGitCommit"][];
+            expected_head?: components["schemas"]["WorkGitCommit"];
+            archive?: components["schemas"]["WorkspaceFiles"];
+        };
+        WorkspaceRecord: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            run_id: string;
+            agent: string;
+            /** Format: date-time */
+            created_at: string;
+            event: components["schemas"]["WorkspaceEvent"];
+            commit?: components["schemas"]["WorkGitCommit"];
+            parents?: components["schemas"]["WorkGitCommit"][];
+            screenshot?: string;
+            /** Format: date-time */
+            verified_at?: string;
+        };
+        TaskWorkspace: {
+            records: components["schemas"]["WorkspaceRecord"][];
+        };
+        WorkspacePageCheck: {
+            vote: boolean;
+        };
         WorkPlanAgents: string[];
         /** @enum {string} */
         WorkPlanState: "running" | "paused" | "stopped";
-        /** @description 新任务提供标题。已有任务提供 task_id 和 expected_version。省略 agent 时组内任一执行端可领取。 */
+        /** @description 指定 assignee_id 时先由本人认领，不预先指定执行端。未指定成员时沿用创建者的执行队列。 */
         WorkPlanTaskInput: {
+            /** Format: uuid */
+            assignee_id?: string;
             key: string;
             title?: string;
             description?: string;
@@ -2997,6 +3133,10 @@ export interface components {
             max_parallel?: number;
         };
         WorkTaskPlan: {
+            /** Format: uuid */
+            assignee_id?: string;
+            /** Format: date-time */
+            accepted_at?: string;
             review: boolean;
             /** Format: uuid */
             id: string;
@@ -3037,6 +3177,10 @@ export interface components {
             status: components["schemas"]["WorkTaskStatus"];
         };
         WorkPlanNode: {
+            /** Format: uuid */
+            assignee_id?: string;
+            /** Format: date-time */
+            accepted_at?: string;
             review: boolean;
             key: string;
             /** @description 指定的执行端。空字符串表示共享领取。 */
@@ -3060,7 +3204,7 @@ export interface components {
         /** @enum {string} */
         WorkTaskPriority: "high" | "normal" | "low";
         /** @enum {string} */
-        WorkTaskAction: "start" | "progress" | "wait" | "resume" | "submit_review" | "complete" | "park" | "unpark" | "close" | "reopen";
+        WorkTaskAction: "accept_card" | "start" | "progress" | "wait" | "resume" | "submit_review" | "complete" | "park" | "unpark" | "close" | "reopen";
         /** @enum {string} */
         WorkRequestKind: "decision" | "question" | "review" | "fyi";
         /** @enum {string} */
@@ -3675,6 +3819,8 @@ export interface components {
             task_id: string;
             /** Format: uuid */
             actor_id: string;
+            /** Format: uuid */
+            run_id?: string;
             /** Format: uuid */
             site_id: string;
             site_name: string;
@@ -7907,6 +8053,187 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getTaskWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 操作成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskWorkspace"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    recordWorkspaceItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceSubmission"];
+            };
+        };
+        responses: {
+            /** @description 操作成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceRecord"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkspaceFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                recordID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 操作成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceFiles"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    verifyWorkspacePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                recordID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspacePageCheck"];
+            };
+        };
+        responses: {
+            /** @description 操作成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceRecord"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkspaceScreenshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                recordID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 访问已授权的版本截图 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkspaceVotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                recordID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前版本所属任务组的票数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceVote"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    castWorkspaceVote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                taskID: string;
+                recordID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前版本所属任务组的票数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceVote"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

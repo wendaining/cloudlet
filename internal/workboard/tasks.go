@@ -437,6 +437,11 @@ func (s *Store) UpdateTask(ctx context.Context, projectID, taskID, actorID uuid.
 				return err
 			}
 		}
+		if input.OwnerID != nil || input.ClearOwner {
+			if err := reassignCard(tx, task, actorID, input.OwnerID); err != nil {
+				return err
+			}
+		}
 		if input.ReviewerID != nil {
 			if err := ensureProjectMember(tx, projectID, *input.ReviewerID); err != nil {
 				return err
@@ -490,6 +495,9 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 		if err := ensureManual(tx, task); err != nil {
 			return err
 		}
+		if err := checkCardTransition(tx, task, actorID, input, now); err != nil {
+			return err
+		}
 		from := before.Status
 		if task.Status == TaskStatusHumanReview && !input.approvedReview {
 			return transitionError("请先回答或撤回阻塞请求")
@@ -507,6 +515,8 @@ func (s *Store) TransitionTask(ctx context.Context, projectID, taskID, actorID u
 		summary := ""
 		detail := strings.TrimSpace(input.Note)
 		switch input.Action {
+		case "accept_card":
+			summary = "已认领任务"
 		case "start":
 			if task.Status != TaskStatusReady {
 				return allowedTransitionError(task.Status, input.Action)
@@ -1403,6 +1413,9 @@ func AvailableActions(detail TaskDetail, role string) []string {
 	}
 	if detail.EvaluationSourceID != nil {
 		return []string{}
+	}
+	if detail.Plan != nil && detail.Plan.AssigneeID != nil && detail.Plan.AcceptedAt == nil {
+		return []string{"accept_card"}
 	}
 	var actions []string
 	switch detail.Task.Status {

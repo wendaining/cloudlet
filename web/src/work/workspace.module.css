@@ -1,0 +1,226 @@
+.archive {
+  min-width: 0;
+  margin: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.archive summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 12px 0;
+  color: var(--blue-dark);
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.line > span,
+.version small,
+.trace time {
+  color: var(--subtle);
+  font-size: 12px;
+}
+.trace {
+  padding: 12px 0;
+}
+.children {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+.children button {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  border: none;
+  color: var(--text);
+  background: var(--wash);
+  padding: 6px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  text-align: left;
+}
+.children button[aria-pressed='true'] {
+  background: var(--blue-light);
+}
+.children button span {
+  color: var(--blue-dark);
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 48%;
+  flex-shrink: 0;
+}
+.trace ol {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  max-height: 330px;
+  overflow: auto;
+}
+.trace li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 6px 0;
+}
+.trace li > div {
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+  overflow-wrap: anywhere;
+}
+.trace li[data-kind='merge'] > div,
+.trace li[data-kind='completed'] > div {
+  border-color: var(--green);
+}
+.trace li[data-kind='message'] > div {
+  border-color: var(--blue);
+}
+.trace time {
+  font-variant-numeric: tabular-nums;
+}
+.trace pre,
+.trace p,
+.verified {
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 3px 0;
+}
+.trace pre {
+  color: var(--subtle);
+  max-height: 168px;
+  overflow: auto;
+}
+.trace :global(.ant-select) {
+  min-width: 128px;
+  max-width: 100%;
+}
+.version {
+  padding: 8px 0 12px 14px;
+  border-left: 2px solid var(--blue-light);
+  position: relative;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.version::before {
+  content: '';
+  position: absolute;
+  top: 15px;
+  left: -5px;
+  background: var(--blue);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.sha {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--blue-dark);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.verified {
+  color: var(--green);
+}
+.compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.root {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--blue-dark);
+  font-weight: 600;
+  margin: 10px 0 24px;
+}
+.compare[data-linked='true'] {
+  position: relative;
+}
+.compare[data-linked='true']::before {
+  content: '';
+  position: absolute;
+  top: -14px;
+  left: 25%;
+  width: 50%;
+  height: 12px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+.compare[data-linked='true']::after {
+  content: '';
+  position: absolute;
+  top: -24px;
+  left: 50%;
+  height: 11px;
+  border-left: 1px solid var(--line);
+}
+.choice {
+  min-width: 0;
+}
+.choice > .version {
+  border: 0;
+  padding: 12px 0;
+}
+.choice > .version::before {
+  display: none;
+}
+.choice > :global(.ant-select) {
+  margin-bottom: 6px;
+  width: 100%;
+}
+.shot,
+.empty {
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--wash);
+}
+.empty {
+  display: grid;
+  place-items: center;
+  color: var(--subtle);
+}
+.frame {
+  background: white;
+  width: 100%;
+  height: min(65vh, 720px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.code {
+  max-height: 54vh;
+  overflow: auto;
+  white-space: pre;
+  tab-size: 2;
+  background: var(--wash);
+  padding: 14px;
+  color: var(--text);
+}
+@media (max-width: 760px) {
+  .compare[data-linked='true']::before,
+  .compare[data-linked='true']::after {
+    display: none;
+  }
+  .compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .frame {
+    height: 60vh;
+  }
+}

@@ -16,6 +16,7 @@ import (
 )
 
 type Runtime struct {
+	ArchiveDir string
 	Containers *containerpublish.Service
 	Browser    *browser.Service
 	Sites      *staticdeploy.Service

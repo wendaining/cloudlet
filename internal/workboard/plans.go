@@ -41,13 +41,15 @@ type Plan struct {
 func (Plan) TableName() string { return "work_plans" }
 
 type PlanTask struct {
-	ProjectID uuid.UUID
-	PlanID    uuid.UUID
-	TaskID    uuid.UUID `gorm:"primaryKey"`
-	TaskKey   string
-	Position  int
-	Agent     string
-	Review    bool
+	AssigneeID *uuid.UUID
+	AcceptedAt *time.Time
+	ProjectID  uuid.UUID
+	PlanID     uuid.UUID
+	TaskID     uuid.UUID `gorm:"primaryKey"`
+	TaskKey    string
+	Position   int
+	Agent      string
+	Review     bool
 }
 
 func (PlanTask) TableName() string { return "work_plan_tasks" }
@@ -59,13 +61,20 @@ func assignPlanTask(tx *gorm.DB, task Task, actor uuid.UUID, agent string) error
 	if err != nil || plan == nil {
 		return err
 	}
-	if plan.CreatedBy != actor {
+	if plan.AssigneeID != nil {
+		if *plan.AssigneeID != actor {
+			return forbidden("只有指定成员可以选择执行端")
+		}
+		if plan.AcceptedAt == nil {
+			return conflict("请先认领任务")
+		}
+	} else if plan.CreatedBy != actor {
 		return forbidden("只有任务组分派人可以重新分派任务")
 	}
 	if plan.Review && task.Status == TaskStatusHumanReview {
 		return conflict("请先处理任务组中的待答复请求")
 	}
-	if !slices.Contains(plan.Agents, agent) {
+	if plan.AssigneeID == nil && !slices.Contains(plan.Agents, agent) {
 		return invalid("执行端 %q 不在任务组中", agent)
 	}
 	if err := tx.Model(&PlanTask{}).Where("task_id=?", task.ID).Update("agent", agent).Error; err != nil {
@@ -120,10 +129,22 @@ func (s *Store) CreatePlan(ctx context.Context, project, actor uuid.UUID, in Cre
 	return plan, nil
 }
 
+func planOwner(item PlanTaskInput, actor uuid.UUID) *uuid.UUID {
+	if item.AssigneeID != nil {
+		return item.AssigneeID
+	}
+	return &actor
+}
+
 func (s *Store) addPlanTasks(ctx context.Context, plan Plan, inputs []PlanTaskInput) error {
 	project, actor := plan.ProjectID, plan.CreatedBy
 	tasks := make(map[string]Task, len(inputs))
 	for _, item := range inputs {
+		if item.AssigneeID != nil {
+			if err := lockExecutorMember(s.db, project, *item.AssigneeID); err != nil {
+				return fmt.Errorf("核对任务 %s 负责人: %w", item.Key, err)
+			}
+		}
 		if item.TaskID == nil {
 			continue
 		}
@@ -148,7 +169,7 @@ func (s *Store) addPlanTasks(ctx context.Context, plan Plan, inputs []PlanTaskIn
 			continue
 		}
 		task, err := s.CreateTask(ctx, project, actor, CreateTaskInput{
-			Title: item.Title, Description: item.Description, Priority: item.Priority, OwnerID: &actor,
+			Title: item.Title, Description: item.Description, Priority: item.Priority, OwnerID: planOwner(item, actor),
 		})
 		if err != nil {
 			return fmt.Errorf("创建任务 %s: %w", item.Key, err)
@@ -162,18 +183,20 @@ func (s *Store) addPlanTasks(ctx context.Context, plan Plan, inputs []PlanTaskIn
 	for i, item := range inputs {
 		task := tasks[item.Key]
 		if item.TaskID != nil {
-			if err := s.db.Model(&task).Updates(map[string]any{"owner_id": actor, "version": gorm.Expr("version+1")}).Error; err != nil {
+			if err := s.db.Model(&task).Updates(map[string]any{"owner_id": *planOwner(item, actor), "version": gorm.Expr("version+1")}).Error; err != nil {
 				return fmt.Errorf("分配任务 #%d 负责人: %w", task.Number, err)
 			}
 		}
-		agent := item.Agent
-		if agent == "" {
-			agent = plan.Agents[i%len(plan.Agents)]
+		if item.AssigneeID == nil {
+			agent := item.Agent
+			if agent == "" {
+				agent = plan.Agents[i%len(plan.Agents)]
+			}
+			if _, err := enqueue(s.db, task, actor, agent, 1, "等待执行端领取"); err != nil {
+				return fmt.Errorf("分派任务 %s: %w", item.Key, err)
+			}
 		}
-		if _, err := enqueue(s.db, task, actor, agent, 1, "等待执行端领取"); err != nil {
-			return fmt.Errorf("分派任务 %s: %w", item.Key, err)
-		}
-		links = append(links, PlanTask{
+		links = append(links, PlanTask{AssigneeID: item.AssigneeID,
 			ProjectID: project, PlanID: plan.ID, TaskID: task.ID, TaskKey: item.Key, Position: i + 1, Agent: item.Agent, Review: item.Review,
 		})
 	}
@@ -313,7 +336,7 @@ func (s *Store) stopPlan(ctx context.Context, plan Plan) error {
 		return fmt.Errorf("查询任务组 %s 的执行: %w", plan.ID, err)
 	}
 	for _, run := range active {
-		if _, err := s.Cancel(ctx, plan.ProjectID, run.ID, plan.CreatedBy, false, "停止任务组"); err != nil {
+		if _, err := s.Cancel(ctx, plan.ProjectID, run.ID, plan.CreatedBy, true, "停止任务组"); err != nil {
 			return err
 		}
 		task, err := s.loadTask(s.db, plan.ProjectID, run.TaskID, true)

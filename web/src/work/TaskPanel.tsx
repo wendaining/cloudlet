@@ -36,6 +36,9 @@ import { Evidence, EvidenceBar } from './Evidence';
 import { TaskKnowledge } from './TaskKnowledge';
 import s from './panel.module.css';
 
+const TaskArchive = lazy(() =>
+  import('./WorkspaceView').then((m) => ({ default: m.TaskArchive })),
+);
 const Resources = lazy(() => import('./Resources'));
 const Evaluations = lazy(() => import('./Evaluations'));
 
@@ -337,6 +340,11 @@ function Panel({
             />
           ))}
         </div>
+      )}
+      {detail.plan && (
+        <Suspense fallback={<Loading />}>
+          <TaskArchive key={task.id} task={task} />
+        </Suspense>
       )}
       <Trace
         history={timeline.runs}

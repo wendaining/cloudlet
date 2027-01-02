@@ -4085,6 +4085,164 @@ paths:
           $ref: "#/components/responses/Error"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{projectID}/tasks/{taskID}/workspace:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: taskID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getTaskWorkspace
+      description: 读取获授权的任务工作空间记录
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: 操作成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskWorkspace'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: recordWorkspaceItem
+      description: 凭有效执行权提交子任务记录或版本归档
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkspaceSubmission'
+      responses:
+        '200':
+          description: 操作成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceRecord'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: taskID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: recordID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getWorkspaceFiles
+      description: 读取指定提交的归档源码和差异
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: 操作成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceFiles'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: verifyWorkspacePage
+      description: 使用 Browser Run 核验已提交的页面
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkspacePageCheck'
+      responses:
+        '200':
+          description: 操作成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceRecord'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/screenshot:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: taskID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: recordID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getWorkspaceScreenshot
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: 访问已授权的版本截图
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote:
+    parameters:
+      - name: projectID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: taskID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: recordID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getWorkspaceVotes
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 当前版本所属任务组的票数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceVote'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: castWorkspaceVote
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 当前版本所属任务组的票数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceVote'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/projects/{projectID}/executors:
     parameters:
       - name: projectID
@@ -6600,6 +6758,86 @@ components:
         created_at:
           type: string
           format: date-time
+    WorkspaceVote:
+      type: object
+      required: [value]
+      properties:
+        value: { type: integer, minimum: 0 }
+    WorkspaceFiles:
+      type: object
+      additionalProperties: false
+      required: [files, diff]
+      properties:
+        files:
+          type: object
+          additionalProperties: { type: string }
+        diff: { type: string }
+    WorkspaceEvent:
+      type: object
+      additionalProperties: false
+      required: [kind, thread, parent, target, summary, detail]
+      properties:
+        kind: { type: string }
+        thread: { type: string }
+        parent: { type: string }
+        target: { type: string }
+        summary: { type: string }
+        detail: { type: string }
+    WorkspaceSubmission:
+      type: object
+      additionalProperties: false
+      required: [id, run_id, lease_token, readers, event]
+      properties:
+        id: { type: string, format: uuid }
+        run_id: { type: string, format: uuid }
+        lease_token: { type: string, writeOnly: true }
+        readers:
+          type: array
+          items: { type: string, format: uuid }
+        event:
+          $ref: '#/components/schemas/WorkspaceEvent'
+        commit:
+          $ref: '#/components/schemas/WorkGitCommit'
+        parents:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkGitCommit'
+        expected_head:
+          $ref: '#/components/schemas/WorkGitCommit'
+        archive:
+          $ref: '#/components/schemas/WorkspaceFiles'
+    WorkspaceRecord:
+      type: object
+      required: [id, run_id, agent, event, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        run_id: { type: string, format: uuid }
+        agent: { type: string }
+        created_at: { type: string, format: date-time }
+        event:
+          $ref: '#/components/schemas/WorkspaceEvent'
+        commit:
+          $ref: '#/components/schemas/WorkGitCommit'
+        parents:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkGitCommit'
+        screenshot: { type: string }
+        verified_at: { type: string, format: date-time }
+    TaskWorkspace:
+      type: object
+      required: [records]
+      properties:
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkspaceRecord'
+    WorkspacePageCheck:
+      type: object
+      additionalProperties: false
+      required: [vote]
+      properties:
+        vote: { type: boolean }
     WorkPlanAgents:
       type: array
       minItems: 1
@@ -6616,8 +6854,9 @@ components:
       type: object
       additionalProperties: false
       required: [key]
-      description: 新任务提供标题。已有任务提供 task_id 和 expected_version。省略 agent 时组内任一执行端可领取。
+      description: 指定 assignee_id 时先由本人认领，不预先指定执行端。未指定成员时沿用创建者的执行队列。
       properties:
+        assignee_id: { type: string, format: uuid }
         key:
           type: string
           pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$'
@@ -6671,6 +6910,8 @@ components:
       type: object
       required: [id, title, key, instructions, agents, created_by, review]
       properties:
+        assignee_id: { type: string, format: uuid }
+        accepted_at: { type: string, format: date-time }
         review: { type: boolean }
         id: { type: string, format: uuid }
         title: { type: string }
@@ -6726,6 +6967,8 @@ components:
       type: object
       required: [key, agent, task, blockers, requests, review]
       properties:
+        assignee_id: { type: string, format: uuid }
+        accepted_at: { type: string, format: date-time }
         review: { type: boolean }
         key: { type: string }
         agent:
@@ -6781,6 +7024,7 @@ components:
     WorkTaskAction:
       type: string
       enum:
+        - accept_card
         - start
         - progress
         - wait
@@ -8244,6 +8488,7 @@ components:
         actor_id:
           type: string
           format: uuid
+        run_id: { type: string, format: uuid }
         site_id:
           type: string
           format: uuid

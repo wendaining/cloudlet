@@ -15,6 +15,14 @@ bin/cloudlet agent watch --project "$PROJECT" --name codex \
 
 默认以 read-only 执行 Codex。确需修改文件时，由操作人在本机添加 `--sandbox workspace-write`。验收程序由本地账号执行，可能运行项目代码。只在自己信任的工作目录中使用，提前核实验收程序及其输入。单独的项目工作目录能避免其他任务改变验收对象。
 
+## 本机子 Agent
+
+使用 `--team` 通过 Codex App Server 的标准输入输出启动本机协作。此选项需要 `--plan`、`--worktrees` 和明确的 `--archive-dir`。在信任的工作空间内，主 Agent 可以分配共享目录或独立工作树，由执行端核对父任务和审查的提交。提交内容、用户授权、容器和验收方法见[协作与验收](agent-collaboration.md)。
+
+执行端通过 Cloudflare Access 访问公网实例时，先执行 `cf access login "$ENDPOINT"`，再给 `cloudlet agent watch` 添加 `--cloudflare-access`。客户端通过 `cf access token` 读取应用凭据，只附加到指定的 HTTPS 来源。Cloudlet 账号仍需单独登录。会话到期后，重新登录并启动原执行端。
+
+使用本机 Magpie 的执行端增加 `--magpie`。执行端检查本机 Codex 的模型配置和 Magpie 健康状态。模型凭据留在执行机器上。启用 `--runsc-image` 时，容器只能通过专用网络请求配置的模型。
+
 ## 并行执行任务组
 
 要在网页上连续分派多组任务，可以先启动常驻执行端，再用同一账号在工作台选择执行端名称。下面的命令为当前项目中已有和以后新建的任务组提供两个进程，只领取分派给本账号和此执行端的组内任务。各组有独立的基础提交和并发上限。

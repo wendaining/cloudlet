@@ -438,6 +438,7 @@ func (e WorkRunState) Valid() bool {
 
 // Defines values for WorkTaskAction.
 const (
+	AcceptCard   WorkTaskAction = "accept_card"
 	Close        WorkTaskAction = "close"
 	Complete     WorkTaskAction = "complete"
 	Park         WorkTaskAction = "park"
@@ -453,6 +454,8 @@ const (
 // Valid indicates whether the value is a known member of the WorkTaskAction enum.
 func (e WorkTaskAction) Valid() bool {
 	switch e {
+	case AcceptCard:
+		return true
 	case Close:
 		return true
 	case Complete:
@@ -1597,6 +1600,11 @@ type StaticSiteVersionPage struct {
 	Versions   []StaticSiteVersion `json:"versions"`
 }
 
+// TaskWorkspace defines model for TaskWorkspace.
+type TaskWorkspace struct {
+	Records []WorkspaceRecord `json:"records"`
+}
+
 // TransitionWorkTaskRequest defines model for TransitionWorkTaskRequest.
 type TransitionWorkTaskRequest struct {
 	Action          WorkTaskAction      `json:"action"`
@@ -1732,26 +1740,27 @@ type WorkActivityFeed struct {
 
 // WorkCheck defines model for WorkCheck.
 type WorkCheck struct {
-	ActorId           openapi_types.UUID `json:"actor_id"`
-	ArtifactDigest    string             `json:"artifact_digest"`
-	Changes           []string           `json:"changes"`
-	CheckedAt         time.Time          `json:"checked_at"`
-	ExpectedText      string             `json:"expected_text"`
-	Host              string             `json:"host"`
-	Id                openapi_types.UUID `json:"id"`
-	Instance          string             `json:"instance"`
-	Passed            bool               `json:"passed"`
-	ProjectId         openapi_types.UUID `json:"project_id"`
-	RequirementDigest string             `json:"requirement_digest"`
-	ResponseDigest    string             `json:"response_digest"`
-	Revision          time.Time          `json:"revision"`
-	SchemaVersion     int64              `json:"schema_version"`
-	SiteId            openapi_types.UUID `json:"site_id"`
-	SiteName          string             `json:"site_name"`
-	StatusCode        int                `json:"status_code"`
-	TaskId            openapi_types.UUID `json:"task_id"`
-	Verifier          string             `json:"verifier"`
-	VersionId         openapi_types.UUID `json:"version_id"`
+	ActorId           openapi_types.UUID  `json:"actor_id"`
+	ArtifactDigest    string              `json:"artifact_digest"`
+	Changes           []string            `json:"changes"`
+	CheckedAt         time.Time           `json:"checked_at"`
+	ExpectedText      string              `json:"expected_text"`
+	Host              string              `json:"host"`
+	Id                openapi_types.UUID  `json:"id"`
+	Instance          string              `json:"instance"`
+	Passed            bool                `json:"passed"`
+	ProjectId         openapi_types.UUID  `json:"project_id"`
+	RequirementDigest string              `json:"requirement_digest"`
+	ResponseDigest    string              `json:"response_digest"`
+	Revision          time.Time           `json:"revision"`
+	RunId             *openapi_types.UUID `json:"run_id,omitempty"`
+	SchemaVersion     int64               `json:"schema_version"`
+	SiteId            openapi_types.UUID  `json:"site_id"`
+	SiteName          string              `json:"site_name"`
+	StatusCode        int                 `json:"status_code"`
+	TaskId            openapi_types.UUID  `json:"task_id"`
+	Verifier          string              `json:"verifier"`
+	VersionId         openapi_types.UUID  `json:"version_id"`
 }
 
 // WorkChecklistItem defines model for WorkChecklistItem.
@@ -1997,14 +2006,17 @@ type WorkPlanDetail struct {
 
 // WorkPlanNode defines model for WorkPlanNode.
 type WorkPlanNode struct {
+	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
+
 	// Agent 指定的执行端。空字符串表示共享领取。
-	Agent    string            `json:"agent"`
-	Blockers []WorkPlanBlocker `json:"blockers"`
-	Key      string            `json:"key"`
-	Requests []WorkRequest     `json:"requests"`
-	Review   bool              `json:"review"`
-	Run      *WorkRun          `json:"run,omitempty"`
-	Task     WorkTask          `json:"task"`
+	Agent      string              `json:"agent"`
+	AssigneeId *openapi_types.UUID `json:"assignee_id,omitempty"`
+	Blockers   []WorkPlanBlocker   `json:"blockers"`
+	Key        string              `json:"key"`
+	Requests   []WorkRequest       `json:"requests"`
+	Review     bool                `json:"review"`
+	Run        *WorkRun            `json:"run,omitempty"`
+	Task       WorkTask            `json:"task"`
 }
 
 // WorkPlanPage defines model for WorkPlanPage.
@@ -2016,9 +2028,10 @@ type WorkPlanPage struct {
 // WorkPlanState defines model for WorkPlanState.
 type WorkPlanState string
 
-// WorkPlanTaskInput 新任务提供标题。已有任务提供 task_id 和 expected_version。省略 agent 时组内任一执行端可领取。
+// WorkPlanTaskInput 指定 assignee_id 时先由本人认领，不预先指定执行端。未指定成员时沿用创建者的执行队列。
 type WorkPlanTaskInput struct {
-	Agent *string `json:"agent,omitempty"`
+	Agent      *string             `json:"agent,omitempty"`
+	AssigneeId *openapi_types.UUID `json:"assignee_id,omitempty"`
 
 	// DependsOn 直接前置任务在本组的 key。每组最多 2000 条依赖。
 	DependsOn       *[]string         `json:"depends_on,omitempty"`
@@ -2229,13 +2242,15 @@ type WorkTaskPage struct {
 
 // WorkTaskPlan defines model for WorkTaskPlan.
 type WorkTaskPlan struct {
-	Agents       WorkPlanAgents     `json:"agents"`
-	CreatedBy    openapi_types.UUID `json:"created_by"`
-	Id           openapi_types.UUID `json:"id"`
-	Instructions string             `json:"instructions"`
-	Key          string             `json:"key"`
-	Review       bool               `json:"review"`
-	Title        string             `json:"title"`
+	AcceptedAt   *time.Time          `json:"accepted_at,omitempty"`
+	Agents       WorkPlanAgents      `json:"agents"`
+	AssigneeId   *openapi_types.UUID `json:"assignee_id,omitempty"`
+	CreatedBy    openapi_types.UUID  `json:"created_by"`
+	Id           openapi_types.UUID  `json:"id"`
+	Instructions string              `json:"instructions"`
+	Key          string              `json:"key"`
+	Review       bool                `json:"review"`
+	Title        string              `json:"title"`
 }
 
 // WorkTaskPriority defines model for WorkTaskPriority.
@@ -2540,6 +2555,64 @@ type WorkerServiceBinding struct {
 
 	// TargetWorkerId 同一项目中目标 Worker 的稳定标识。
 	TargetWorkerId openapi_types.UUID `json:"target_worker_id"`
+}
+
+// WorkspaceEvent defines model for WorkspaceEvent.
+type WorkspaceEvent struct {
+	Detail  string `json:"detail"`
+	Kind    string `json:"kind"`
+	Parent  string `json:"parent"`
+	Summary string `json:"summary"`
+	Target  string `json:"target"`
+	Thread  string `json:"thread"`
+}
+
+// WorkspaceFiles defines model for WorkspaceFiles.
+type WorkspaceFiles struct {
+	Diff  string            `json:"diff"`
+	Files map[string]string `json:"files"`
+}
+
+// WorkspacePageCheck defines model for WorkspacePageCheck.
+type WorkspacePageCheck struct {
+	Vote bool `json:"vote"`
+}
+
+// WorkspaceRecord defines model for WorkspaceRecord.
+type WorkspaceRecord struct {
+	Agent string `json:"agent"`
+
+	// Commit 本地验收通过的 Git 提交编号。
+	Commit     *WorkGitCommit     `json:"commit,omitempty"`
+	CreatedAt  time.Time          `json:"created_at"`
+	Event      WorkspaceEvent     `json:"event"`
+	Id         openapi_types.UUID `json:"id"`
+	Parents    *[]WorkGitCommit   `json:"parents,omitempty"`
+	RunId      openapi_types.UUID `json:"run_id"`
+	Screenshot *string            `json:"screenshot,omitempty"`
+	VerifiedAt *time.Time         `json:"verified_at,omitempty"`
+}
+
+// WorkspaceSubmission defines model for WorkspaceSubmission.
+type WorkspaceSubmission struct {
+	Archive *WorkspaceFiles `json:"archive,omitempty"`
+
+	// Commit 本地验收通过的 Git 提交编号。
+	Commit *WorkGitCommit `json:"commit,omitempty"`
+	Event  WorkspaceEvent `json:"event"`
+
+	// ExpectedHead 本地验收通过的 Git 提交编号。
+	ExpectedHead *WorkGitCommit       `json:"expected_head,omitempty"`
+	Id           openapi_types.UUID   `json:"id"`
+	LeaseToken   *string              `json:"lease_token,omitempty"`
+	Parents      *[]WorkGitCommit     `json:"parents,omitempty"`
+	Readers      []openapi_types.UUID `json:"readers"`
+	RunId        openapi_types.UUID   `json:"run_id"`
+}
+
+// WorkspaceVote defines model for WorkspaceVote.
+type WorkspaceVote struct {
+	Value int `json:"value"`
 }
 
 // BrowserProjectID defines model for BrowserProjectID.
@@ -2955,6 +3028,12 @@ type TransitionWorkTaskJSONRequestBody = TransitionWorkTaskRequest
 
 // ChangeWorkWatchJSONRequestBody defines body for ChangeWorkWatch for application/json ContentType.
 type ChangeWorkWatchJSONRequestBody = ChangeWorkWatchRequest
+
+// RecordWorkspaceItemJSONRequestBody defines body for RecordWorkspaceItem for application/json ContentType.
+type RecordWorkspaceItemJSONRequestBody = WorkspaceSubmission
+
+// VerifyWorkspacePageJSONRequestBody defines body for VerifyWorkspacePage for application/json ContentType.
+type VerifyWorkspacePageJSONRequestBody = WorkspacePageCheck
 
 // SetProjectWebhookJSONRequestBody defines body for SetProjectWebhook for application/json ContentType.
 type SetProjectWebhookJSONRequestBody SetProjectWebhookJSONBody
@@ -3921,6 +4000,49 @@ type ClientInterface interface {
 	//
 	// 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。.
 	ChangeWorkWatch(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body ChangeWorkWatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetTaskWorkspace performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace (the `GetTaskWorkspace` operationId) request.
+	//
+	// 读取获授权的任务工作空间记录.
+	GetTaskWorkspace(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RecordWorkspaceItemWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace (the `RecordWorkspaceItem` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 凭有效执行权提交子任务记录或版本归档.
+	RecordWorkspaceItemWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RecordWorkspaceItem performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace (the `RecordWorkspaceItem` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 凭有效执行权提交子任务记录或版本归档.
+	RecordWorkspaceItem(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body RecordWorkspaceItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetWorkspaceFiles performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID} (the `GetWorkspaceFiles` operationId) request.
+	//
+	// 读取指定提交的归档源码和差异.
+	GetWorkspaceFiles(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// VerifyWorkspacePageWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID} (the `VerifyWorkspacePage` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 使用 Browser Run 核验已提交的页面.
+	VerifyWorkspacePageWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// VerifyWorkspacePage performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID} (the `VerifyWorkspacePage` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// 使用 Browser Run 核验已提交的页面.
+	VerifyWorkspacePage(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, body VerifyWorkspacePageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetWorkspaceScreenshot performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/screenshot (the `GetWorkspaceScreenshot` operationId) request.
+	GetWorkspaceScreenshot(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetWorkspaceVotes performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote (the `GetWorkspaceVotes` operationId) request.
+	GetWorkspaceVotes(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CastWorkspaceVote performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote (the `CastWorkspaceVote` operationId) request.
+	CastWorkspaceVote(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteProjectWebhook performs a DELETE /api/v1/projects/{projectID}/webhook (the `DeleteProjectWebhook` operationId) request.
 	//
@@ -6655,6 +6777,139 @@ func (c *Client) ChangeWorkWatchWithBody(ctx context.Context, projectID openapi_
 // 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。.
 func (c *Client) ChangeWorkWatch(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body ChangeWorkWatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewChangeWorkWatchRequest(c.Server, projectID, taskID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetTaskWorkspace performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace (the `GetTaskWorkspace` operationId) request.
+//
+// 读取获授权的任务工作空间记录.
+func (c *Client) GetTaskWorkspace(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTaskWorkspaceRequest(c.Server, projectID, taskID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RecordWorkspaceItemWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace (the `RecordWorkspaceItem` operationId) request,
+// with any type of body and a specified content type.
+//
+// 凭有效执行权提交子任务记录或版本归档.
+func (c *Client) RecordWorkspaceItemWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRecordWorkspaceItemRequestWithBody(c.Server, projectID, taskID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RecordWorkspaceItem performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace (the `RecordWorkspaceItem` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 凭有效执行权提交子任务记录或版本归档.
+func (c *Client) RecordWorkspaceItem(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body RecordWorkspaceItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRecordWorkspaceItemRequest(c.Server, projectID, taskID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWorkspaceFiles performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID} (the `GetWorkspaceFiles` operationId) request.
+//
+// 读取指定提交的归档源码和差异.
+func (c *Client) GetWorkspaceFiles(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkspaceFilesRequest(c.Server, projectID, taskID, recordID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// VerifyWorkspacePageWithBody performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID} (the `VerifyWorkspacePage` operationId) request,
+// with any type of body and a specified content type.
+//
+// 使用 Browser Run 核验已提交的页面.
+func (c *Client) VerifyWorkspacePageWithBody(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewVerifyWorkspacePageRequestWithBody(c.Server, projectID, taskID, recordID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// VerifyWorkspacePage performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID} (the `VerifyWorkspacePage` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// 使用 Browser Run 核验已提交的页面.
+func (c *Client) VerifyWorkspacePage(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, body VerifyWorkspacePageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewVerifyWorkspacePageRequest(c.Server, projectID, taskID, recordID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWorkspaceScreenshot performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/screenshot (the `GetWorkspaceScreenshot` operationId) request.
+func (c *Client) GetWorkspaceScreenshot(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkspaceScreenshotRequest(c.Server, projectID, taskID, recordID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWorkspaceVotes performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote (the `GetWorkspaceVotes` operationId) request.
+func (c *Client) GetWorkspaceVotes(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkspaceVotesRequest(c.Server, projectID, taskID, recordID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CastWorkspaceVote performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote (the `CastWorkspaceVote` operationId) request.
+func (c *Client) CastWorkspaceVote(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCastWorkspaceVoteRequest(c.Server, projectID, taskID, recordID)
 	if err != nil {
 		return nil, err
 	}
@@ -13500,6 +13755,354 @@ func NewChangeWorkWatchRequestWithBody(server string, projectID openapi_types.UU
 	return req, nil
 }
 
+// NewGetTaskWorkspaceRequest constructs an http.Request for the GetTaskWorkspace method
+func NewGetTaskWorkspaceRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/workspace", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRecordWorkspaceItemRequest calls the generic RecordWorkspaceItem builder with application/json body
+func NewRecordWorkspaceItemRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, body RecordWorkspaceItemJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRecordWorkspaceItemRequestWithBody(server, projectID, taskID, "application/json", bodyReader)
+}
+
+// NewRecordWorkspaceItemRequestWithBody constructs an http.Request for the RecordWorkspaceItem method, with any body, and a specified content type
+func NewRecordWorkspaceItemRequestWithBody(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/workspace", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetWorkspaceFilesRequest constructs an http.Request for the GetWorkspaceFiles method
+func NewGetWorkspaceFilesRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "recordID", recordID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/workspace/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewVerifyWorkspacePageRequest calls the generic VerifyWorkspacePage builder with application/json body
+func NewVerifyWorkspacePageRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, body VerifyWorkspacePageJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewVerifyWorkspacePageRequestWithBody(server, projectID, taskID, recordID, "application/json", bodyReader)
+}
+
+// NewVerifyWorkspacePageRequestWithBody constructs an http.Request for the VerifyWorkspacePage method, with any body, and a specified content type
+func NewVerifyWorkspacePageRequestWithBody(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "recordID", recordID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/workspace/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetWorkspaceScreenshotRequest constructs an http.Request for the GetWorkspaceScreenshot method
+func NewGetWorkspaceScreenshotRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "recordID", recordID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/workspace/%s/screenshot", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetWorkspaceVotesRequest constructs an http.Request for the GetWorkspaceVotes method
+func NewGetWorkspaceVotesRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "recordID", recordID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/workspace/%s/vote", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCastWorkspaceVoteRequest constructs an http.Request for the CastWorkspaceVote method
+func NewCastWorkspaceVoteRequest(server string, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectID", projectID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskID", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "recordID", recordID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/tasks/%s/workspace/%s/vote", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewDeleteProjectWebhookRequest constructs an http.Request for the DeleteProjectWebhook method
 func NewDeleteProjectWebhookRequest(server string, projectID string) (*http.Request, error) {
 	var err error
@@ -15250,6 +15853,63 @@ type ClientWithResponsesInterface interface {
 	//
 	// 关注任务、停止关注或将指定活动及更早的更新标记为已读。仅影响当前账号。.
 	ChangeWorkWatchWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body ChangeWorkWatchJSONRequestBody, reqEditors ...RequestEditorFn) (*ChangeWorkWatchResponse, error)
+
+	// GetTaskWorkspaceWithResponse performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace (the `GetTaskWorkspace` operationId) request.
+	//
+	// 读取获授权的任务工作空间记录.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetTaskWorkspaceWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetTaskWorkspaceResponse, error)
+
+	// RecordWorkspaceItemWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace (the `RecordWorkspaceItem` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 凭有效执行权提交子任务记录或版本归档.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RecordWorkspaceItemWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RecordWorkspaceItemResponse, error)
+
+	// RecordWorkspaceItemWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace (the `RecordWorkspaceItem` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 凭有效执行权提交子任务记录或版本归档.
+	RecordWorkspaceItemWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body RecordWorkspaceItemJSONRequestBody, reqEditors ...RequestEditorFn) (*RecordWorkspaceItemResponse, error)
+
+	// GetWorkspaceFilesWithResponse performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID} (the `GetWorkspaceFiles` operationId) request.
+	//
+	// 读取指定提交的归档源码和差异.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWorkspaceFilesWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkspaceFilesResponse, error)
+
+	// VerifyWorkspacePageWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID} (the `VerifyWorkspacePage` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// 使用 Browser Run 核验已提交的页面.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	VerifyWorkspacePageWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*VerifyWorkspacePageResponse, error)
+
+	// VerifyWorkspacePageWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID} (the `VerifyWorkspacePage` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// 使用 Browser Run 核验已提交的页面.
+	VerifyWorkspacePageWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, body VerifyWorkspacePageJSONRequestBody, reqEditors ...RequestEditorFn) (*VerifyWorkspacePageResponse, error)
+
+	// GetWorkspaceScreenshotWithResponse performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/screenshot (the `GetWorkspaceScreenshot` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWorkspaceScreenshotWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkspaceScreenshotResponse, error)
+
+	// GetWorkspaceVotesWithResponse performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote (the `GetWorkspaceVotes` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWorkspaceVotesWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkspaceVotesResponse, error)
+
+	// CastWorkspaceVoteWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote (the `CastWorkspaceVote` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CastWorkspaceVoteWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*CastWorkspaceVoteResponse, error)
 
 	// DeleteProjectWebhookWithResponse performs a DELETE /api/v1/projects/{projectID}/webhook (the `DeleteProjectWebhook` operationId) request.
 	//
@@ -24283,6 +24943,335 @@ func (r ChangeWorkWatchResponse) ContentType() string {
 	return ""
 }
 
+type GetTaskWorkspaceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TaskWorkspace
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTaskWorkspaceResponse) GetJSON200() *TaskWorkspace {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetTaskWorkspaceResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTaskWorkspaceResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTaskWorkspaceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTaskWorkspaceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTaskWorkspaceResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RecordWorkspaceItemResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkspaceRecord
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RecordWorkspaceItemResponse) GetJSON200() *WorkspaceRecord {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RecordWorkspaceItemResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RecordWorkspaceItemResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RecordWorkspaceItemResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RecordWorkspaceItemResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RecordWorkspaceItemResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWorkspaceFilesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkspaceFiles
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWorkspaceFilesResponse) GetJSON200() *WorkspaceFiles {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetWorkspaceFilesResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkspaceFilesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkspaceFilesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkspaceFilesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkspaceFilesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type VerifyWorkspacePageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkspaceRecord
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r VerifyWorkspacePageResponse) GetJSON200() *WorkspaceRecord {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r VerifyWorkspacePageResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r VerifyWorkspacePageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r VerifyWorkspacePageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r VerifyWorkspacePageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r VerifyWorkspacePageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWorkspaceScreenshotResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetWorkspaceScreenshotResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkspaceScreenshotResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkspaceScreenshotResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkspaceScreenshotResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkspaceScreenshotResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWorkspaceVotesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkspaceVote
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWorkspaceVotesResponse) GetJSON200() *WorkspaceVote {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetWorkspaceVotesResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkspaceVotesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkspaceVotesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkspaceVotesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkspaceVotesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CastWorkspaceVoteResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkspaceVote
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CastWorkspaceVoteResponse) GetJSON200() *WorkspaceVote {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CastWorkspaceVoteResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CastWorkspaceVoteResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CastWorkspaceVoteResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CastWorkspaceVoteResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CastWorkspaceVoteResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type DeleteProjectWebhookResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -27507,6 +28496,117 @@ func (c *ClientWithResponses) ChangeWorkWatchWithResponse(ctx context.Context, p
 		return nil, err
 	}
 	return ParseChangeWorkWatchResponse(rsp)
+}
+
+// GetTaskWorkspaceWithResponse performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace (the `GetTaskWorkspace` operationId) request.
+//
+// 读取获授权的任务工作空间记录.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetTaskWorkspaceWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetTaskWorkspaceResponse, error) {
+	rsp, err := c.GetTaskWorkspace(ctx, projectID, taskID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTaskWorkspaceResponse(rsp)
+}
+
+// RecordWorkspaceItemWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace (the `RecordWorkspaceItem` operationId) request,
+// with any type of body and a specified content type.
+//
+// 凭有效执行权提交子任务记录或版本归档.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RecordWorkspaceItemWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RecordWorkspaceItemResponse, error) {
+	rsp, err := c.RecordWorkspaceItemWithBody(ctx, projectID, taskID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRecordWorkspaceItemResponse(rsp)
+}
+
+// RecordWorkspaceItemWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace (the `RecordWorkspaceItem` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 凭有效执行权提交子任务记录或版本归档.
+func (c *ClientWithResponses) RecordWorkspaceItemWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, body RecordWorkspaceItemJSONRequestBody, reqEditors ...RequestEditorFn) (*RecordWorkspaceItemResponse, error) {
+	rsp, err := c.RecordWorkspaceItem(ctx, projectID, taskID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRecordWorkspaceItemResponse(rsp)
+}
+
+// GetWorkspaceFilesWithResponse performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID} (the `GetWorkspaceFiles` operationId) request.
+//
+// 读取指定提交的归档源码和差异.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWorkspaceFilesWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkspaceFilesResponse, error) {
+	rsp, err := c.GetWorkspaceFiles(ctx, projectID, taskID, recordID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkspaceFilesResponse(rsp)
+}
+
+// VerifyWorkspacePageWithBodyWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID} (the `VerifyWorkspacePage` operationId) request,
+// with any type of body and a specified content type.
+//
+// 使用 Browser Run 核验已提交的页面.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) VerifyWorkspacePageWithBodyWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*VerifyWorkspacePageResponse, error) {
+	rsp, err := c.VerifyWorkspacePageWithBody(ctx, projectID, taskID, recordID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseVerifyWorkspacePageResponse(rsp)
+}
+
+// VerifyWorkspacePageWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID} (the `VerifyWorkspacePage` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// 使用 Browser Run 核验已提交的页面.
+func (c *ClientWithResponses) VerifyWorkspacePageWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, body VerifyWorkspacePageJSONRequestBody, reqEditors ...RequestEditorFn) (*VerifyWorkspacePageResponse, error) {
+	rsp, err := c.VerifyWorkspacePage(ctx, projectID, taskID, recordID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseVerifyWorkspacePageResponse(rsp)
+}
+
+// GetWorkspaceScreenshotWithResponse performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/screenshot (the `GetWorkspaceScreenshot` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWorkspaceScreenshotWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkspaceScreenshotResponse, error) {
+	rsp, err := c.GetWorkspaceScreenshot(ctx, projectID, taskID, recordID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkspaceScreenshotResponse(rsp)
+}
+
+// GetWorkspaceVotesWithResponse performs a GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote (the `GetWorkspaceVotes` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWorkspaceVotesWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetWorkspaceVotesResponse, error) {
+	rsp, err := c.GetWorkspaceVotes(ctx, projectID, taskID, recordID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkspaceVotesResponse(rsp)
+}
+
+// CastWorkspaceVoteWithResponse performs a POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote (the `CastWorkspaceVote` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CastWorkspaceVoteWithResponse(ctx context.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID, reqEditors ...RequestEditorFn) (*CastWorkspaceVoteResponse, error) {
+	rsp, err := c.CastWorkspaceVote(ctx, projectID, taskID, recordID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCastWorkspaceVoteResponse(rsp)
 }
 
 // DeleteProjectWebhookWithResponse performs a DELETE /api/v1/projects/{projectID}/webhook (the `DeleteProjectWebhook` operationId) request.
@@ -34884,6 +35984,230 @@ func ParseChangeWorkWatchResponse(rsp *http.Response) (*ChangeWorkWatchResponse,
 	return response, nil
 }
 
+// ParseGetTaskWorkspaceResponse parses an HTTP response from a GetTaskWorkspaceWithResponse call
+func ParseGetTaskWorkspaceResponse(rsp *http.Response) (*GetTaskWorkspaceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTaskWorkspaceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TaskWorkspace
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRecordWorkspaceItemResponse parses an HTTP response from a RecordWorkspaceItemWithResponse call
+func ParseRecordWorkspaceItemResponse(rsp *http.Response) (*RecordWorkspaceItemResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RecordWorkspaceItemResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkspaceRecord
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWorkspaceFilesResponse parses an HTTP response from a GetWorkspaceFilesWithResponse call
+func ParseGetWorkspaceFilesResponse(rsp *http.Response) (*GetWorkspaceFilesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkspaceFilesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkspaceFiles
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseVerifyWorkspacePageResponse parses an HTTP response from a VerifyWorkspacePageWithResponse call
+func ParseVerifyWorkspacePageResponse(rsp *http.Response) (*VerifyWorkspacePageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &VerifyWorkspacePageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkspaceRecord
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWorkspaceScreenshotResponse parses an HTTP response from a GetWorkspaceScreenshotWithResponse call
+func ParseGetWorkspaceScreenshotResponse(rsp *http.Response) (*GetWorkspaceScreenshotResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkspaceScreenshotResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWorkspaceVotesResponse parses an HTTP response from a GetWorkspaceVotesWithResponse call
+func ParseGetWorkspaceVotesResponse(rsp *http.Response) (*GetWorkspaceVotesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkspaceVotesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkspaceVote
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCastWorkspaceVoteResponse parses an HTTP response from a CastWorkspaceVoteWithResponse call
+func ParseCastWorkspaceVoteResponse(rsp *http.Response) (*CastWorkspaceVoteResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CastWorkspaceVoteResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkspaceVote
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseDeleteProjectWebhookResponse parses an HTTP response from a DeleteProjectWebhookWithResponse call
 func ParseDeleteProjectWebhookResponse(rsp *http.Response) (*DeleteProjectWebhookResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -36143,6 +37467,27 @@ type ServerInterface interface {
 
 	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/watch)
 	ChangeWorkWatch(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
+
+	// (GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace)
+	GetTaskWorkspace(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
+
+	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace)
+	RecordWorkspaceItem(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID)
+
+	// (GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID})
+	GetWorkspaceFiles(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID)
+
+	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID})
+	VerifyWorkspacePage(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID)
+
+	// (GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/screenshot)
+	GetWorkspaceScreenshot(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID)
+
+	// (GET /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote)
+	GetWorkspaceVotes(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID)
+
+	// (POST /api/v1/projects/{projectID}/tasks/{taskID}/workspace/{recordID}/vote)
+	CastWorkspaceVote(c *gin.Context, projectID openapi_types.UUID, taskID openapi_types.UUID, recordID openapi_types.UUID)
 
 	// (DELETE /api/v1/projects/{projectID}/webhook)
 	DeleteProjectWebhook(c *gin.Context, projectID string)
@@ -40772,6 +42117,289 @@ func (siw *ServerInterfaceWrapper) ChangeWorkWatch(c *gin.Context) {
 	siw.Handler.ChangeWorkWatch(c, projectID, taskID)
 }
 
+// GetTaskWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskWorkspace(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetTaskWorkspace(c, projectID, taskID)
+}
+
+// RecordWorkspaceItem operation middleware
+func (siw *ServerInterfaceWrapper) RecordWorkspaceItem(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RecordWorkspaceItem(c, projectID, taskID)
+}
+
+// GetWorkspaceFiles operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkspaceFiles(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "recordID" -------------
+	var recordID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "recordID", c.Param("recordID"), &recordID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter recordID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetWorkspaceFiles(c, projectID, taskID, recordID)
+}
+
+// VerifyWorkspacePage operation middleware
+func (siw *ServerInterfaceWrapper) VerifyWorkspacePage(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "recordID" -------------
+	var recordID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "recordID", c.Param("recordID"), &recordID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter recordID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.VerifyWorkspacePage(c, projectID, taskID, recordID)
+}
+
+// GetWorkspaceScreenshot operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkspaceScreenshot(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "recordID" -------------
+	var recordID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "recordID", c.Param("recordID"), &recordID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter recordID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetWorkspaceScreenshot(c, projectID, taskID, recordID)
+}
+
+// GetWorkspaceVotes operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkspaceVotes(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "recordID" -------------
+	var recordID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "recordID", c.Param("recordID"), &recordID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter recordID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetWorkspaceVotes(c, projectID, taskID, recordID)
+}
+
+// CastWorkspaceVote operation middleware
+func (siw *ServerInterfaceWrapper) CastWorkspaceVote(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectID" -------------
+	var projectID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectID", c.Param("projectID"), &projectID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "taskID" -------------
+	var taskID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskID", c.Param("taskID"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "recordID" -------------
+	var recordID openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "recordID", c.Param("recordID"), &recordID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter recordID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CastWorkspaceVote(c, projectID, taskID, recordID)
+}
+
 // DeleteProjectWebhook operation middleware
 func (siw *ServerInterfaceWrapper) DeleteProjectWebhook(c *gin.Context) {
 
@@ -41376,6 +43004,13 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PATCH(options.BaseURL+"/api/v1/projects/:projectID/knowledge/:entryID", wrapper.UpdateWorkKnowledge)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/runs", wrapper.QueueWorkRun)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/runs", wrapper.ListWorkRuns)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/workspace", wrapper.GetTaskWorkspace)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/workspace", wrapper.RecordWorkspaceItem)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/workspace/:recordID", wrapper.GetWorkspaceFiles)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/workspace/:recordID", wrapper.VerifyWorkspacePage)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/workspace/:recordID/screenshot", wrapper.GetWorkspaceScreenshot)
+	router.GET(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/workspace/:recordID/vote", wrapper.GetWorkspaceVotes)
+	router.POST(options.BaseURL+"/api/v1/projects/:projectID/tasks/:taskID/workspace/:recordID/vote", wrapper.CastWorkspaceVote)
 	router.GET(options.BaseURL+"/api/v1/projects/:projectID/executors", wrapper.ListWorkExecutors)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/runs/claim", wrapper.ClaimWorkRun)
 	router.POST(options.BaseURL+"/api/v1/projects/:projectID/runs/:runID/heartbeat", wrapper.RenewWorkRun)

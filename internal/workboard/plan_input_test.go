@@ -31,6 +31,7 @@ func TestPlanInput(t *testing.T) {
 		{"too many slots", func(in *CreatePlanInput) { in.MaxParallel = 33 }},
 		{"duplicate agent", func(in *CreatePlanInput) { in.Agents = []string{"release", "release"} }},
 		{"reserved agent", func(in *CreatePlanInput) { in.Agents = []string{"evaluation-test"} }},
+		{"指定成员不能同时指定执行端", func(in *CreatePlanInput) { in.Tasks[0].AssigneeID = &id; in.Tasks[0].Agent = in.Agents[0] }},
 		{"unlisted agent", func(in *CreatePlanInput) { in.Tasks[0].Agent = "other" }},
 		{"duplicate key", func(in *CreatePlanInput) { in.Tasks[1].Key = "assets" }},
 		{"missing dependency", func(in *CreatePlanInput) { in.Tasks[1].DependsOn = []string{"missing"} }},
