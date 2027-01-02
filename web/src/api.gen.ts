@@ -2962,8 +2962,10 @@ export interface components {
         WorkPlanAgents: string[];
         /** @enum {string} */
         WorkPlanState: "running" | "paused" | "stopped";
-        /** @description 新任务提供标题。已有任务提供 task_id 和 expected_version。省略 agent 时组内任一执行端可领取。 */
+        /** @description 指定 assignee_id 时先由本人认领，不预先指定执行端。未指定成员时沿用创建者的执行队列。 */
         WorkPlanTaskInput: {
+            /** Format: uuid */
+            assignee_id?: string;
             key: string;
             title?: string;
             description?: string;
@@ -2997,6 +2999,10 @@ export interface components {
             max_parallel?: number;
         };
         WorkTaskPlan: {
+            /** Format: uuid */
+            assignee_id?: string;
+            /** Format: date-time */
+            accepted_at?: string;
             review: boolean;
             /** Format: uuid */
             id: string;
@@ -3037,6 +3043,10 @@ export interface components {
             status: components["schemas"]["WorkTaskStatus"];
         };
         WorkPlanNode: {
+            /** Format: uuid */
+            assignee_id?: string;
+            /** Format: date-time */
+            accepted_at?: string;
             review: boolean;
             key: string;
             /** @description 指定的执行端。空字符串表示共享领取。 */
@@ -3060,7 +3070,7 @@ export interface components {
         /** @enum {string} */
         WorkTaskPriority: "high" | "normal" | "low";
         /** @enum {string} */
-        WorkTaskAction: "start" | "progress" | "wait" | "resume" | "submit_review" | "complete" | "park" | "unpark" | "close" | "reopen";
+        WorkTaskAction: "accept_card" | "start" | "progress" | "wait" | "resume" | "submit_review" | "complete" | "park" | "unpark" | "close" | "reopen";
         /** @enum {string} */
         WorkRequestKind: "decision" | "question" | "review" | "fyi";
         /** @enum {string} */

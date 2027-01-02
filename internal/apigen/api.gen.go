@@ -438,6 +438,7 @@ func (e WorkRunState) Valid() bool {
 
 // Defines values for WorkTaskAction.
 const (
+	AcceptCard   WorkTaskAction = "accept_card"
 	Close        WorkTaskAction = "close"
 	Complete     WorkTaskAction = "complete"
 	Park         WorkTaskAction = "park"
@@ -453,6 +454,8 @@ const (
 // Valid indicates whether the value is a known member of the WorkTaskAction enum.
 func (e WorkTaskAction) Valid() bool {
 	switch e {
+	case AcceptCard:
+		return true
 	case Close:
 		return true
 	case Complete:
@@ -1997,14 +2000,17 @@ type WorkPlanDetail struct {
 
 // WorkPlanNode defines model for WorkPlanNode.
 type WorkPlanNode struct {
+	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
+
 	// Agent 指定的执行端。空字符串表示共享领取。
-	Agent    string            `json:"agent"`
-	Blockers []WorkPlanBlocker `json:"blockers"`
-	Key      string            `json:"key"`
-	Requests []WorkRequest     `json:"requests"`
-	Review   bool              `json:"review"`
-	Run      *WorkRun          `json:"run,omitempty"`
-	Task     WorkTask          `json:"task"`
+	Agent      string              `json:"agent"`
+	AssigneeId *openapi_types.UUID `json:"assignee_id,omitempty"`
+	Blockers   []WorkPlanBlocker   `json:"blockers"`
+	Key        string              `json:"key"`
+	Requests   []WorkRequest       `json:"requests"`
+	Review     bool                `json:"review"`
+	Run        *WorkRun            `json:"run,omitempty"`
+	Task       WorkTask            `json:"task"`
 }
 
 // WorkPlanPage defines model for WorkPlanPage.
@@ -2016,9 +2022,10 @@ type WorkPlanPage struct {
 // WorkPlanState defines model for WorkPlanState.
 type WorkPlanState string
 
-// WorkPlanTaskInput 新任务提供标题。已有任务提供 task_id 和 expected_version。省略 agent 时组内任一执行端可领取。
+// WorkPlanTaskInput 指定 assignee_id 时先由本人认领，不预先指定执行端。未指定成员时沿用创建者的执行队列。
 type WorkPlanTaskInput struct {
-	Agent *string `json:"agent,omitempty"`
+	Agent      *string             `json:"agent,omitempty"`
+	AssigneeId *openapi_types.UUID `json:"assignee_id,omitempty"`
 
 	// DependsOn 直接前置任务在本组的 key。每组最多 2000 条依赖。
 	DependsOn       *[]string         `json:"depends_on,omitempty"`
@@ -2229,13 +2236,15 @@ type WorkTaskPage struct {
 
 // WorkTaskPlan defines model for WorkTaskPlan.
 type WorkTaskPlan struct {
-	Agents       WorkPlanAgents     `json:"agents"`
-	CreatedBy    openapi_types.UUID `json:"created_by"`
-	Id           openapi_types.UUID `json:"id"`
-	Instructions string             `json:"instructions"`
-	Key          string             `json:"key"`
-	Review       bool               `json:"review"`
-	Title        string             `json:"title"`
+	AcceptedAt   *time.Time          `json:"accepted_at,omitempty"`
+	Agents       WorkPlanAgents      `json:"agents"`
+	AssigneeId   *openapi_types.UUID `json:"assignee_id,omitempty"`
+	CreatedBy    openapi_types.UUID  `json:"created_by"`
+	Id           openapi_types.UUID  `json:"id"`
+	Instructions string              `json:"instructions"`
+	Key          string              `json:"key"`
+	Review       bool                `json:"review"`
+	Title        string              `json:"title"`
 }
 
 // WorkTaskPriority defines model for WorkTaskPriority.

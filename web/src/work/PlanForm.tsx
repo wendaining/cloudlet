@@ -370,7 +370,12 @@ export default function PlanForm({
                 >
                   <b>{t.title || '填写标题'}</b>
                   <span>
-                    {t.key} · {t.agent || '共享领取'}
+                    {t.key} ·{' '}
+                    {t.assignee_id
+                      ? workspace.members.find(
+                          (m) => m.user_id === t.assignee_id,
+                        )?.email
+                      : t.agent || '共享领取'}
                   </span>
                   {t.dependencies.length > 0 && (
                     <span>
@@ -435,6 +440,7 @@ function TaskEditor({
   edit: (changes: Partial<DraftTask>) => void;
   remove: () => void;
 }) {
+  const { members } = useWorkspace();
   const blocked = unavailableBlockers(items, current.id);
   return (
     <section className={s.editor} aria-label="编辑分派">
@@ -494,15 +500,30 @@ function TaskEditor({
         <label>
           指定执行端
           <Select
+            disabled={!!current.assignee_id}
             aria-label="指定执行端"
             allowClear
-            placeholder="共享领取"
+            placeholder={current.assignee_id ? '成员认领后选择' : '共享领取'}
             value={current.agent}
             options={agents.map((value) => ({ label: value, value }))}
             onChange={(value) => edit({ agent: value })}
           />
         </label>
       </div>
+      <label>
+        分派给成员
+        <Select
+          aria-label="分派给成员"
+          allowClear
+          showSearch={{ optionFilterProp: 'label' }}
+          placeholder="由我分派执行"
+          value={current.assignee_id}
+          options={members
+            .filter((m) => m.role !== 'viewer')
+            .map((m) => ({ value: m.user_id, label: m.email }))}
+          onChange={(value) => edit({ assignee_id: value, agent: undefined })}
+        />
+      </label>
       <label>
         前置任务
         <Select

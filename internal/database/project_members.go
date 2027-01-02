@@ -46,10 +46,14 @@ func disableMemberSchedules(tx *gorm.DB, projectID, userID string) error {
 		WHERE project_id=? AND created_by=? AND state<>'stopped'`, projectID, userID).Error; err != nil {
 		return fmt.Errorf("停止项目 %s 的成员任务组: %w", projectID, err)
 	}
+	if err := tx.Exec("UPDATE work_plan_tasks SET accepted_at=NULL,agent='' WHERE project_id=? AND assignee_id=?", projectID, userID).Error; err != nil {
+		return fmt.Errorf("撤销成员 %s 的执行端选择: %w", userID, err)
+	}
 	const reason = "原负责人已失去项目写入权限，任务等待重新分派"
 	err := tx.Exec(`WITH cancelled AS (
 		UPDATE work_runs r SET state='cancelled',lease_until=NULL,finished_at=clock_timestamp(),summary=?
-		WHERE r.project_id=? AND r.requested_by=?
+		WHERE r.project_id=? AND (r.requested_by=? OR EXISTS (
+ SELECT 1 FROM work_plan_tasks n JOIN work_plans p ON p.id=n.plan_id WHERE n.task_id=r.task_id AND p.created_by=?))
 		  AND r.state IN ('queued','running')
 		  AND (EXISTS (SELECT 1 FROM work_goal_cycles c WHERE c.task_id=r.task_id)
 		       OR EXISTS (SELECT 1 FROM work_plan_tasks n WHERE n.task_id=r.task_id))
@@ -62,7 +66,7 @@ func disableMemberSchedules(tx *gorm.DB, projectID, userID string) error {
 	)
 	INSERT INTO work_task_events(project_id,task_id,run_id,kind,summary,detail,to_status,created_at)
 	SELECT c.project_id,c.task_id,c.id,'run_cancelled',?,'',r.status,c.finished_at
-	FROM cancelled c LEFT JOIN released r ON r.id=c.task_id`, reason, projectID, userID, userID, reason).Error
+	FROM cancelled c LEFT JOIN released r ON r.id=c.task_id`, reason, projectID, userID, userID, userID, reason).Error
 	if err != nil {
 		return fmt.Errorf("取消项目 %s 的成员调度任务: %w", projectID, err)
 	}

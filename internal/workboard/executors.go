@@ -34,13 +34,13 @@ func lockExecutorMember(tx *gorm.DB, project, actor uuid.UUID) error {
 	return nil
 }
 
-// Serialize admissions for one dispatcher across all server instances. The
+// Serialize admissions across dispatchers that share a project quota. The
 // next READ COMMITTED statement then sees the previous claim's slot in use.
 func lockDispatch(tx *gorm.DB, project, actor uuid.UUID) error {
 	if err := lockExecutorMember(tx, project, actor); err != nil {
 		return err
 	}
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?),hashtext(?))", project.String(), actor.String()).Error; err != nil {
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?),hashtext('work-plan-slots'))", project.String()).Error; err != nil {
 		return fmt.Errorf("锁定项目 %s 的任务分派: %w", project, err)
 	}
 	return nil

@@ -25,6 +25,7 @@ type CreatePlanInput struct {
 }
 
 type PlanTaskInput struct {
+	AssigneeID      *uuid.UUID `json:",omitempty"`
 	Key             string
 	TaskID          *uuid.UUID
 	ExpectedVersion int
@@ -71,6 +72,9 @@ func (in CreatePlanInput) validate() error {
 			return invalid("任务标识 %q 无效或重复", task.Key)
 		}
 		keys[task.Key] = true
+		if task.AssigneeID != nil && (*task.AssigneeID == uuid.Nil || task.Agent != "") {
+			return invalid("任务 %s 请指定有效成员，由本人选择执行端", task.Key)
+		}
 		if task.Agent != "" && !slices.Contains(in.Agents, task.Agent) {
 			return invalid("任务 %s 的执行端 %q 不在本组", task.Key, task.Agent)
 		}

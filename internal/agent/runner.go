@@ -71,7 +71,9 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(view.Plan.Agents, cfg.Agent) {
+		if !slices.Contains(view.Plan.Agents, cfg.Agent) && !slices.ContainsFunc(view.Nodes, func(n apigen.WorkPlanNode) bool {
+			return n.AssigneeId != nil && n.Agent == cfg.Agent && n.AcceptedAt != nil
+		}) {
 			return fmt.Errorf("executor %q is outside plan %s", cfg.Agent, cfg.PlanID)
 		}
 		if err := cfg.checkPreviewTask(view.Nodes); err != nil {

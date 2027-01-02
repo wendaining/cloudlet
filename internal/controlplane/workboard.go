@@ -714,7 +714,7 @@ func workTaskDetailResponse(detail workboard.TaskDetail, role string) apigen.Wor
 	}
 	var plan *apigen.WorkTaskPlan
 	if p := detail.Plan; p != nil {
-		plan = &apigen.WorkTaskPlan{Id: p.ID, Title: p.Title, Instructions: p.Instructions, Key: p.TaskKey, Agents: p.Agents, CreatedBy: p.CreatedBy, Review: p.Review}
+		plan = &apigen.WorkTaskPlan{AssigneeId: p.AssigneeID, AcceptedAt: p.AcceptedAt, Id: p.ID, Title: p.Title, Instructions: p.Instructions, Key: p.TaskKey, Agents: p.Agents, CreatedBy: p.CreatedBy, Review: p.Review}
 	}
 	return apigen.WorkTaskDetail{
 		Plan:               plan,
