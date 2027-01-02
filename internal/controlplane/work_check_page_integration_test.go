@@ -42,7 +42,7 @@ func newPreviewBoard(t *testing.T) (*boardTest, *client.Client) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { sites.Close() })
-	cfg := config.Config{Instance: "queue", PublicOrigin: "http://localhost", APIAddress: "127.0.0.1:0", GatewayAddress: "127.0.0.1:0"}
+	cfg := config.Config{SiteStorageDirectory: t.TempDir(), Instance: "queue", PublicOrigin: "http://localhost", APIAddress: "127.0.0.1:0", GatewayAddress: "127.0.0.1:0"}
 	handler, err := gateway.NewHandler(cfg, slog.Default())
 	if err != nil {
 		t.Fatal(err)

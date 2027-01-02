@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,11 +14,12 @@ import (
 )
 
 type Client struct {
-	endpoint *url.URL
-	http     *http.Client
-	api      *apigen.ClientWithResponses
-	apiHTTP  *http.Client
-	cookie   string
+	endpoint    *url.URL
+	http        *http.Client
+	api         *apigen.ClientWithResponses
+	apiHTTP     *http.Client
+	cookie      string
+	accessToken string
 }
 
 func New(endpoint string) (*Client, error) {
@@ -53,9 +55,28 @@ func (c *Client) SetSessionCookie(cookie string) error {
 	return nil
 }
 
+// SetAccessToken scopes an Access application cookie to this HTTPS endpoint.
+func (c *Client) SetAccessToken(value string) error {
+	if c.endpoint.Scheme != "https" || value == "" {
+		return errors.New("Cloudflare Access requires HTTPS and a token")
+	}
+	cookie := http.Cookie{Name: "CF_Authorization", Value: value}
+	if err := cookie.Valid(); err != nil || strings.ContainsAny(value, " ,\t") {
+		return errors.New("invalid Cloudflare Access token")
+	}
+	c.accessToken = value
+	return nil
+}
+
 func (c *Client) addSessionCookie(_ context.Context, request *http.Request) error {
+	if request.URL.Scheme != c.endpoint.Scheme || !strings.EqualFold(request.URL.Host, c.endpoint.Host) {
+		return errors.New("refusing credentials outside the configured endpoint")
+	}
 	if c.cookie != "" {
 		request.Header.Set("Cookie", c.cookie)
+	}
+	if c.accessToken != "" {
+		request.AddCookie(&http.Cookie{Name: "CF_Authorization", Value: c.accessToken})
 	}
 	return nil
 }

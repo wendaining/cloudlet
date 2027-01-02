@@ -63,8 +63,15 @@ func Watch(ctx context.Context, api *client.Client, cfg Config, log io.Writer) e
 	if err := command(ctx, programs.directory, []string{"git", "rev-parse", "--show-toplevel"}).Run(); err != nil {
 		return fmt.Errorf("workspace must be a Git checkout: %w", err)
 	}
-	if err := command(ctx, programs.directory, []string{programs.codex, "login", "status"}).Run(); err != nil {
-		return fmt.Errorf("check local Codex login: %w", err)
+	check := []string{programs.codex, "login", "status"}
+	if cfg.Magpie {
+		if _, err := localModel(); err != nil {
+			return err
+		}
+		check = []string{"magpie", "healthcheck"}
+	}
+	if err := command(ctx, programs.directory, check).Run(); err != nil {
+		return fmt.Errorf("check local model provider: %w", err)
 	}
 	if cfg.PlanID != nil {
 		view, err := api.GetWorkPlan(ctx, cfg.ProjectID, cfg.PlanID.String())
@@ -211,6 +218,15 @@ func (r *runner) writeLog(number int64, kind, message string) error {
 	return err
 }
 
+// A turn deadline is reported by execute with a still-valid parent context.
+// A timeout on an individual renewal request must stop the watcher.
+func leaseError(ctx context.Context, err error) error {
+	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		return nil
+	}
+	return fmt.Errorf("renew lease: %w", err)
+}
+
 func (r *runner) renew(ctx context.Context, c apigen.WorkClaim) error {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
@@ -221,10 +237,7 @@ func (r *runner) renew(ctx context.Context, c apigen.WorkClaim) error {
 		case <-ticker.C:
 			_, err := r.api.RenewWorkRun(ctx, r.cfg.ProjectID, c.Run.Id.String(), apigen.RenewWorkRunRequest{LeaseToken: c.LeaseToken})
 			if err != nil {
-				if ctx.Err() != nil && errors.Is(err, context.Canceled) {
-					return nil
-				}
-				return fmt.Errorf("renew lease: %w", err)
+				return leaseError(ctx, err)
 			}
 		}
 	}
@@ -429,6 +442,7 @@ func prompt(d apigen.WorkTaskDetail, feedback string, trial bool) ([]byte, error
 func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWorkRunRequest, error) {
 	var empty apigen.ReportWorkRunRequest
 	detail := *c.Detail
+	var archiveHead string
 	if pending := incompleteChecks(detail.Checklist); pending > 0 {
 		return apigen.ReportWorkRunRequest{
 			Kind: "fail", Summary: fmt.Sprintf("有 %d 个检查项尚未完成，请确认后重新分派", pending),
@@ -448,6 +462,12 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 		}
 		defer lock.Close()
 		r.programs.directory = dir
+		if r.cfg.ArchiveDir != "" {
+			archiveHead, err = r.beginArchive(ctx, c)
+			if err != nil {
+				return r.gitFailure(detail.Task.Number, "无法核对工作空间起点", err)
+			}
+		}
 		if err := mergeDependencies(ctx, dir, detail.Dependencies); err != nil {
 			return r.gitFailure(detail.Task.Number, "前置提交合并失败，请检查任务工作树", err)
 		}
@@ -469,9 +489,14 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 		if err != nil {
 			return empty, err
 		}
-		res, err := r.programs.turn(ctx, data, func(summary string) error {
-			return r.report(ctx, c, apigen.ReportWorkRunRequest{Kind: "tool", Summary: summary})
-		})
+		var res result
+		if r.cfg.Team {
+			res, err = r.teamTurn(ctx, c, data)
+		} else {
+			res, err = r.programs.turn(ctx, data, func(summary string) error {
+				return r.report(ctx, c, apigen.ReportWorkRunRequest{Kind: "tool", Summary: summary})
+			})
+		}
 		if err != nil {
 			return empty, err
 		}
@@ -555,6 +580,11 @@ func (r *runner) work(ctx context.Context, c apigen.WorkClaim) (apigen.ReportWor
 						return r.gitFailure(detail.Task.Number, "保存验收提交失败", err)
 					}
 					proof.GitCommit = &commit
+					if r.cfg.ArchiveDir != "" {
+						if err := r.finishArchive(ctx, c, archiveHead, commit); err != nil {
+							return empty, fmt.Errorf("归档交付版本: %w", err)
+						}
+					}
 				}
 				if r.cfg.Preview.enabled() {
 					if err := r.publishPreview(ctx, c, previous, proof.GitCommit); err != nil {

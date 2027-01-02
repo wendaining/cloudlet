@@ -23,26 +23,38 @@ import (
 )
 
 type Config struct {
-	trial       *trialInput
-	Preview     Preview
-	PreviewTask string
-	ProjectID   string
-	PlanID      *uuid.UUID
-	AllPlans    bool
-	Worktrees   string
-	Parallel    int
-	Agent       string
-	Directory   string
-	Sandbox     string
-	Verify      []string
-	Timeout     time.Duration
-	Turns       int
-	Poll        time.Duration
-	Once        bool
+	RunscImage   string
+	ModelNetwork string
+	Team         bool
+	Magpie       bool
+	ArchiveDir   string
+	Readers      []string
+	trial        *trialInput
+	Preview      Preview
+	PreviewTask  string
+	ProjectID    string
+	PlanID       *uuid.UUID
+	AllPlans     bool
+	Worktrees    string
+	Parallel     int
+	Agent        string
+	Directory    string
+	Sandbox      string
+	Verify       []string
+	Timeout      time.Duration
+	Turns        int
+	Poll         time.Duration
+	Once         bool
 }
 
 // ValidatePlan checks local options before prompting for Cloudlet credentials.
 func (cfg Config) ValidatePlan() error {
+	if (cfg.RunscImage != "" || cfg.ModelNetwork != "") && (!cfg.Team || cfg.RunscImage == "" || cfg.ModelNetwork == "" || !cfg.Magpie) {
+		return errors.New("runsc requires --team, --magpie, --runsc-image and --model-network")
+	}
+	if err := cfg.validateDelivery(); err != nil {
+		return err
+	}
 	if cfg.Parallel < 0 || cfg.Parallel > 32 || cfg.Parallel > 1 && cfg.Worktrees == "" {
 		return errors.New("parallel execution requires --worktrees and at most 32 workers")
 	}
@@ -68,6 +80,9 @@ func (cfg Config) ValidatePlan() error {
 }
 
 type programs struct {
+	network   string
+	container string
+	magpie    bool
 	taskKey   string
 	codex     string
 	verify    []string
@@ -115,7 +130,7 @@ func resolve(cfg Config) (programs, error) {
 	if !filepath.IsAbs(codex) || inWorkspace(dir, codex) {
 		return programs{}, errors.New("install Codex outside the agent workspace")
 	}
-	return programs{codex: codex, verify: verify, directory: dir, sandbox: cfg.Sandbox}, nil
+	return programs{container: cfg.RunscImage, network: cfg.ModelNetwork, magpie: cfg.Magpie, codex: codex, verify: verify, directory: dir, sandbox: cfg.Sandbox}, nil
 }
 
 func inWorkspace(dir, file string) bool {
@@ -167,7 +182,16 @@ func (w *excerpt) Write(p []byte) (int, error) {
 }
 
 func (p programs) verifyResult(ctx context.Context) (apigen.WorkVerification, string, error) {
-	cmd := command(ctx, p.directory, p.verify)
+	var cmd *exec.Cmd
+	if p.container != "" {
+		var err error
+		cmd, err = p.sandboxCommand(ctx, p.verify)
+		if err != nil {
+			return apigen.WorkVerification{}, "", err
+		}
+	} else {
+		cmd = command(ctx, p.directory, p.verify)
+	}
 	if p.taskKey != "" {
 		cmd.Env = append(cmd.Env, "CLOUDLET_TASK_KEY="+p.taskKey)
 	}
@@ -263,7 +287,11 @@ func (p programs) turn(ctx context.Context, prompt []byte, report func(string) e
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := command(ctx, p.directory, []string{p.codex, "exec", "--ephemeral", "--ignore-user-config", "--sandbox", p.sandbox, "--cd", p.directory, "--json", "--output-schema", schema, "--output-last-message", final, "-"})
+	args := []string{p.codex, "exec", "--ephemeral"}
+	if !p.magpie {
+		args = append(args, "--ignore-user-config")
+	}
+	cmd := command(ctx, p.directory, append(args, "--sandbox", p.sandbox, "--cd", p.directory, "--json", "--output-schema", schema, "--output-last-message", final, "-"))
 	cmd.Stdin = bytes.NewReader(prompt)
 	var diagnostic excerpt
 	cmd.Stderr = &diagnostic
