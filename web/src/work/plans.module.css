@@ -116,7 +116,7 @@
 .tools {
   margin: 20px 0 4px;
 }
-.tools > :first-child {
+.tools > .search {
   max-width: 315px;
   flex: 1;
   min-width: 185px;
@@ -232,6 +232,12 @@
     grid-auto-flow: column;
     grid-auto-columns: minmax(245px, 1fr);
   }
+  .columns[data-single='true']
+    > section:has(> article:nth-of-type(2)):not(
+      :has(> article:nth-of-type(3))
+    ) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .columns > section {
     min-height: min(420px, 50dvh);
     max-height: max(390px, calc(100dvh - 380px));
@@ -252,7 +258,7 @@
   }
   .columns[data-single='true'] > [data-empty='false'] {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
     column-gap: 12px;
     align-content: start;
   }
@@ -286,7 +292,7 @@
   .picker {
     width: 100%;
   }
-  .tools > :first-child {
+  .tools > .search {
     max-width: none;
   }
   .tools :global(.ant-segmented) {

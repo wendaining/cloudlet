@@ -8,9 +8,9 @@ export const planState: Record<Plan['state'], string> = {
 };
 
 export const lanes = {
-  queue: '等待与排队',
-  running: '执行中',
   attention: '需要处理',
+  running: '执行中',
+  queue: '等待与排队',
   done: '已完成',
 };
 
@@ -25,7 +25,10 @@ export function planColumns(
 ) {
   const labels = byAgent
     ? [
-        ['', '未指定执行端'],
+        ['', '共享领取'],
+        ...(nodes.some((n) => n.assignee_id && !executor(n))
+          ? [['待选择执行端', '待选择执行端']]
+          : []),
         ...Array.from(
           new Set([...agents, ...nodes.map(executor).filter(Boolean)]),
         ).map((name) => [name, name]),
@@ -33,7 +36,9 @@ export function planColumns(
     : Object.entries(lanes);
   const groups = new Map<string, PlanNode[]>();
   for (const node of nodes) {
-    const key = byAgent ? executor(node) : nodeState(node).lane;
+    const key = byAgent
+      ? executor(node) || (node.assignee_id ? '待选择执行端' : '')
+      : nodeState(node).lane;
     const group = groups.get(key) ?? [];
     group.push(node);
     groups.set(key, group);
