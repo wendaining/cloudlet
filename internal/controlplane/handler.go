@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -35,6 +36,7 @@ import (
 )
 
 type handler struct {
+	capturing  sync.Mutex
 	store      *database.Store
 	sites      *staticdeploy.Service
 	siteRoutes *routes.Publisher
@@ -98,7 +100,7 @@ func newHandler(store *database.Store, sites *staticdeploy.Service, browserServi
 		if err != nil {
 			return nil, nil, err
 		}
-		h.workboard = board.WithRuntime(workboard.Runtime{Containers: containers, Browser: browserService, Sites: sites})
+		h.workboard = board.WithRuntime(workboard.Runtime{ArchiveDir: cfg.SiteStorageDirectory, Containers: containers, Browser: browserService, Sites: sites})
 		if cfg.SiteStorageDirectory != "" {
 			h.evolutions, err = evolution.NewService(store, filepath.Join(cfg.SiteStorageDirectory, "evolutions"), cfg.Environment == "development", cfg.EvolutionGitHosts)
 			if err != nil {

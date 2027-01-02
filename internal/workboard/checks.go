@@ -25,6 +25,7 @@ const siteVerifier = "cloudlet/site-index/v1"
 const maxCheckBytes = 2 << 20
 
 type Check struct {
+	RunID             *uuid.UUID
 	ID                uuid.UUID
 	ProjectID         uuid.UUID
 	TaskID            uuid.UUID
@@ -253,7 +254,7 @@ func (s *Store) CheckSite(ctx context.Context, publisher *routes.Publisher, addr
 	if err != nil {
 		return Check{}, err
 	}
-	result := Check{ID: uuid.New(), ProjectID: projectID, TaskID: taskID, ActorID: actorID, SiteID: site.SiteID, SiteName: name, VersionID: site.VersionID, ArtifactDigest: site.ArtifactDigest, Host: site.Host, Revision: site.Revision,
+	result := Check{RunID: in.RunID, ID: uuid.New(), ProjectID: projectID, TaskID: taskID, ActorID: actorID, SiteID: site.SiteID, SiteName: name, VersionID: site.VersionID, ArtifactDigest: site.ArtifactDigest, Host: site.Host, Revision: site.Revision,
 		Instance: s.instance, SchemaVersion: migrations.Version, Verifier: siteVerifier, RequirementDigest: requirements(task.Title, task.Description), ExpectedText: expected, StatusCode: status, ResponseDigest: hash, Passed: passed, Changes: []string{}}
 	err = s.writeTransaction(ctx, func(tx *gorm.DB) error {
 		if in.RunID != nil {
